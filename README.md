@@ -52,6 +52,7 @@ This is **v0.1.0-alpha.1**. The physically tested instrument is the Seestar S30 
 See [release requirements and limitations](docs/alpha-release.md) before observing. Other telescope models are not qualified by this release.
 
 Asterielle is independent and not affiliated with the telescope manufacturer. If you enjoy exploring new possibilities with your telescope, feedback, reproducible issue reports and contributions are welcome.
+Asterielle began development under the original working name OpenSeestar. The `openseestar` package retained within the source code is Asterielle's own original backend, not a separate upstream project.
 
 ## Learn more
 
