@@ -100,7 +100,7 @@ class NativeArmControl:
         finally:os.close(directory)
 
     def telemetry_completion(self):
-        # A valid command/event/final-pose result never waits on human chat timing.
+        # Complete the operation when the command, event and final pose agree.
         # Missing evidence remains UNKNOWN and requires explicit reconciliation.
         return True
 

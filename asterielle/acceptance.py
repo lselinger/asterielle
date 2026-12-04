@@ -107,7 +107,7 @@ def make_server(profile,value):
 def browser_command(profile,url,*,which=shutil.which):
     chrome=next((p for name in ('google-chrome','chromium','chromium-browser') if (p:=which(name))),None)
     if not chrome:raise ValueError('Existing Chrome/Chromium required for isolated browser launch; nothing is installed. Use --no-browser only with an independently isolated browser profile.')
-    # Keep downloads away from the Human's normal Downloads folder as well.
+    # Keep downloads inside the isolated acceptance profile.
     prefs=profile/'browser/Default/Preferences'
     if prefs.parent.is_symlink() or prefs.is_symlink():raise ValueError('Test browser preferences must not be symlinks')
     # Resumed test profiles may contain Chromium preferences from an older run.

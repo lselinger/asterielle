@@ -230,7 +230,7 @@ export async function loadPlanContext(api,params){
 }
 
 
-// Explicit proposed occupancy; never telescope execution or inferred Phase 1 intent.
+// Schedule blocks are proposals. They do not issue telescope commands.
 export function validateSchedule(schedule,items){
  const iso=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(value)&&Number.isFinite(Date.parse(value));
  const c=schedule?.context;

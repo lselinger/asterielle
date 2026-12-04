@@ -51,7 +51,7 @@ def run_authenticated_fixture(device, generation, transport, clock, *, signer=No
 
 def _coordinate(device,generation,transport,clock,signer,introduction,*,fixture,
                 retain=False,progress=None,cancelled=None):
-    # The Phase 1K machine is a pure control-flow model, never an observation source.
+    # The handshake state machine tracks control flow. Observation evidence comes from replies.
     model_id=device.id if fixture else 'fixture:operator-session-model'
     machine = Handshake(model_id,generation,Profile(known=True,discovery=introduction,
                           authentication=True,synthetic_signer_available=True,verify_marker=True))

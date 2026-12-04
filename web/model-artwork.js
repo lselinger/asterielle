@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Existing project illustrations, referenced from the Phase 1AI provenance record.
+// Project illustrations show the model, not the telescope’s current pose.
 // One mapping for all themes. Published specifications never establish live support.
 export const modelArtwork=Object.freeze(Object.fromEntries(['s30','s30-pro','s50','s50-pro'].map(key=>[key,Object.freeze({raster:`/visual/${key}.webp`,fallback:`/seestar-models.svg#${key}`,provenance:'docs/design/phase-1ai-assets.md',kind:'existing illustrative render; not a photograph or measured pose'})])));
 export function identifiedModel(profile){

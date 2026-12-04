@@ -690,7 +690,6 @@ footer>span:last-child {
   .preview-footer > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; min-width:0; }
   .preview-panel > .timestamp { margin-top:8px; }
 }
-/* Phase 1AD reuses existing panels and theme tokens. */
 .dashboard-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:.75rem 0}
 #live-controls{margin-bottom:1rem;padding:1rem;min-width:0}
 #live-controls select{width:100%;max-width:100%;min-width:0}

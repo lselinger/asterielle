@@ -1,6 +1,6 @@
 /* SPDX-FileCopyrightText: 2026 Lonny Selinger */
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Phase 1AH: a live instrument console, not a flattened concept image. */
+
 .contact-experience{background:radial-gradient(ellipse at 52% 28%,#12275c70,transparent 48%),radial-gradient(ellipse at 87% 70%,#40145635,transparent 55%),var(--bg)}
 .contact-experience .workspace{background-image:radial-gradient(1px 1px at 14% 21%,#73c0ee80 50%,transparent),radial-gradient(1px 1px at 64% 9%,#b7c6ff80 50%,transparent),radial-gradient(1px 1px at 81% 71%,#b7c6ff60 50%,transparent),radial-gradient(1px 1px at 39% 53%,#b7c6ff60 50%,transparent);background-size:271px 239px,389px 307px,463px 251px,317px 337px}
 .contact-experience #consumer-ready,.contact-experience #consumer-help{display:none!important}.contact-experience[data-workspace=observatory] #observatory-view,.contact-experience[data-workspace=equipment] #equipment-overview,.contact-experience #connection-banner{display:none!important}
@@ -26,7 +26,6 @@
 @media(max-width:700px){.contact-experience main{padding-inline:16px}.eq-heading{flex-direction:column;gap:12px}.eq-heading h2{font-size:32px}.eq-status{width:100%;box-sizing:border-box}.eq-status small{max-width:none}.eq-resource-strip{grid-template-columns:1fr 1fr}.eq-resource-strip>span:first-child{grid-column:1/-1}.eq-resource-strip>span{font-size:11px;padding:10px}.eq-main-grid,.eq-lower-grid{display:flex;flex-direction:column;gap:17px}.eq-frame{box-sizing:border-box;width:100%;padding:17px}.eq-telescope{order:-1;width:100%;margin:-10px 0 10px;min-height:300px;max-height:350px}.eq-telescope>svg{height:340px;width:100%;max-width:340px}.eq-orbit{width:240px}.eq-telescope figcaption{bottom:0}.eq-frame h3{font-size:17px}.eq-frame dl>div{font-size:12px}.eq-health-body{justify-content:space-around}.eq-health li{font-size:11px}.eq-weather-values>div strong{font-size:23px}.eq-capabilities ul{display:block}.eq-capabilities li{font-size:12px;padding:11px 0}.eq-actions{display:grid;grid-template-columns:1fr 1fr}.eq-actions h3{grid-column:1/-1;margin-bottom:5px}.eq-actions :is(button,.button){justify-content:center;padding:12px 8px;font-size:11px;text-align:center}.eq-actions .primary-button{grid-column:1/-1}.eq-context{font-size:10px;line-height:1.6}#eq-capability-groups{grid-template-columns:1fr}.eq-frame h3 small{display:none}}
 @media(prefers-reduced-motion:reduce){#contact-equipment *{animation:none!important;transition:none!important}}@media(forced-colors:active){.eq-frame,.eq-status{border:1px solid CanvasText;box-shadow:none}.eq-orbit{display:none}}
 
-/* Phase 1AJ: compact sensor summaries, using the existing visual theme tokens. */
 #eq-cameras{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:1rem}
 .camera-summary{min-width:0;padding:.7rem;border:1px solid var(--line);border-radius:.4rem}
 .camera-summary h4{margin:.1rem 0 .5rem}.camera-summary p{margin:.5rem 0}.camera-summary button{min-height:44px}
