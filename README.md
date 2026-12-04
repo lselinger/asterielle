@@ -67,6 +67,15 @@ Asterielle is independent and not affiliated with the telescope manufacturer. If
 
 Created and maintained by Lonny Selinger.
 
+## Supporting Asterielle
+
+Asterielle is a passion project, freely available to everyone.
+
+If you enjoy using Asterielle and would like to support its continued development, testing and maintenance, you're welcome to [buy me a coffee](https://buymeacoffee.com/asterielle).
+Support is entirely optional and always appreciated. Simply using Asterielle and sharing your experiences is a wonderful contribution in itself.
+
+Clear skies!
+
 Asterielle is licensed under [GPL-3.0-or-later](LICENSE). Third-party software, catalogue data and reference imagery retain their own terms; see [notices and attribution](NOTICE.md).
 
 Clear skies, and welcome to Asterielle.
