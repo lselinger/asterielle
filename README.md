@@ -47,7 +47,13 @@ Choose **Find my telescope**, then **Connect**, or choose **Try Simulator** to e
 
 ## An early release, an open invitation
 
-This is **v0.1.0-alpha.1**. The physically tested instrument is the Seestar S30 Pro with firmware 9.75 (2975), onboard driver 1.3.1-1, in Alt/Az mode. Indoor movement, tracking initiation, acquisition, Abort and return home were verified. Guided observing was exercised with simulated motion and genuine archived exposures. Optical GoTo accuracy, stellar centring, stellar autofocus and astronomical tracking accuracy still need real-sky qualification. Independent EQ imaging is unqualified; existing EQ alignment is preserved and guided polar alignment is deferred. Attend outdoor Alpha sessions and verify equipment clearance and closure.
+This is **v0.1.0-alpha.1**. The physically tested instrument is the Seestar S30 Pro with firmware 9.75 (2975), onboard driver 1.3.1-1, in Alt/Az mode. Earlier development builds successfully completed real-sky observations, including plate solving, target centring, tracking, autofocus and acquisition of genuine astronomical exposures of the Cat's Eye Nebula.
+
+The current release's independent telescope communication architecture has verified indoor movement, tracking initiation, acquisition, Abort and return home. Guided observing was also exercised with simulated motion and genuine archived exposures.
+
+Full real-sky qualification of the current release remains ongoing, including optical GoTo accuracy, stellar centring, stellar autofocus and sustained astronomical tracking. Independent EQ imaging is unqualified; existing EQ alignment is preserved and guided polar alignment is deferred.
+
+Attend outdoor Alpha sessions and verify equipment clearance and closure.
 
 See [release requirements and limitations](docs/alpha-release.md) before observing. Other telescope models are not qualified by this release.
 
