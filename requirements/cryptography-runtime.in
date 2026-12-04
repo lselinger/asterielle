@@ -1,0 +1,5 @@
+# Review selections, NOT a hash lock or installation authorization.
+# Actual wheel metadata must confirm this complete active closure on the target.
+cryptography==46.0.5
+cffi==2.0.0
+pycparser==2.23

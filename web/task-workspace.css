@@ -1,0 +1,108 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Task-first production presentation. No authority, state or scientific filters. */
+body.app-shell .shell-tools{margin-top:20px;min-width:0}
+.shell-tools>summary{display:flex;align-items:center;gap:12px;min-height:44px;color:var(--muted);cursor:pointer;padding:10px}
+.shell-tools>summary svg{width:20px;height:20px;flex-shrink:0}
+body.app-shell .shell-tools .nav-item{font-size:12px}
+body.app-shell .progressive-panel{min-width:0;max-width:100%;border:1px solid color-mix(in srgb,var(--border) 55%,transparent);border-radius:10px;background:color-mix(in srgb,var(--surface) 90%,transparent);margin-block:0 14px}
+.progressive-panel>summary{padding:14px 16px;min-height:48px;color:var(--accent);cursor:pointer;font-size:14px;overflow-wrap:anywhere}
+body.app-shell .progressive-panel>:is(.panel,.eq-frame){margin:0;border:0;box-shadow:none}
+body.app-shell .progressive-panel>label{padding:0 16px 12px}
+.presentation-link{display:block;margin-bottom:16px;font-size:13px}
+.task-actions,.task-subnav,.task-shortcuts{display:flex;flex-wrap:wrap;gap:10px;margin-block:18px}
+.task-actions .button,.task-subnav .button{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;min-height:44px;padding:10px 14px;font-size:14px}
+.task-subnav [aria-current=page]{background:var(--elevated);color:var(--text);border-color:var(--accent)}
+.task-source{display:flex;align-items:center;flex-wrap:wrap;gap:12px 24px;margin-bottom:24px}
+.task-source>label{font-size:13px;min-width:180px;max-width:100%}
+.task-source>label select{width:100%;margin-top:6px}
+.task-source>p{max-width:660px;font-size:13px;flex:1 1 280px}
+.task-intro{font-size:15px;margin-bottom:20px;max-width:65ch}
+body.app-shell .target-ranking{margin:20px 0}
+.target-ranking>summary{min-height:44px;padding:10px 0;cursor:pointer;color:var(--accent)}
+body.app-shell[data-task=explore] .planner-grid,body.app-shell[data-task=plan] .planner-grid{grid-template-columns:minmax(0,1fr)}
+body.app-shell[data-task=explore] .catalogue-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}
+body.app-shell[data-task=plan] .plan-column{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+body.app-shell[data-task=images] .imaging-grid{grid-template-columns:minmax(0,1fr)}
+body.app-shell[data-task=images] .imaging-results{grid-column:1/-1}
+body.app-shell .observatory-now{padding:24px;margin-block:0 24px}
+body.app-shell .observatory-now h2{font-size:26px;letter-spacing:-.02em;margin-block:6px 12px}
+body.app-shell .observatory-now .tag{display:inline-block;text-align:left}
+body.app-shell .observatory-now p{max-width:80ch}
+body.app-shell .observatory-now .task-actions{margin-bottom:0}
+body.app-shell .primary-grid>.progressive-panel:has(.telescope-panel){grid-area:telescope;align-self:start}
+body.app-shell .primary-grid>.progressive-panel:has(.next-panel){grid-area:next}
+body.app-shell .eq-environment{grid-column:1/-1}
+body.app-shell .eq-environment h3{font-size:18px;text-transform:none;font-family:inherit}
+body.app-shell .eq-weather-values{gap:18px;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));align-items:start}
+body.app-shell .weather-clear{grid-column:1/-1;display:flex;align-items:baseline;gap:10px 18px;flex-wrap:wrap}
+body.app-shell .weather-clear strong{font-size:38px;color:var(--text)}
+body.app-shell .weather-clear span{font-size:16px;color:var(--text)}
+body.app-shell .weather-clear small{flex-basis:100%;font-size:12px}
+body.app-shell .weather-hourly{grid-column:1/-1;min-width:0;max-width:100%}
+body.app-shell .weather-hourly h4{font:600 15px/1.5 system-ui;color:var(--text);margin:12px 0 8px;text-transform:none}
+body.app-shell .weather-hourly p{font-size:12px;color:var(--muted)}
+body.app-shell .weather-hourly svg{display:block;width:100%;height:auto;max-height:240px;margin:16px 0;overflow:visible}
+.weather-hourly svg text{fill:var(--muted);font:12px system-ui}
+.weather-grid{stroke:var(--border);stroke-width:.7}
+.weather-cloud-bar{fill:var(--accent);opacity:.65}
+body.app-shell .weather-table-scroll{overflow:auto;max-width:100%;border-radius:4px}
+.weather-table-scroll table{border-collapse:collapse;white-space:nowrap;font-size:12px;width:100%}
+.weather-table-scroll :is(th,td){padding:8px;text-align:left;border-bottom:1px solid var(--border)}
+.weather-table-scroll caption{text-align:left;color:var(--muted);padding-block:10px}
+body.app-shell .weather-source-details{margin-top:20px;font-size:13px}
+body.app-shell .weather-source-details>summary{min-height:44px;cursor:pointer}
+body.app-shell .remote-panel{padding:24px;min-width:0}
+body.app-shell .remote-panel h2{font-size:23px;margin-block:4px 16px}
+.remote-panel #remote-source{display:inline-block;text-align:left}
+body.app-shell .remote-pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-width:300px;margin:20px auto}
+body.app-shell .remote-pad button{min-height:56px;font-size:23px;padding:6px;color:var(--text);background:var(--surface)}
+body.app-shell .remote-pad button.remote-stop{font-size:12px;border-color:var(--warn);color:var(--warn)}
+.remote-actions{display:flex;flex-wrap:wrap;gap:8px}
+.remote-native{margin-block:16px 24px;min-width:0}
+.remote-native>label{display:flex;align-items:flex-start;gap:8px;font-size:13px}
+.remote-native>label input[type=checkbox]{width:auto;flex:0 0 auto;margin-top:4px}
+body.app-shell .remote-actions button{font-size:12px;min-height:44px}
+body.app-shell .remote-panel :is(dt,dd,p,figcaption){overflow-wrap:anywhere}
+body.app-shell .remote-panel dd{text-align:right;margin:0}
+body.app-shell .remote-panel button:disabled{opacity:.45;cursor:not-allowed}
+.remote-preview{margin:20px 0 0}
+.remote-preview img{width:100%;height:auto;display:block}
+.remote-preview figcaption{font-size:12px;margin-top:8px;color:var(--muted)}
+body.app-shell .remote-options{margin-top:20px;font-size:13px}
+.remote-options>summary{cursor:pointer;min-height:44px;padding-block:10px}
+body.app-shell .duration-intent{margin:20px 0;display:grid;gap:8px}
+body.app-shell .duration-intent label{margin:0}
+body.app-shell .duration-intent output{display:block;font-size:14px;color:var(--text)}
+body.app-shell .duration-intent .small{margin:0}
+/* Identity artwork is not an instrument surface: preserve its actual appearance. */
+:root[data-theme] body.app-shell .eq-model-render{filter:none}
+/* Advanced tools remain reachable through individual disclosures at every level. */
+body.app-shell[data-experience=beginner] .interface-details{display:block}
+@media(max-width:700px){body.app-shell .observatory-now,body.app-shell .remote-panel{padding:18px}body.app-shell .observatory-now h2{font-size:23px}body.app-shell .task-actions{display:grid;grid-template-columns:minmax(0,1fr)}body.app-shell[data-task=explore] .catalogue-list{grid-template-columns:minmax(0,1fr)}.task-subnav{gap:6px}.task-subnav .button{font-size:12px;padding-inline:9px;flex:1 1 85px}body.app-shell .weather-clear strong{font-size:30px}.progressive-panel>summary{padding:12px}.task-source{display:block}.task-source>label{display:block}body.app-shell .weather-hourly svg{min-height:120px}}
+@media(forced-colors:active){.weather-cloud-bar{fill:CanvasText}.weather-grid{stroke:CanvasText}}
+
+/* A presentation preference must not suppress a real safety/status banner. */
+body.app-shell[data-experience=beginner][data-mode=live] #connection-banner:not([hidden]){display:block}
+
+body.app-shell[data-task=control] .scientific-viewer:has(#display-content[hidden])>:not(.imaging-section-heading):not(.remote-preview):not([role=status]):not([role=alert]){display:none}
+body.app-shell[data-task=control] .imaging-grid{display:grid;grid-template-columns:minmax(310px,1fr) minmax(0,1.4fr)}
+body.app-shell[data-task=control] .remote-actions{margin-top:16px}
+body.app-shell .remote-panel p{font-size:14px}
+body.app-shell .remote-controls label{margin-top:14px;font-size:13px}
+body.app-shell .remote-facts{margin-top:16px}
+body.app-shell .remote-facts>summary{cursor:pointer;min-height:44px;padding-block:12px}
+@media(max-width:850px){body.app-shell[data-task=control] .imaging-grid{display:grid;grid-template-columns:minmax(0,1fr)}}
+
+body.app-shell .remote-panel #remote-source{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+
+body.app-shell #environment-standalone{max-width:none}
+body.app-shell #environment-standalone>.eq-environment{padding:24px}
+body.app-shell[data-task=observatory][data-mode=simulator] #simulator-connect{display:none}
+
+body.app-shell .primary-grid>.progressive-panel:has(.preview-panel){grid-area:preview}
+/* Qualification provenance must remain readable in the narrow control column. */
+#imaging-source-badge,#pointing-qualification .tag{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+#pointing-qualification>.check-label{display:block;margin-block:12px}
+/* Manual receipts stay secondary and bounded, including on narrow screens. */
+#manual-receipt{max-width:100%;max-height:18rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.75rem}

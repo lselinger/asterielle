@@ -1,0 +1,141 @@
+# SPDX-FileCopyrightText: 2026 Lonny Selinger
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Short owned filter/focus operations for the S30 Pro camera."""
+from time import monotonic, sleep
+from urllib.parse import urlencode
+
+from .alpaca import AlpacaEndpoint, AlpacaError, HTTPTransport, COMMON, PROPERTIES, _envelope, _property
+from .alpaca_connection import ack
+
+
+class Accessory:
+    def __init__(self, camera, kind):
+        if kind not in ('filterwheel','focuser'):
+            raise ValueError('Choose a camera accessory.')
+        self.camera = camera
+        self.service = camera.service
+        self.kind = kind
+        record = camera.record
+        self.endpoint = AlpacaEndpoint(record['ip'],record['port'])
+        self.owner = self.service._equipment.owner(kind,0)
+        self.tx = 0
+        self.deadline = 0
+        self.sent = False
+        self.settled = False
+
+    def transaction(self):
+        self.tx += 1
+        if self.tx>40 or monotonic()>=self.deadline:
+            raise RuntimeError('Accessory verification deadline reached.')
+        if not self.owner.owns(self.camera.record):
+            raise RuntimeError('Accessory ownership expired.')
+        return self.tx
+
+    def get(self, kind, number, member):
+        tx = self.transaction()
+        raw = HTTPTransport()
+        path = f'/api/v1/{kind}/{number}/{member}?'+urlencode({'ClientID':41021,'ClientTransactionID':tx})
+        value = _envelope(raw.get(self.endpoint,path,3),tx)
+        if not raw.closed or value['ErrorNumber']:
+            raise AlpacaError(f'Accessory reading unavailable for {member} (driver {value["ErrorNumber"]}).')
+        prop = (COMMON|PROPERTIES[kind]).get(member)
+        return _property(value['Value'],prop)
+
+    def stationary(self):
+        tracked = getattr(self.camera, 'tracked', False)
+        for kind, n, prop, expected in (
+                ('camera',0,'connected',True),('camera',0,'camerastate',0),('camera',1,'connected',False),
+                ('telescope',0,'connected',tracked),('telescope',0,'tracking',tracked),('telescope',0,'slewing',False),
+                (self.kind,0,'connected',True)):
+            if self.get(kind,n,prop)!=expected:
+                raise RuntimeError('Accessory operation requires an owned idle camera and stationary mount.')
+
+    def read(self):
+        if self.kind=='filterwheel':
+            names=self.get(self.kind,0,'names')
+            index=self.get(self.kind,0,'position')
+            if not 0<=index<len(names):
+                raise RuntimeError('Filter movement or position is unverified.')
+            return {'names':list(names),'index':index,'name':names[index]}
+        if self.get(self.kind,0,'ismoving') or not self.get(self.kind,0,'absolute'):
+            raise RuntimeError('A stationary absolute focuser is required.')
+        return {'position':self.get(self.kind,0,'position')}
+
+    def choose(self, before, requested, *, focus_scan=False):
+        if self.kind=='filterwheel':
+            if requested not in before['names'] or before['names'].count(requested)!=1:
+                raise ValueError('Select a filter from the current telescope readback.')
+            return 'position',before['names'].index(requested),before['index']
+        if type(requested) is not int or (abs(requested) > 40 if focus_scan else requested not in (-10,10)):
+            raise ValueError('Select a ten-step focus adjustment.')
+        if self.get(self.kind,0,'tempcompavailable') and self.get(self.kind,0,'tempcomp'):
+            raise RuntimeError('The telescope is already controlling focus.')
+        maximum=self.get(self.kind,0,'maxstep')
+        increment=self.get(self.kind,0,'maxincrement')
+        position=before['position']+requested
+        if abs(requested)>increment or not 0<=position<=maximum:
+            raise ValueError('The requested position exceeds the reported focuser limits.')
+        return 'move',position,before['position']
+
+    def move(self, member, target):
+        tx=self.transaction()
+        raw=HTTPTransport()
+        path=f'/api/v1/{self.kind}/0/{member}'
+        body=urlencode({'ClientID':41021,'ClientTransactionID':tx,'Position':target})
+        self.sent=True
+        reply=ack(raw._exchange(self.endpoint,'PUT',path,3,body),tx)
+        if reply['ErrorNumber'] or not raw.closed:
+            raise RuntimeError('Accessory command result unverified. Inspect Equipment.')
+        for _ in range(10):
+            if (self.kind!='focuser' or not self.get(self.kind,0,'ismoving')) and self.get(self.kind,0,'position')==target:
+                self.settled=True
+                return
+            sleep(.3)
+        raise RuntimeError('Accessory did not confirm the requested position.')
+
+    def link(self, action):
+        self.owner.action({'action':action,'id':self.camera.key},field_accessory=self.camera)
+        self.owner.thread.join(47)
+        if self.owner.thread.is_alive() or self.owner.owns(self.camera.record)!=(action=='live_connect'):
+            reason=self.owner.links.get(self.camera.key,{}).get('error') or 'readback unavailable'
+            raise RuntimeError('Could not verify accessory connection or release: '+reason)
+        link=self.owner.links.get(self.camera.key,{})
+        if link.get('connected') is not (action=='live_connect'):
+            raise RuntimeError('Accessory connection readback is unavailable.')
+
+    def run(self, requested=None, *, focus_scan=False):
+        service=self.service
+        expected = {('camera', 0)}
+        tracked = getattr(self.camera, 'tracked', False)
+        if tracked:
+            expected.add(('telescope', 0))
+        if (self.camera.unsafe() or set(service._session.owned(self.camera.record)) != expected
+                or focus_scan and (self.kind != 'focuser' or not tracked)):
+            raise PermissionError('Connect the independent camera and resolve equipment ownership first.')
+        self.link('live_connect')
+        try:
+            with service.lock:service._begin_hardware()
+            try:
+                self.deadline=monotonic()+35
+                self.stationary()
+                if self.get(self.kind,0,'driverversion')!='1.3.1-1':
+                    raise RuntimeError('The accessory driver is outside the qualified version.')
+                before=self.read()
+                if focus_scan and requested is None:
+                    before.update(max_step=self.get('focuser',0,'maxstep'),
+                                  max_increment=self.get('focuser',0,'maxincrement'))
+                if requested is not None:
+                    member,target,current=self.choose(before,requested,focus_scan=True) if focus_scan else self.choose(before,requested)
+                    if target!=current:
+                        self.move(member,target)
+                    result=self.read()
+                else:
+                    result=before
+                return result
+            finally:
+                with service.lock:service._end_hardware()
+        finally:
+            if self.sent and not self.settled:
+                service._session.safety=True
+            elif self.owner.owns(self.camera.record):
+                self.link('live_disconnect')

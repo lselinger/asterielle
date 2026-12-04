@@ -1,0 +1,41 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Existing Equipment content, arranged with shared Workbench geometry. */
+.status-workbench{overflow:auto;max-width:100%;padding:3px;scrollbar-width:thin;margin:12px 0 24px}
+.status-canvas{position:relative;isolation:isolate}
+.status-instrument{position:absolute;left:var(--x);top:var(--y);width:var(--width);height:var(--height);display:flex;flex-direction:column;box-sizing:border-box;border:1px solid var(--border);border-radius:10px;background:color-mix(in srgb,var(--surface) var(--instrument-opacity,90%),transparent);color:var(--text);box-shadow:0 8px 24px #0002;min-width:0}
+.status-instrument-heading{flex:none;padding:6px 12px;border-bottom:1px solid var(--border)}
+.status-move{touch-action:none;cursor:grab;font:600 14px system-ui;color:var(--text);border:0;background:transparent;padding:6px 2px;min-height:32px;text-align:left;width:100%}
+.status-instrument-body{flex:1;min-height:0;min-width:0;overflow:auto;container:tool/size;padding:14px;scrollbar-width:thin}
+body.app-shell .status-instrument .eq-frame{margin:0;padding:0;width:100%;border:0;box-shadow:none;background:transparent}
+.status-instrument .eq-frame>h3{display:none}
+body.app-shell .status-instrument #eq-weather-values{display:block}
+.status-instrument .wx-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.status-instrument .wx-trend{height:72px!important;max-height:110px;min-height:0!important}
+.status-instrument .eq-weather-actions{display:flex;flex-wrap:wrap;gap:6px}
+.status-instrument .eq-footnote{font-size:11px;line-height:1.6;overflow-wrap:anywhere}
+.status-layout-hint{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:12px;align-items:center}.status-layout-hint button{margin-left:auto;font-size:12px}
+.status-resize{position:absolute;z-index:2;border:0!important;background:transparent!important;padding:0!important;min-width:0!important;min-height:0!important;touch-action:none;box-shadow:none!important}
+.status-resize:is(.n,.s){height:8px;left:12px;right:12px;cursor:ns-resize}.status-resize.n{top:-3px}.status-resize.s{bottom:-3px}
+.status-resize:is(.e,.w){width:8px;top:12px;bottom:12px;cursor:ew-resize}.status-resize.e{right:-3px}.status-resize.w{left:-3px}
+.status-resize:is(.ne,.nw,.se,.sw){width:14px;height:14px}.status-resize:is(.ne,.nw){top:-3px}.status-resize:is(.se,.sw){bottom:-3px}.status-resize:is(.ne,.se){right:-3px}.status-resize:is(.nw,.sw){left:-3px}.status-resize:is(.se,.nw){cursor:nwse-resize}.status-resize:is(.ne,.sw){cursor:nesw-resize}
+.status-resize.se::after{content:'';position:absolute;right:4px;bottom:4px;width:6px;height:6px;border-right:1px solid var(--accent);border-bottom:1px solid var(--accent)}
+.status-resize:focus-visible,.status-move:focus-visible{outline:2px solid var(--accent);outline-offset:2px}.status-conflict{outline:1px dashed var(--accent)}
+@media(max-width:700px){.status-canvas{display:grid;gap:12px}.status-instrument{position:relative;inset:auto;width:100%;height:var(--height);max-width:100%}.status-resize{display:none}.status-instrument-body{padding:12px}.status-move{cursor:default}}
+.status-layout-hint[hidden],.status-workbench[hidden]{display:none!important}
+
+.status-workspace[hidden]{display:none!important}.status-health-empty{font-size:13px;color:var(--muted);line-height:1.6}.status-workspace>.view-heading{margin:16px 0 8px}body[data-workspace=equipment] #dashboard [data-workspace=equipment]>.view-heading{display:none}
+
+:root[data-theme] body.cosmic-page .status-instrument .eq-frame{border:0;background:transparent;box-shadow:none;padding:0;margin:0}
+:root[data-theme] body.cosmic-page .status-instrument .status-move{border:0;background:transparent;box-shadow:none;padding:6px 2px;border-radius:0;font:600 14px system-ui}
+body.app-shell .status-instrument .wx-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.status-instrument .wx-shell{min-height:0}.status-instrument .wx-site{padding-bottom:0;border:0}
+/* In Equipment, medium means conditions; the forecast earns space when expanded. */
+.status-instrument .wx-shell{display:flex;flex-direction:column;gap:10px;max-width:100%}
+.status-instrument .wx-hero{grid-column:auto;grid-row:auto;min-height:82px}
+.status-instrument .wx-metrics{grid-column:auto;grid-row:auto}
+.status-instrument .wx-widget .wx-forecast{display:none!important}
+.status-instrument .wx-chart{display:block}
+.status-instrument .wx-details,.status-instrument .wx-widget{min-width:0;max-width:100%}
+@container tool (min-width:400px) and (min-height:440px){.status-instrument .wx-widget .wx-forecast{display:block!important}}
+.status-instrument .wx-shell::before{inset:0;overflow:hidden}

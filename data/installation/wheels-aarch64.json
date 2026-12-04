@@ -1,0 +1,146 @@
+{
+  "schema_version": 1,
+  "source": "https://pypi.org/pypi/{name}/{version}/json",
+  "packages": [
+    {
+      "name": "astropy-iers-data",
+      "version": "0.2026.11.2.0.34.55",
+      "requires_python": ">=3.11",
+      "wheels": [
+        {
+          "filename": "astropy_iers_data-0.2026.11.2.0.34.55-py3-none-any.whl",
+          "sha256": "785cd5bc193d9206316bd7c786fe0647e212ebf017cd861beabedd91cbe585bf",
+          "bytes": 2007243,
+          "requires_python": ">=3.11",
+          "url": "https://files.pythonhosted.org/packages/97/c1/79214b3d293c2a46869ba12ad4d20f3156653e15dabaddb02a6d644b0055/astropy_iers_data-0.2026.11.2.0.34.55-py3-none-any.whl"
+        }
+      ]
+    },
+    {
+      "name": "astropy",
+      "version": "8.0.2",
+      "requires_python": ">=3.11",
+      "wheels": [
+        {
+          "filename": "astropy-8.0.2-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+          "sha256": "d0e63e0011cc984426c478da8601fe177975fe4cb0b2a059ee88d26d60a0890f",
+          "bytes": 10405557,
+          "requires_python": ">=3.11",
+          "url": "https://files.pythonhosted.org/packages/cb/1a/0944850807ebddc690eb77dc07e8dbf7865c7dcdd86bcb81d2ff133e4e38/astropy-8.0.2-cp311-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl"
+        }
+      ]
+    },
+    {
+      "name": "numpy",
+      "version": "2.3.5",
+      "requires_python": ">=3.11",
+      "wheels": [
+        {
+          "filename": "numpy-2.3.5-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl",
+          "sha256": "727fd05b57df37dc0bcf1a27767a3d9a78cbbc92822445f32cc3436ba797337b",
+          "bytes": 14262696,
+          "requires_python": ">=3.11",
+          "url": "https://files.pythonhosted.org/packages/5e/a6/9ca0eecc489640615642a6cbc0ca9e10df70df38c4d43f5a928ff18d8827/numpy-2.3.5-cp314-cp314-manylinux_2_27_aarch64.manylinux_2_28_aarch64.whl"
+        }
+      ]
+    },
+    {
+      "name": "packaging",
+      "version": "26.0",
+      "requires_python": ">=3.8",
+      "wheels": [
+        {
+          "filename": "packaging-26.0-py3-none-any.whl",
+          "sha256": "b36f1fef9334a5588b4166f8bcd26a14e521f2b55e6b9de3aaa80d3ff7a37529",
+          "bytes": 74366,
+          "requires_python": ">=3.8",
+          "url": "https://files.pythonhosted.org/packages/b7/b9/c538f279a4e237a006a2c98387d081e9eb060d203d8ed34467cc0f0b9b53/packaging-26.0-py3-none-any.whl"
+        }
+      ]
+    },
+    {
+      "name": "pyerfa",
+      "version": "2.0.1.5",
+      "requires_python": ">=3.9",
+      "wheels": [
+        {
+          "filename": "pyerfa-2.0.1.5-cp39-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
+          "sha256": "b0603e8e1b839327d586c8a627cdc634b795e18b007d84f0cda5500a0908254e",
+          "bytes": 692794,
+          "requires_python": ">=3.9",
+          "url": "https://files.pythonhosted.org/packages/cb/96/b6210fc624123c8ae13e1eecb68fb75e3f3adff216d95eee1c7b05843e3e/pyerfa-2.0.1.5-cp39-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl"
+        }
+      ]
+    },
+    {
+      "name": "pyyaml",
+      "version": "6.0.3",
+      "requires_python": ">=3.8",
+      "wheels": [
+        {
+          "filename": "pyyaml-6.0.3-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+          "sha256": "501a031947e3a9025ed4405a168e6ef5ae3126c59f90ce0cd6f2bfc477be31b7",
+          "bytes": 766454,
+          "requires_python": ">=3.8",
+          "url": "https://files.pythonhosted.org/packages/92/b5/47e807c2623074914e29dabd16cbbdd4bf5e9b2db9f8090fa64411fc5382/pyyaml-6.0.3-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl"
+        }
+      ]
+    },
+    {
+      "name": "cffi",
+      "version": "2.0.0",
+      "requires_python": ">=3.9",
+      "wheels": [
+        {
+          "filename": "cffi-2.0.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+          "sha256": "24b6f81f1983e6df8db3adc38562c83f7d4a0c36162885ec7f7b77c7dcbec97b",
+          "bytes": 220049,
+          "requires_python": ">=3.9",
+          "url": "https://files.pythonhosted.org/packages/d6/43/0e822876f87ea8a4ef95442c3d766a06a51fc5298823f884ef87aaad168c/cffi-2.0.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.whl"
+        }
+      ]
+    },
+    {
+      "name": "cryptography",
+      "version": "46.0.5",
+      "requires_python": "!=3.9.0,!=3.9.1,>=3.8",
+      "wheels": [
+        {
+          "filename": "cryptography-46.0.5-cp311-abi3-manylinux_2_34_aarch64.whl",
+          "sha256": "e9251e3be159d1020c4030bd2e5f84d6a43fe54b6c19c12f51cde9542a2817b2",
+          "bytes": 4277038,
+          "requires_python": "!=3.9.0,!=3.9.1,>=3.8",
+          "url": "https://files.pythonhosted.org/packages/84/29/65b55622bde135aedf4565dc509d99b560ee4095e56989e815f8fd2aa910/cryptography-46.0.5-cp311-abi3-manylinux_2_34_aarch64.whl"
+        }
+      ]
+    },
+    {
+      "name": "pycparser",
+      "version": "2.23",
+      "requires_python": ">=3.8",
+      "wheels": [
+        {
+          "filename": "pycparser-2.23-py3-none-any.whl",
+          "sha256": "e5c6e8d3fbad53479cab09ac03729e0a9faf2bee3db8208a550daf5af81a5934",
+          "bytes": 118140,
+          "requires_python": ">=3.8",
+          "url": "https://files.pythonhosted.org/packages/a0/e3/59cd50310fc9b59512193629e1984c1f95e5c8ae6e5d8c69532ccc65a7fe/pycparser-2.23-py3-none-any.whl"
+        }
+      ]
+    },
+    {
+      "name": "opencv-python-headless",
+      "version": "4.13.0.92",
+      "requires_python": ">=3.6",
+      "wheels": [
+        {
+          "filename": "opencv_python_headless-4.13.0.92-cp37-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
+          "sha256": "5c8cfc8e87ed452b5cecb9419473ee5560a989859fe1d10d1ce11ae87b09a2cb",
+          "bytes": 33703709,
+          "requires_python": ">=3.6",
+          "url": "https://files.pythonhosted.org/packages/21/76/9417a6aef9def70e467a5bf560579f816148a4c658b7d525581b356eda9e/opencv_python_headless-4.13.0.92-cp37-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl"
+        }
+      ]
+    }
+  ]
+}

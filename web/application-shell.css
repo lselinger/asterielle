@@ -1,0 +1,146 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+@import url('/observatory-hud.css');
+/* Approved observatory environment, adapted to native production pages. */
+:root{--app-rail:216px;--app-header:76px;scroll-padding-top:calc(var(--app-header) + 12px)}
+:root[data-theme]{--panel-radius:12px}
+:root[data-theme] body.app-shell{background:none;font-family:system-ui,-apple-system,sans-serif;min-width:0;--console-cyan:var(--accent);--console-violet:var(--muted);--console-amber:var(--warn);--console-halo:none}
+:root[data-theme] body.app-shell .workspace{background:none;padding:0;margin-left:var(--app-rail);min-width:0}
+body.app-shell .imaging-shell{max-width:none;padding:0;margin-left:var(--app-rail);min-width:0}
+body.app-shell>main.setup-shell{margin:0 0 0 var(--app-rail);max-width:none}
+body.app-shell>.shell-header,body.app-shell>.shell-notice{margin-left:var(--app-rail)}
+body.app-shell main{max-width:1600px;padding:28px 32px 36px;margin-inline:auto;min-width:0}
+.app-environment{position:fixed;inset:0;z-index:-1;pointer-events:none;overflow:hidden;background:var(--bg)}
+.app-panorama,.app-environment-shade{position:absolute;inset:0;background-repeat:no-repeat}
+.app-panorama{background-image:var(--environment-main-image);background-size:var(--environment-main-size);background-position:var(--environment-main-position)}
+.app-environment-shade{background-image:var(--environment-main-overlay)}
+:root[data-theme=red-night-vision] .app-panorama{filter:brightness(.72) saturate(.75)}
+:root[data-theme] body.app-shell .rail{position:fixed;inset:0 auto 0 0;width:var(--app-rail);z-index:30;display:flex;flex-direction:column;padding:26px 18px 16px;background-image:var(--environment-sidebar-overlay),var(--environment-sidebar-image);background-size:auto,var(--environment-sidebar-size);background-position:center,var(--environment-sidebar-position);border:0;border-right:1px solid color-mix(in srgb,var(--border) 50%,transparent);overflow-y:auto;gap:0}
+body.app-shell .rail .brand{font-size:19px;min-height:48px;gap:10px;letter-spacing:-.025em;color:var(--text)}
+body.app-shell .rail .brand>svg{width:31px;height:31px;stroke-width:1.35}
+body.app-shell .brand small{font-size:10px;letter-spacing:0;font-weight:400;color:var(--muted)}
+body.app-shell .rail nav{display:grid;gap:5px;margin-top:48px}
+body.app-shell .rail .nav-item,.shell-navigation .nav-item{display:flex;align-items:center;gap:12px;min-height:46px;padding:11px 10px;border:1px solid transparent;border-radius:7px;background:none;box-shadow:none;color:var(--muted);font-size:13px;text-decoration:none;white-space:nowrap}
+body.app-shell .nav-item svg{width:20px;height:20px;stroke-width:1.35;flex-shrink:0}
+body.app-shell .nav-item[aria-current=page]{color:var(--text);background:color-mix(in srgb,var(--accent) 12%,var(--surface));border-color:transparent;box-shadow:inset 2px 0 var(--accent)}
+body.app-shell .nav-item[aria-current=page] svg{color:var(--accent)}
+body.app-shell .nav-item:hover{background:color-mix(in srgb,var(--surface) 75%,transparent);color:var(--text)}
+body.app-shell .rail-note{margin-top:auto;padding:36px 10px 22px;border:0}
+body.app-shell .rail-note p{font-size:16px;line-height:1.5}
+body.app-shell .rail-note small{font-size:10px;line-height:1.6}
+.shell-rail-toggle{display:flex;align-items:center;gap:12px;min-height:44px;border:0;background:none;color:var(--muted);font-size:12px;text-align:left}
+.shell-toggle-icon{font-size:23px}
+:root[data-theme] body.app-shell .shell-header{position:sticky;top:0;min-height:var(--app-header);height:var(--app-header);padding:0 28px;display:flex;align-items:center;gap:20px;z-index:25;border:0;border-bottom:1px solid color-mix(in srgb,var(--border) 45%,transparent);border-radius:0;background-image:var(--environment-header-overlay),var(--environment-header-image);background-size:auto,var(--environment-header-size);background-position:center,var(--environment-header-position);isolation:auto}
+body.app-shell .shell-header::before,body.app-shell .shell-header::after{content:none}
+.shell-wordmark{font-size:12px;color:var(--muted);text-decoration:none;white-space:nowrap}
+.shell-page{font-size:13px;font-weight:550;white-space:nowrap;margin-right:auto}
+body.app-shell .shell-header .theme-control{display:flex;align-items:center;gap:8px;margin:0;min-width:0;flex-shrink:0}
+body.app-shell .theme-control label{font-size:11px;color:var(--muted);margin:0}
+body.app-shell .theme-control select{font-size:12px;width:158px;min-height:38px;padding:7px 10px;background:color-mix(in srgb,var(--surface) 88%,transparent);border-radius:7px;margin:0}
+body.app-shell #theme-status:empty{display:none}
+body.app-shell #theme-status:not(:empty){position:absolute;right:20px;top:100%;padding:8px 12px;background:var(--surface);border:1px solid var(--control);font-size:12px;max-width:min(360px,calc(100vw - 32px))}
+body.app-shell .shell-header>#source-chip{font-size:10px;max-width:240px;min-width:0}
+body.app-shell .shell-context{margin:0;position:relative;flex-shrink:0}
+.shell-context>summary{min-height:44px;display:flex;align-items:center;font-size:12px;color:var(--accent);cursor:pointer;list-style:none;gap:8px}
+.shell-context>summary::after{content:'⌄'}
+.shell-context-content{position:absolute;right:0;top:48px;width:310px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 100px);overflow:auto;padding:20px;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:0 12px 28px #0005;font-size:13px;overflow-wrap:anywhere}
+body.app-shell .shell-context .application-identity{display:block;min-width:0}
+body.app-shell .shell-context .identity-details summary strong{font-size:16px;font-family:inherit}
+body.app-shell .shell-context .identity-expanded{position:static;box-shadow:none;padding:8px 0;border:0;max-width:100%;background:none}
+body.app-shell .shell-context .topbar{display:block;position:static;min-height:0;border:0;padding:12px 0;margin:0;background:none;font-family:inherit;letter-spacing:0}
+body.app-shell .shell-context .topbar::after{content:none}
+body.app-shell .shell-context .topbar>.local-label{display:none}
+body.app-shell .shell-context .badge{display:block;border:0;background:none;white-space:normal;padding:0;font-size:12px}
+.shell-appearance{margin-top:20px;border-top:1px solid var(--border);padding-top:10px}
+.shell-appearance>summary{min-height:44px;align-content:center;cursor:pointer}
+.shell-appearance label{display:block;font-size:12px;margin-top:12px}
+.shell-appearance select{width:100%;margin-top:6px}
+.shell-appearance .check-label{display:flex;align-items:center;gap:8px;min-height:44px}
+body.app-shell .shell-notice{margin-block:0;padding:10px 28px;font-size:13px;color:var(--warn);background:var(--surface)}
+body.app-shell .shell-notice:empty{display:none}
+body.app-shell .shell-menu{display:none}
+body.app-shell .shell-navigation{margin:0;width:min(300px,calc(100vw - 36px));height:100dvh;max-height:100dvh;padding:20px;border:0;border-right:1px solid var(--border);border-radius:0 12px 12px 0;color:var(--text);background-image:var(--environment-sidebar-overlay),var(--environment-sidebar-image);background-color:var(--bg);background-size:auto,cover;background-position:center,var(--environment-sidebar-position);overflow:auto}
+.shell-navigation::backdrop{background:#000a}
+.shell-drawer-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:24px}
+.shell-drawer-heading button{width:44px;min-height:44px;font-size:24px;border:0;background:transparent;color:var(--text)}
+.shell-navigation nav{display:grid;gap:6px}
+:root[data-theme] body.app-shell :is(.panel,.eq-frame,.equipment-tile,.setup-panel,.recovery-card){position:relative;isolation:isolate;min-width:0;border:1px solid color-mix(in srgb,var(--border) 46%,transparent);border-radius:12px;background:linear-gradient(135deg,color-mix(in srgb,var(--surface) 92%,transparent),color-mix(in srgb,var(--surface) 86%,transparent));box-shadow:0 8px 24px #00000016;clip-path:none}
+:root[data-theme] body.app-shell [data-frame]::after{content:none}
+:root[data-theme] body.app-shell :is(button,select,input,textarea,.button){border-radius:7px}
+:root[data-theme] body.app-shell :is(button,a.button){box-shadow:none}
+body.app-shell :focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+:root[data-theme=red-night-vision] body.app-shell :is(.primary-button,.primary-action,button[type=submit]){background:#3b2421;color:var(--text);border-color:#8e6052}
+:root[data-theme] body.app-shell #contact-equipment{--eq-cyan:var(--accent);--eq-violet:var(--muted);--eq-amber:var(--warn);--eq-line:var(--border)}
+body.app-shell :is(.page-heading,.imaging-title){position:relative;isolation:isolate;margin-block:0 26px}
+body.app-shell :is(.page-heading,.imaging-title)::before{content:'';position:absolute;z-index:-1;inset:-20px -18px;background:color-mix(in srgb,var(--bg) 84%,transparent);mask-image:linear-gradient(transparent,#000 18%,#000 82%,transparent);pointer-events:none}
+body.app-shell h1{font-size:36px;line-height:1.18;letter-spacing:-.035em}
+body.app-shell :is(.eyebrow){color:var(--warm,var(--muted))}
+:root[data-shell-sidebar=compact]{--app-rail:76px}
+:root[data-shell-sidebar=compact] body.app-shell .rail{padding-inline:12px}
+:root[data-shell-sidebar=compact] .rail :is(.brand-words,.nav-label,.rail-note){display:none}
+:root[data-shell-sidebar=compact] .rail :is(.brand,.nav-item,.shell-rail-toggle){justify-content:center}
+:root[data-shell-chrome=quiet] body.app-shell :is(.rail,.shell-header){background-image:linear-gradient(color-mix(in srgb,var(--bg) 94%,transparent),color-mix(in srgb,var(--surface) 95%,transparent)),var(--environment-header-image)}
+:root[data-shell-artwork=off] .app-panorama{opacity:0}
+:root[data-shell-artwork=off] body.app-shell :is(.rail,.shell-header,.shell-navigation){background-image:linear-gradient(var(--bg),var(--surface))}
+@media(min-width:1101px){body.app-shell :is(.page-heading,.imaging-title)::before{background:linear-gradient(90deg,color-mix(in srgb,var(--bg) 84%,transparent) 0% 45%,transparent 75%)}}
+@media(min-width:701px) and (max-width:1100px){:root{--app-rail:76px}body.app-shell .rail{padding-inline:12px}body.app-shell .rail :is(.brand-words,.nav-label,.rail-note){display:none}body.app-shell .rail :is(.brand,.nav-item,.shell-rail-toggle){justify-content:center}:root[data-shell-sidebar=expanded] body.app-shell .rail{width:228px;box-shadow:12px 0 30px #0007}:root[data-shell-sidebar=expanded] body.app-shell .rail :is(.brand-words,.nav-label){display:block}:root[data-shell-sidebar=expanded] body.app-shell .rail :is(.brand,.nav-item,.shell-rail-toggle){justify-content:start}.shell-wordmark{display:none}}
+@media(max-width:1100px){body.app-shell .shell-header>#source-chip{display:none}.shell-header{gap:14px!important}}
+@media(max-width:700px){:root,:root[data-shell-sidebar]{--app-rail:0px;--app-header:60px}:root[data-theme] body.app-shell .rail{display:none}body.app-shell main{padding:20px 16px 28px}body.app-shell .shell-header{padding-inline:8px!important;gap:6px!important}body.app-shell .shell-menu{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;border:0;background:transparent;color:var(--text);padding:6px;font-size:20px}.shell-wordmark{display:none}.shell-page{font-size:12px;overflow:hidden;text-overflow:ellipsis;min-width:0}.shell-context>summary{font-size:0;min-width:36px;justify-content:center}.shell-context>summary::after{content:'ⓘ';font-size:19px}body.app-shell .theme-control label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}body.app-shell .theme-control select{width:122px;font-size:11px;padding:7px 4px;min-height:38px}.shell-context-content{right:0;max-width:calc(100vw - 24px)}body.app-shell h1{font-size:29px}body.app-shell .shell-notice{padding:10px 16px}body.app-shell .rail .nav-item{min-height:44px}}
+@media(prefers-reduced-motion:no-preference){@view-transition{navigation:auto}::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}}
+@media(prefers-reduced-motion:reduce){@view-transition{navigation:none}body.app-shell *,body.app-shell *::before,body.app-shell *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media(forced-colors:active){.app-environment{display:none}:root[data-theme] body.app-shell :is(.rail,.shell-header,.panel,.eq-frame){background:Canvas;border-color:CanvasText}}
+/* Remove the prior fixed masthead geometry, retaining its live content in the shell. */
+:root[data-theme] body.app-shell .rail .brand{position:static;width:auto;height:auto;padding:0;background:none;border:0;z-index:auto}
+body.app-shell .page-heading{inset:auto}
+body.app-shell.contact-experience main{display:block}
+body.app-shell #live-controls{position:relative;inset:auto;width:auto;margin:0 0 18px}
+:root[data-theme] body.app-shell #live-controls .connection-summary{display:grid}
+:root[data-theme] body.app-shell .shell-header{margin:0;width:100%;max-width:100%;inset-inline:auto}
+:root[data-theme] body.app-shell>.shell-header{margin-left:var(--app-rail);width:calc(100% - var(--app-rail))}
+
+body.app-shell>.skip{z-index:100}
+
+/* Preserve existing basic experience visibility; full density modes remain backlog. */
+:root[data-theme] body.app-shell:is([data-experience=beginner],[data-experience=intermediate]) .diagnostics-link{display:none}
+body.app-shell .rail .diagnostics-link{margin-top:0;font-size:13px}
+
+/* Shared icons must also render on pages that do not load legacy instrument.css. */
+body.app-shell :is(.rail,.shell-navigation) .instrument-icon{fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round}
+
+/* Phone gutters are narrower than the desktop title shade; keep paint inside them. */
+@media(max-width:700px){body.app-shell :is(.page-heading,.imaging-title)::before{inset-inline:0}}
+
+/* Silver and cyan strokes from the approved observatory icon board. */
+body.app-shell .shell-navigation .instrument-icon{color:#e6eef2;--instrument-accent:#45e0ef}
+:root[data-theme=red-night-vision] body.app-shell .shell-navigation .instrument-icon{color:var(--accent);--instrument-accent:currentColor}
+
+body.app-shell :is(.rail,.shell-navigation) .nav-item .observatory-tile{
+ width:28px;height:28px;stroke-width:2;color:#e6eef2;
+}
+:root[data-theme=red-night-vision] body.app-shell :is(.rail,.shell-navigation) .nav-item .observatory-tile{
+ color:var(--accent);
+}
+
+.recorded-library-target { margin-block:1rem; padding:1rem; border:1px solid var(--border); border-radius:.6rem; }
+.recorded-library-target h3 { margin-top:0; }
+.recorded-library-session { margin-block:.75rem; padding-block:.75rem; border-top:1px solid var(--border); }
+.recorded-library-session h4 { margin-block:0 .4rem; }
+.recorded-library-session a { margin-inline-end:.8rem; }
+.recorded-originals { max-height:24rem; overflow:auto; overflow-wrap:anywhere; }
+.recorded-library-session .picture-frame { width:min(100%,40rem); margin-block:.6rem; }
+.target-actions { display:flex; gap:.45rem; flex-wrap:wrap; margin-block:.55rem; }
+.eq-technical { margin-block:1rem; }
+.eq-technical>summary { padding:.8rem; cursor:pointer; border:1px solid var(--border); border-radius:.5rem; }
+body.app-shell[data-task=images] .imaging-grid { grid-template-columns:minmax(0,1fr); }
+.recording-library,.recorded-library-target,.recorded-library-session { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+.library-browser {display:grid;grid-template-columns:minmax(13rem,1fr) minmax(0,3fr);gap:1.25rem}
+.library-browser aside {min-width:0}
+.library-browser aside>div {display:grid;align-content:start;gap:.4rem;margin:.65rem 0}
+.library-browser aside button {text-align:left}
+.library-browser aside button[aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
+.library-browser select,.library-browser input[type=search] {max-width:100%;min-width:0}
+.library-browser details {margin-block:.4rem}
+.library-browser details a {display:block;margin-block:.3rem}
+.library-picture {margin-block:.8rem}
+.library-browser .picture-frame {width:min(calc(100% - 10px),calc((100dvh - 12rem)*var(--picture-ratio,.5625)))}
+@media(max-width:800px){.library-browser{grid-template-columns:minmax(0,1fr);gap:.6rem}.library-browser aside>div{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}}

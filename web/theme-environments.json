@@ -1,0 +1,343 @@
+{
+  "schema_version": 1,
+  "historical_reference": "a540037",
+  "historical_asset_sha256": "3842eba0e5a1a6b0d7abf9cb263ad0ed19134125d9296be91788f99ee3a4f63e",
+  "themes": {
+    "deep-space": {
+      "environment": "historical-alpine-milky-way",
+      "status": "historical-restored",
+      "slots": {
+        "main": {
+          "asset": "/visual/observatory-sky.webp",
+          "fallback_asset": "/visual/observatory-sky.webp",
+          "overlay": "historical-main",
+          "desktop": {
+            "position": [
+              50,
+              0
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              50,
+              0
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              58,
+              0
+            ],
+            "size": "cover"
+          }
+        },
+        "header": {
+          "asset": "/visual/observatory-sky.webp",
+          "fallback_asset": "/visual/observatory-sky.webp",
+          "overlay": "historical-header",
+          "desktop": {
+            "position": [
+              50,
+              100
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              50,
+              100
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              50,
+              100
+            ],
+            "size": "cover"
+          }
+        },
+        "sidebar": {
+          "asset": "/visual/observatory-sky.webp",
+          "fallback_asset": "/visual/observatory-sky.webp",
+          "overlay": "historical-sidebar",
+          "desktop": {
+            "position": [
+              50,
+              100
+            ],
+            "size": "auto 100%"
+          },
+          "tablet": {
+            "position": [
+              50,
+              100
+            ],
+            "size": "auto 100%"
+          },
+          "mobile": {
+            "position": [
+              50,
+              100
+            ],
+            "size": "auto 100%"
+          }
+        }
+      }
+    },
+    "mission-control": {
+      "environment": "human-approved-mission-control",
+      "status": "supplied",
+      "slots": {
+        "main": {
+          "asset": "/visual/themes/mission-control.webp",
+          "fallback_asset": null,
+          "overlay": "mission-control-main",
+          "desktop": {
+            "position": [
+              50,
+              48
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              50,
+              48
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              65,
+              45
+            ],
+            "size": "cover"
+          }
+        },
+        "header": {
+          "asset": "/visual/themes/mission-control.webp",
+          "fallback_asset": null,
+          "overlay": "mission-control-header",
+          "desktop": {
+            "position": [
+              65,
+              26
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              65,
+              26
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              65,
+              26
+            ],
+            "size": "cover"
+          }
+        },
+        "sidebar": {
+          "asset": "/visual/themes/mission-control.webp",
+          "fallback_asset": null,
+          "overlay": "mission-control-sidebar",
+          "desktop": {
+            "position": [
+              12,
+              65
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              12,
+              65
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              12,
+              65
+            ],
+            "size": "cover"
+          }
+        }
+      }
+    },
+    "starship": {
+      "environment": "human-approved-starship",
+      "status": "supplied",
+      "slots": {
+        "main": {
+          "asset": "/visual/themes/starship.webp",
+          "fallback_asset": null,
+          "overlay": "starship-main",
+          "desktop": {
+            "position": [
+              50,
+              48
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              50,
+              48
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              65,
+              45
+            ],
+            "size": "cover"
+          }
+        },
+        "header": {
+          "asset": "/visual/themes/starship.webp",
+          "fallback_asset": null,
+          "overlay": "starship-header",
+          "desktop": {
+            "position": [
+              65,
+              26
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              65,
+              26
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              65,
+              26
+            ],
+            "size": "cover"
+          }
+        },
+        "sidebar": {
+          "asset": "/visual/themes/starship.webp",
+          "fallback_asset": null,
+          "overlay": "starship-sidebar",
+          "desktop": {
+            "position": [
+              12,
+              65
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              12,
+              65
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              12,
+              65
+            ],
+            "size": "cover"
+          }
+        }
+      }
+    },
+    "red-night-vision": {
+      "environment": "human-approved-red-night-vision",
+      "status": "supplied",
+      "slots": {
+        "main": {
+          "asset": "/visual/themes/red-night-vision.webp",
+          "fallback_asset": null,
+          "overlay": "martian-main",
+          "desktop": {
+            "position": [
+              50,
+              48
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              50,
+              48
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              65,
+              45
+            ],
+            "size": "cover"
+          }
+        },
+        "header": {
+          "asset": "/visual/themes/red-night-vision.webp",
+          "fallback_asset": null,
+          "overlay": "martian-header",
+          "desktop": {
+            "position": [
+              65,
+              26
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              65,
+              26
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              65,
+              26
+            ],
+            "size": "cover"
+          }
+        },
+        "sidebar": {
+          "asset": "/visual/themes/red-night-vision.webp",
+          "fallback_asset": null,
+          "overlay": "martian-sidebar",
+          "desktop": {
+            "position": [
+              12,
+              65
+            ],
+            "size": "cover"
+          },
+          "tablet": {
+            "position": [
+              12,
+              65
+            ],
+            "size": "cover"
+          },
+          "mobile": {
+            "position": [
+              12,
+              65
+            ],
+            "size": "cover"
+          }
+        }
+      }
+    }
+  }
+}

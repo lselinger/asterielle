@@ -1,0 +1,243 @@
+{
+  "schema_version": 1,
+  "provenance": {
+    "project": "OpenNGC",
+    "author": "Mattia Verga and OpenNGC contributors",
+    "commit": "be3cd6c5498806a2fbb2f7e0452ef802dbb02be0",
+    "source_url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/database_files/NGC.csv",
+    "guide_url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/NGC_guide.txt",
+    "licence": "CC-BY-SA-4.0",
+    "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "upstream_sha256": "54abea0b57b0a103831bfc7a8e3a99a23acfbf4bb581fcf3d8af539cbb826c84",
+    "changes": "12 rows selected; columns reduced; numeric coordinates converted; identifiers normalized. Derived catalogue remains CC-BY-SA-4.0."
+  },
+  "targets": [
+    {
+      "id": "NGC0224",
+      "name": "Andromeda Galaxy",
+      "aliases": [
+        "Andromeda Galaxy"
+      ],
+      "identifiers": [
+        "M31",
+        "NGC 224"
+      ],
+      "type": "G",
+      "frame": "J2000",
+      "ra_hours": 0.7123194444444444,
+      "dec_degrees": 41.26905555555555,
+      "ra_sexagesimal": "00:42:44.35",
+      "dec_sexagesimal": "+41:16:08.6",
+      "source_record": "NGC0224",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:3|MinAx:3|PosAng:3|B-Mag:3|V-Mag:2|J-Mag:2|H-Mag:2|K-Mag:2|SurfBr:3|Hubble:3|Pax:2|RadVel:2|Redshift:2"
+    },
+    {
+      "id": "NGC0598",
+      "name": "Triangulum Galaxy",
+      "aliases": [
+        "Triangulum Galaxy",
+        "Triangulum Pinwheel"
+      ],
+      "identifiers": [
+        "M33",
+        "NGC 598"
+      ],
+      "type": "G",
+      "frame": "J2000",
+      "ra_hours": 1.5641361111111112,
+      "dec_degrees": 30.66022222222222,
+      "ra_sexagesimal": "01:33:50.89",
+      "dec_sexagesimal": "+30:39:36.8",
+      "source_record": "NGC0598",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:3|MinAx:3|PosAng:3|B-Mag:3|V-Mag:3|J-Mag:2|H-Mag:2|K-Mag:2|SurfBr:3|Hubble:3|RadVel:2|Redshift:2"
+    },
+    {
+      "id": "NGC0869",
+      "name": "h Persei Cluster",
+      "aliases": [
+        "h Persei Cluster"
+      ],
+      "identifiers": [
+        "NGC 869"
+      ],
+      "type": "OCl",
+      "frame": "J2000",
+      "ra_hours": 2.3162666666666665,
+      "dec_degrees": 57.11725,
+      "ra_sexagesimal": "02:18:58.56",
+      "dec_sexagesimal": "+57:07:02.1",
+      "source_record": "NGC0869",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:5|B-Mag:2|V-Mag:2|Pax:2|Pm-RA:2|Pm-Dec:2|RadVel:2|Redshift:2"
+    },
+    {
+      "id": "NGC0884",
+      "name": "chi Persei Cluster",
+      "aliases": [
+        "chi Persei Cluster"
+      ],
+      "identifiers": [
+        "NGC 884"
+      ],
+      "type": "OCl",
+      "frame": "J2000",
+      "ra_hours": 2.375583333333333,
+      "dec_degrees": 57.14411111111111,
+      "ra_sexagesimal": "02:22:32.10",
+      "dec_sexagesimal": "+57:08:38.8",
+      "source_record": "NGC0884",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:5|B-Mag:2|V-Mag:2|Pax:2|Pm-RA:2|Pm-Dec:2|RadVel:2|Redshift:2"
+    },
+    {
+      "id": "NGC1952",
+      "name": "Crab Nebula",
+      "aliases": [
+        "Crab Nebula"
+      ],
+      "identifiers": [
+        "M1",
+        "NGC 1952"
+      ],
+      "type": "SNR",
+      "frame": "J2000",
+      "ra_hours": 5.575547222222222,
+      "dec_degrees": 22.01447222222222,
+      "ra_sexagesimal": "05:34:31.97",
+      "dec_sexagesimal": "+22:00:52.1",
+      "source_record": "NGC1952",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:9|MinAx:9|V-Mag:3"
+    },
+    {
+      "id": "NGC1976",
+      "name": "Great Orion Nebula",
+      "aliases": [
+        "Great Orion Nebula",
+        "Orion Nebula"
+      ],
+      "identifiers": [
+        "M42",
+        "NGC 1976"
+      ],
+      "type": "Cl+N",
+      "frame": "J2000",
+      "ra_hours": 5.587911111111111,
+      "dec_degrees": -5.389666666666667,
+      "ra_sexagesimal": "05:35:16.48",
+      "dec_sexagesimal": "-05:23:22.8",
+      "source_record": "NGC1976",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:9|MinAx:9|B-Mag:3|V-Mag:10|Pm-RA:2|Pm-Dec:2|RadVel:2|Redshift:2"
+    },
+    {
+      "id": "NGC5139",
+      "name": "Omega Centauri",
+      "aliases": [
+        "Omega Centauri"
+      ],
+      "identifiers": [
+        "NGC 5139"
+      ],
+      "type": "GCl",
+      "frame": "J2000",
+      "ra_hours": 13.446080555555556,
+      "dec_degrees": -47.47686111111111,
+      "ra_sexagesimal": "13:26:45.89",
+      "dec_sexagesimal": "-47:28:36.7",
+      "source_record": "NGC5139",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:5|B-Mag:2|V-Mag:2|Pax:2|Pm-RA:2|Pm-Dec:2|RadVel:2|Redshift:2"
+    },
+    {
+      "id": "NGC6205",
+      "name": "Hercules Globular Cluster",
+      "aliases": [
+        "Hercules Globular Cluster"
+      ],
+      "identifiers": [
+        "M13",
+        "NGC 6205"
+      ],
+      "type": "GCl",
+      "frame": "J2000",
+      "ra_hours": 16.694897222222224,
+      "dec_degrees": 36.46130555555556,
+      "ra_sexagesimal": "16:41:41.63",
+      "dec_sexagesimal": "+36:27:40.7",
+      "source_record": "NGC6205",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:5|V-Mag:2|J-Mag:2|H-Mag:2|K-Mag:2|Pax:2|Pm-RA:2|Pm-Dec:2|RadVel:2|Redshift:2"
+    },
+    {
+      "id": "NGC6720",
+      "name": "Ring Nebula",
+      "aliases": [
+        "Ring Nebula"
+      ],
+      "identifiers": [
+        "M57",
+        "NGC 6720"
+      ],
+      "type": "PN",
+      "frame": "J2000",
+      "ra_hours": 18.893058333333332,
+      "dec_degrees": 33.02858333333333,
+      "ra_sexagesimal": "18:53:35.01",
+      "dec_sexagesimal": "+33:01:42.9",
+      "source_record": "NGC6720",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:8|B-Mag:3|V-Mag:3|J-Mag:2|Pax:2|Pm-RA:2|Pm-Dec:2|RadVel:2|Redshift:2|Cstar B-Mag:8|Cstar V-Mag:8"
+    },
+    {
+      "id": "NGC6853",
+      "name": "Dumbbell Nebula",
+      "aliases": [
+        "Dumbbell Nebula"
+      ],
+      "identifiers": [
+        "M27",
+        "NGC 6853"
+      ],
+      "type": "PN",
+      "frame": "J2000",
+      "ra_hours": 19.99343888888889,
+      "dec_degrees": 22.721027777777778,
+      "ra_sexagesimal": "19:59:36.38",
+      "dec_sexagesimal": "+22:43:15.7",
+      "source_record": "NGC6853",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:8|B-Mag:3|V-Mag:3|J-Mag:2|H-Mag:2|K-Mag:2|Pax:2|Pm-RA:2|Pm-Dec:2|RadVel:2|Redshift:2|Cstar U-Mag:8|Cstar B-Mag:8|Cstar V-Mag:8"
+    },
+    {
+      "id": "NGC6960",
+      "name": "Veil Nebula",
+      "aliases": [
+        "Veil Nebula",
+        "Filamentary Nebula",
+        "Western Veil"
+      ],
+      "identifiers": [
+        "NGC 6960"
+      ],
+      "type": "SNR",
+      "frame": "J2000",
+      "ra_hours": 20.76616111111111,
+      "dec_degrees": 30.595138888888886,
+      "ra_sexagesimal": "20:45:58.18",
+      "dec_sexagesimal": "+30:35:42.5",
+      "source_record": "NGC6960",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:9|MinAx:9|B-Mag:3"
+    },
+    {
+      "id": "NGC7000",
+      "name": "North America Nebula",
+      "aliases": [
+        "North America Nebula"
+      ],
+      "identifiers": [
+        "NGC 7000"
+      ],
+      "type": "HII",
+      "frame": "J2000",
+      "ra_hours": 20.988094444444446,
+      "dec_degrees": 44.528777777777776,
+      "ra_sexagesimal": "20:59:17.14",
+      "dec_sexagesimal": "+44:31:43.6",
+      "source_record": "NGC7000",
+      "source_fields": "Type:1|RA:1|Dec:1|Const:99|MajAx:9|MinAx:9|B-Mag:3"
+    }
+  ]
+}

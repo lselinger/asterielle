@@ -1,0 +1,20 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: 2026 Lonny Selinger
+# SPDX-License-Identifier: GPL-3.0-or-later
+# The bundle is offline. Linux and an adequate glibc are the host ABI.
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd -P)
+[ "$(uname -s)" = Linux ] && [ "$(uname -m)" = @MACHINE@ ] && [ "$(getconf LONG_BIT)" = 64 ] || {
+    echo 'Use the Asterielle bundle for this Linux architecture.' >&2; exit 1;
+}
+python="$root/runtime/bin/python3.14"
+[ -x "$python" ] || { echo 'Bundled Python is missing. Extract the complete Asterielle archive.' >&2; exit 1; }
+[ "$(id -u)" -ne 0 ] || { echo 'Run Asterielle as a regular user.' >&2; exit 1; }
+# Ignore ambient virtual environments, import overrides and dynamically injected libraries.
+unset PYTHONHOME PYTHONPATH PYTHONSTARTUP PYTHONUSERBASE LD_PRELOAD LD_LIBRARY_PATH
+export PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+export PYTHONTZPATH="$root/runtime/lib/python3.14/site-packages/tzdata/zoneinfo"
+export PATH="$root/runtime/bin:/usr/bin:/bin"
+umask 077
+cd "$root"
+exec "$python" -B -m asterielle.portable "$@"

@@ -1,0 +1,118 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Lonny Selinger -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark">
+  <title>Observatory setup · Asterielle</title>
+  <script src="/theme-boot.js"></script>
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/planner.css"><link rel="stylesheet" href="/themes.css">
+  <link rel="stylesheet" href="/network-access.css"><link rel="stylesheet" href="/instrument.css"><link rel="stylesheet" href="/visual-system.css"><script type="module" src="/visual-system.js"></script>
+  <script type="module" src="/preferences.js"></script><script type="module" src="/settings.js"></script><script type="module" src="/network-settings.js"></script>
+<link rel="stylesheet" href="/rapier.css"><link rel="stylesheet" href="/theme-environments.css"><link rel="stylesheet" href="/application-shell.css"><link rel="stylesheet" href="/panel-frames.css"><link rel="stylesheet" href="/scientific-media.css"><link rel="stylesheet" href="/task-workspace.css"><link rel="icon" href="/branding/favicon.png" type="image/png"><link rel="stylesheet" href="/branding/starlight.css"></head>
+<body class="instrument-app settings-app app-shell"><a class="skip" href="#main">Skip to setup</a><main id="main" class="setup-shell">
+      <header class="application-header" aria-label="Observatory identity and navigation">
+        <div class="application-identity">
+          <details class="identity-details"><summary><strong id="observatory-name-display">Asterielle</strong></summary>
+            <div class="identity-expanded"><p id="identity-full-name">Asterielle</p><p id="identity-default-site">Configured default: None selected</p><p id="identity-site-count"></p><p>Explicit connections only. <a href="/settings">Edit observatory &amp; sites</a></p></div>
+          </details>
+          <p id="active-site-display" class="small muted">Checking observing site…</p>
+          <p id="configuration-state" class="small muted" role="status">Checking local settings…</p>
+        </div>
+        <nav class="application-nav" aria-label="Main navigation"><a href="/" aria-label="Home / Observatory">⌂ Home</a><a href="/imaging">Imaging</a><a href="/planner">Planner</a><a href="/settings" aria-current="page">Settings</a><a href="/telescope-setup">Telescope setup</a></nav>
+        <div class="theme-control"><label for="theme-select">Theme</label><select id="theme-select" aria-describedby="theme-status"></select><p id="theme-status" class="small muted" role="status"></p></div>
+      </header>
+
+
+  <header><p class="eyebrow">YOUR OBSERVATORY, YOUR WAY</p><h1 id="settings-title">Observatory settings</h1><p>Personalize your workspace and observing sites. Hardware is never connected from this page.</p></header>
+  <section class="panel" data-frame="standard"><h2 id="experience-title">Presentation</h2><label for="settings-experience">Show me</label><select id="settings-experience"><option value="beginner">Beginner · guided essentials</option><option value="intermediate">Novice · useful controls and explanations</option><option value="advanced">Expert · technical detail</option></select><button id="save-experience" type="button" disabled>Save experience level</button><p id="experience-status" role="status"></p></section>
+  <section id="storage" class="panel" aria-labelledby="storage-title" data-frame="standard">
+    <h2 id="storage-title">Capture storage</h2>
+    <p>Native Seestar imaging saves on the telescope first. Both also preserves a verified local copy. Telescope originals are kept.</p>
+    <form id="native-storage-form">
+      <label>Storage policy <select id="native-policy"><option value="telescope">Telescope Only</option><option value="both">Both · telescope and local</option></select></label>
+      <p class="small">Local Only is unavailable for native Seestar stacks.</p>
+      <label>Local capture directory <input id="native-destination" type="text" autocomplete="off" placeholder="/absolute/path/to/captures"></label>
+      <details><summary>Mount and source options</summary>
+        <label>Required destination mount <input id="native-mount" type="text" autocomplete="off" placeholder="/absolute/path/to/mount"></label>
+        <p class="small">For removable or network storage, enter its actual mount point. Asterielle will refuse to use a fallback directory.</p>
+        <label>Mounted EMMC Images or export directory <input id="native-source" type="text" autocomplete="off" placeholder="Leave blank to use the selected S30 Pro"></label>
+        <p class="small">The directory must contain MyWorks. Without a mount, the selected S30 Pro requires smbclient on the observatory host.</p>
+      </details>
+      <div class="imaging-actions"><button type="submit">Save Storage</button><button type="button" id="native-check">Check capacity</button><button type="button" id="native-discover">Discover native sessions</button></div>
+    </form>
+    <p id="native-capacity" class="small"></p>
+    <p id="native-sync-status" role="status" aria-live="polite"></p>
+    <div id="native-sync-selection" hidden>
+      <label>Native session <select id="native-sync-session"></select></label>
+      <p id="native-sync-details" class="small"></p>
+      <button type="button" id="native-sync">Sync or Resume</button><button type="button" id="native-pause" hidden>Pause sync</button>
+    </div>
+    <a href="/imaging#images">Open Image Library</a>
+  </section>
+  <script type="module" src="/native-preservation.js"></script>
+  <section class="panel network-access" aria-labelledby="network-title" data-frame="standard"><p class="eyebrow">YOUR OBSERVATORY, ON YOUR DEVICES</p><h2 id="network-title">Network Access</h2>
+    <p>Open Asterielle on your phone, tablet or another computer. Start locally; sharing is always your choice.</p>
+    <p id="network-current">Checking the running server…</p><p id="network-browser-url" class="small muted"></p><div id="network-urls"></div>
+    <form id="network-form" novalidate>
+      <label for="network-mode">How would you like to access Asterielle?</label><select id="network-mode"><option value="local">Local Only (default)</option><option value="lan-https">LAN HTTPS (recommended)</option><option value="lan-http">LAN HTTP (unencrypted)</option></select>
+      <div id="network-lan-fields" hidden><label for="listener-mode">Share on</label><select id="listener-mode"><option value="interface">Selected network only</option><option value="all">All networks (advanced)</option></select>
+        <div id="listener-interface-field"><label for="listener-interface">This computer's network address</label><select id="listener-interface"></select><p class="small muted">Use the Wi-Fi or Ethernet network shared by your other devices. This is the computer's address, not your telescope's.</p></div>
+        <div id="listener-all-field" hidden><label class="check-label"><input id="listener-all-confirm" type="checkbox"> I understand this listens on every IPv4 interface. I have checked the computer's networks.</label></div>
+      </div>
+      <label for="listener-port">Listening port</label><input id="listener-port" type="number" min="1024" max="65535" value="8765" required>
+      <div id="network-http-warning" class="network-risk" hidden><h3>HTTP is not private on the network</h3><p>HTTP traffic, including your access code, session cookie and telescope-control requests, is unencrypted. Someone able to observe or alter this network traffic could obtain access. Authentication and hardware safeguards still apply, but cannot encrypt HTTP.</p><label class="check-label"><input id="listener-http-confirm" type="checkbox"> I understand these risks and explicitly choose HTTP on my trusted private LAN.</label><p class="small">This is an explicit choice, never a fallback for an HTTPS certificate problem. No router or firewall settings are changed.</p></div>
+      <div id="network-https-fields" hidden><h3>1 · Prepare HTTPS on this computer</h3>
+        <p id="certificate-state">Checking certificate…</p><p id="certificate-validity" class="small"></p><p id="certificate-addresses" class="small"></p>
+        <button id="generate-certificate" type="button" disabled>Generate local HTTPS certificate</button>
+        <p id="certificate-local-help" class="small muted"></p>
+        <details><summary>Use an existing certificate or replace the local authority</summary><p>Optional: select your server certificate chain and matching, unencrypted private key on this computer. They are validated and copied into private user data. Private keys are never offered for download. The certificate must cover the selected IP address and be valid for server authentication.</p>
+          <label for="certificate-file">Server certificate chain (.pem)</label><input id="certificate-file" type="file" accept=".pem,.crt,.cer">
+          <label for="certificate-key-file">Matching server private key (.pem)</label><input id="certificate-key-file" type="file" accept=".pem,.key">
+          <button id="import-certificate" type="button" disabled>Import selected server files</button>
+          <label class="check-label"><input id="new-certificate-authority" type="checkbox"> Create a new local authority on the next generation. Every client will need to trust the new CA.</label>
+          <p class="small muted">Normal renewal keeps the same CA. Old certificate versions are preserved; nothing replaces the running listener.</p>
+        </details>
+        <h3>2 · Trust your public certificate on each client</h3><p>The public CA tells your browser to trust this Asterielle installation. Download it on this computer and transfer it through a trusted channel, such as USB. Compare the fingerprint before installing. Do not use an HTTPS warning bypass or download your first CA over unencrypted LAN.</p>
+        <p id="certificate-trust-state" class="small muted"></p><a id="download-public-ca" class="button" href="#" download hidden>Download public CA certificate</a><p id="certificate-fingerprint" class="small certificate-fingerprint"></p>
+        <div class="network-trust-guides">
+          <details><summary>Linux / Raspberry Pi browser</summary><p>In your browser's Settings, search for certificates. Open Authorities or custom trusted certificates, select Import, and choose your Asterielle CA for website identification. Browser menus vary; Firefox and Chrome may use separate certificate stores. Restart that browser if needed. System-wide trust is optional and manual; <a href="https://ubuntu.com/server/docs/how-to/security/install-a-root-ca-certificate-in-the-trust-store/" target="_blank" rel="noopener noreferrer">Ubuntu's guide</a> explains it. Asterielle never modifies system trust.</p></details>
+          <details><summary>Android phone or tablet</summary><p>Open Settings → Security &amp; privacy → More security settings → Encryption &amp; credentials → Install a certificate → CA certificate. Select your downloaded Asterielle CA and review the system warning. Labels vary by Android version and manufacturer; a screen lock may be required. <a href="https://support.google.com/pixelphone/answer/2844832" target="_blank" rel="noopener noreferrer">Google's guide</a>. Some apps do not use user-installed CAs.</p></details>
+          <details><summary>Windows</summary><p>Open the downloaded certificate, choose Install Certificate, then Current User. Select “Place all certificates in the following store” and choose Trusted Root Certification Authorities. Verify the fingerprint before confirming; restart the browser if needed. Managed computers may restrict this. <a href="https://learn.microsoft.com/en-us/windows-hardware/drivers/install/certificate-stores" target="_blank" rel="noopener noreferrer">Microsoft's guide</a>.</p></details>
+          <details><summary>macOS</summary><p>Open Keychain Access, choose your login keychain, then import the public CA. Open its certificate details and review Trust settings for website use. Confirm only after checking the fingerprint. macOS may request administrator approval. <a href="https://support.apple.com/en-ca/guide/keychain-access/kyca2431/mac" target="_blank" rel="noopener noreferrer">Apple's guide</a>.</p></details>
+        </div><p class="small muted">Trust only the CA you generated and verified. It is a signing authority, not just an image or settings file. Remove its trust when you stop using this installation. The server cannot detect whether a client trusts it.</p>
+      </div>
+      <h3>Save, then restart when ready</h3><p id="network-proposed" class="network-proposed"></p>
+      <p id="network-restart" class="small" hidden>Restart required · saved choices are not active yet.</p>
+      <button id="save-network" type="submit" disabled>Save network settings for next restart</button>
+    </form>
+    <p id="network-status" role="status" aria-live="polite"></p>
+    <details><summary>Restart, access codes and existing plans</summary><p>Saving never stops the server or a telescope session. Finish operations and disconnect owned hardware before restarting Asterielle normally. The telescope does not need restarting. Every LAN start displays an access code in the Asterielle server window; enter it on your client device.</p><p>Changing the scheme, address or port changes your browser's storage origin. Export browser-local plans and favourites before switching URLs; backend devices, sites and observatory settings are retained. No router settings, port forwarding, UPnP or firewall rules are changed.</p><a href="/lan-access-guide">Full local network guide</a></details>
+    <button id="network-logout" type="button" hidden>Sign out of this browser</button>
+  </section>
+  <p id="setup-status" class="banner" role="status" aria-live="polite">Loading validated settings…</p>
+  <p><a class="return-home" href="/">← Return to Observatory</a> · <a href="/telescope-setup">Discover a telescope</a></p>
+  <p id="unsaved-status" class="small warning" role="status" hidden>Unsaved changes · review and save, or leave without applying them.</p>
+  <ol class="setup-steps" aria-label="Setup steps"><li>Observatory</li><li>Observing site</li><li>Review &amp; save</li></ol>
+  <form id="setup-form" class="panel setup-panel" novalidate hidden>
+    <fieldset data-step="0"><legend>1 · Observatory identity</legend>
+      <label for="observatory-name">Observatory name</label><input id="observatory-name" maxlength="80" required>
+      <p>Startup preserves your experience preference. Connecting hardware always requires an explicit action in the Observatory.</p>
+      <p class="small muted">Network access is configured separately above; saving observatory settings never changes the running listener.</p>
+    </fieldset>
+    <fieldset data-step="1" hidden><legend>2 · Observing site</legend>
+      <label for="configured-site">Edit a configured site, or add a new site</label><select id="configured-site"></select>
+      <label for="browser-site">Existing sites in this browser (copied only when requested)</label><select id="browser-site"><option value="">No saved browser site selected</option></select><button id="copy-browser-site" type="button">Copy selected site into form</button>
+      <label for="setup-site-name">Site name</label><input id="setup-site-name" required maxlength="80">
+      <div class="window-fields"><div><label for="setup-latitude">Latitude · degrees north</label><input id="setup-latitude" type="number" min="-90" max="90" step="any" required></div><div><label for="setup-longitude">Longitude · degrees east</label><input id="setup-longitude" type="number" min="-180" max="180" step="any" required></div><div><label for="setup-elevation">Elevation · metres above sea level</label><input id="setup-elevation" type="number" min="-500" max="9000" step="any" value="0" required></div></div>
+      <p class="small muted">0 m is an assumption unless verified by you. Elevation does not establish a safe horizon or model terrain.</p>
+      <label for="setup-timezone">IANA timezone</label><input id="setup-timezone" maxlength="80" required placeholder="America/Regina">
+      <p id="timezone-suggestion" class="small muted"></p>
+      <label class="check-label"><input id="confirm-timezone" type="checkbox" required> I confirm this timezone for the observing site.</label>
+      <p>Saving edits only the selected configured site. Browser-local sites/plans remain separate and are never silently overwritten.</p>
+    </fieldset>
+    <fieldset data-step="2" hidden><legend>3 · Review local settings</legend><p id="setup-review" class="setup-review"></p><p>This saves observatory/site settings only. It cannot authorize hardware or execution. No listener restart is needed.</p></fieldset>
+    <div class="setup-actions"><button id="setup-back" type="button">Back</button><button id="setup-next" type="button">Continue</button><button id="setup-save" type="submit" hidden>Save local settings</button><a class="return-home" href="/">Home / Observatory</a></div>
+  </form>
+  <noscript><p>JavaScript is required for local setup; settings have not been changed.</p></noscript>
+</main></body></html>

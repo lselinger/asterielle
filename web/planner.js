@@ -1,0 +1,352 @@
+// SPDX-FileCopyrightText: 2026 Lonny Selinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+import {guideState,guidePlan} from '/observatory-preferences.js';
+import {formatDuration} from '/planner-model.js';
+import {captureHref} from '/planner-model.js';
+import {createVisibility} from '/planner-visibility.js';
+import {
+  ASSIGNMENTS, BACKUP_KEY, STORAGE_KEY, createStore, exportJSON, importJSON,
+  mergeImport, newId, validateLibraryManifest, validateSite, repackSchedule, appendTarget,
+} from '/planner-model.js';
+
+const $ = id => document.getElementById(id);
+const el = (tag, text, className) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+};
+let catalogue = [], store, state, pendingImport = null, editingSiteId = null, shownSiteId;
+let importGeneration = 0, searchGeneration = 0, page = 0, total = 0;
+let configuredSite=null,discovery=null;
+let pictures={decorate(){}};
+let catalogueStatus='loading';
+let library, visibility, lastSearchKey = '', lastTargets = [];
+const objectCache = new Map();
+const selectedTypes = () => [...document.querySelectorAll('#type-filters input:checked')].map(n => n.value);
+async function libraryRequest(path, params) {
+  const response = await fetch(`/api/catalogue/v1/${path}?${new URLSearchParams(params)}`, {signal: AbortSignal.timeout(5000)});
+  if (!response.ok) throw new Error('Local target library unavailable.');
+  return response.json();
+}
+const activePlan = () => state?.plans.find(p => p.id === state.selected_plan_id);
+
+function message(text, error = false) {
+  $('planner-status').textContent = text;
+  $('planner-status').className = `banner ${error ? 'warning' : ''}`;
+}
+
+function act(change, notice = 'Saved locally in this browser.', guideAction=null) {
+  try {
+    const next = structuredClone(state);
+    change(next);
+    for(const p of next.plans)if(p.schedule)p.schedule.blocks=p.schedule.blocks.filter(b=>p.items.some(i=>i.id===b.entry_id));
+    state = store.save(next);
+    render(); message(notice);
+    if(guideAction)document.dispatchEvent(new CustomEvent('openseestar:workflow-action',{detail:{action:guideAction}}));
+    return true;
+  } catch (error) {
+    message(`Not saved: ${error.message}`, true);
+    if (!store.writable) render();
+    return false;
+  }
+}
+
+function option(value, label) { const node = el('option', label); node.value = value; return node; }
+function button(label, action, disabled = false) {
+  const node = el('button', label); node.type = 'button'; node.disabled = disabled;
+  node.addEventListener('click', action); return node;
+}
+
+let guideTarget=null;
+const publishGuide=guideState('planner',()=>({ready:!!store,plan:guidePlan(activePlan()),plans:state?.plans.map(p=>({id:p.id,name:p.name}))||[],selectedTarget:guideTarget,writable:!!store?.writable,windowMinutes:visibility?.windowMinutes()??null}));
+document.addEventListener('openseestar:target-reviewed',e=>{guideTarget=e.detail;publishGuide();});
+async function renderCatalogue() {
+  const params = {q: $('target-search').value, types: selectedTypes().join(','), page: String(page), page_size: '20'};
+  $('type-count').textContent = selectedTypes().length ? `(${selectedTypes().length})` : '';
+  if ($('favourites-only').checked) params.ids = state.favourites.join(',');
+  const key = JSON.stringify(params), generation = ++searchGeneration;
+  try {
+    if (key !== lastSearchKey) {
+      catalogueStatus='loading';visibility?.controls();
+      $('catalogue-count').textContent = 'Searching…';
+      $('catalogue-list').replaceChildren(el('p', 'Searching local library…', 'empty-state'));
+      const result = await libraryRequest('search', params);
+      if (generation !== searchGeneration) return;
+      lastTargets = result.targets; total = result.total; lastSearchKey = key;
+      for (const target of lastTargets) objectCache.set(target.id, target);
+    }
+    catalogueStatus='ready';
+    drawTargets(lastTargets);
+    $('catalogue-count').textContent = `${total.toLocaleString()} / ${library.total.toLocaleString()}`;
+    $('page-status').textContent = total ? `${page + 1} / ${Math.ceil(total / 20)}` : 'No results';
+    $('previous-page').disabled = page === 0;
+    $('next-page').disabled = (page + 1) * 20 >= total;
+  } catch (error) {
+    if (generation !== searchGeneration) return;
+    catalogueStatus='unavailable';visibility?.controls();
+    $('catalogue-list').replaceChildren(el('p', error.message + ' Change search to retry.', 'warning'));
+    $('catalogue-count').textContent = 'Unavailable';
+  }
+}
+
+function drawTargets(targets) {
+  discovery?.refresh();
+  const focusId = document.activeElement?.id;
+  const shown = visibility ? visibility.order(targets) : targets;
+  $('catalogue-list').replaceChildren(...shown.map(t => {
+    const card = el('article', undefined, 'target-card'); card.dataset.targetId = t.id;
+    const content = el('div',undefined,'target-info'); content.append(el('h3', t.name), el('p', t.identifiers.slice(0, 2).join(' · '), 'small muted'),
+      el('p', library.types.find(type => type.id === t.type)?.label ?? 'Unknown', 'object-type'),
+      el('p', Number.isFinite(t.ra_hours) && Number.isFinite(t.dec_degrees) ? `RA ${t.ra_hours.toFixed(5)} h · Dec ${t.dec_degrees.toFixed(5)}° · J2000` : 'Coordinates unavailable', 'coordinates'));
+    const details = el('details'), summary = el('summary', 'Identifiers & provenance');
+    details.append(summary, el('p', [...t.identifiers, ...t.aliases].join(' · '), 'small muted'),
+      el('p', t.provenance.map(p => `${p.dataset}: ${p.source_id} · ${p.licence} · ${p.version}`).join('; '), 'small muted'));
+    if (t.dimensions?.major_arcmin) details.append(el('p', `Angular size: ${t.dimensions.major_arcmin}′${t.dimensions.minor_arcmin ? ` × ${t.dimensions.minor_arcmin}′` : ' (minor axis unavailable)'}`, 'small muted'));
+    details.insertBefore(content.querySelector('.coordinates'),summary.nextSibling);
+    content.append(details);
+    const calculated = visibility?.summary(t);
+    const actions = el('div', undefined, 'target-actions');
+    const fav = button(state.favourites.includes(t.id) ? '★' : '☆', () => act(s => {
+      s.favourites = s.favourites.includes(t.id) ? s.favourites.filter(id => id !== t.id) : [...s.favourites, t.id];
+    }), !store.writable);
+    fav.className = 'favourite'; fav.setAttribute('aria-label', `Favourite ${t.name}`);
+    fav.id = `favourite-${t.id}`;
+    fav.setAttribute('aria-pressed', String(state.favourites.includes(t.id)));
+    const add = button(state.plans.length?'Add to plan':'Add to first plan', () => act(s => appendTarget(s,t), `${t.identifiers[0]} added. Saved locally.`), !store.writable || state.plans.length>0&&!activePlan());
+    add.setAttribute('aria-label', `Add ${t.name} to plan`);
+    add.id = `add-${t.id}`;add.dataset.guideId='target.add';add.dataset.guideTarget=t.id;
+    const imaging=el('a','Plan exposure','button');imaging.href='/imaging?target='+encodeURIComponent(t.id)+'#capture';imaging.setAttribute('aria-label',`Plan exposure for ${t.name}`);
+    if(t.frame==='J2000'){
+      for(const [label,intent] of [['GoTo','goto'],['Image Now','image']]){
+        const observe=el('a',label,'button');observe.href='/observe?target='+encodeURIComponent(t.id)+'&intent='+intent;
+        observe.setAttribute('aria-label',`${label} · ${t.name}`);actions.append(observe);
+      }
+    }
+    actions.append(fav, add, imaging); card.append(content, actions);if(calculated)card.append(calculated); return card;
+  }));
+  pictures.decorate();
+  if (targets.length && !shown.length) $('catalogue-list').append(el('p', 'No qualifying opportunities on this page. Other catalogue pages have not been calculated.', 'empty-state'));
+  if (!targets.length) $('catalogue-list').append(el('p', 'No matching targets in this bundled library. Coverage is incomplete.', 'empty-state'));
+  if (focusId && $(focusId)) $(focusId).focus({preventScroll: true});
+}
+
+function siteFields(site) {
+  editingSiteId = site?.id ?? null;
+  $('site-name').value = site?.name ?? '';
+  $('site-latitude').value = site?.latitude ?? '';
+  $('site-longitude').value = site?.longitude ?? '';
+  $('site-timezone').value = site?.timezone ?? 'UTC';
+  $('site-elevation').value = site?.elevation_m ?? '';
+  $('save-site').textContent = site ? 'Save site changes' : 'Save new site';
+}
+
+function renderItems(plan) {
+  $('plan-total').textContent = plan ? `${formatDuration(plan.items.reduce((n, item) => n + item.duration_minutes, 0)*60)} integration planned` : 'NO PLAN';
+  const windowMinutes=visibility?.windowMinutes(),totalMinutes=plan?.items.reduce((n,i)=>n+i.duration_minutes,0);
+  if(Number.isFinite(windowMinutes)&&totalMinutes>windowMinutes)$('plan-total').textContent+=` · exceeds ${formatDuration(windowMinutes*60)} window (advisory)`;
+  $('plan-empty').hidden = !!plan?.items.length;
+  $('plan-items').replaceChildren(...(plan?.items ?? []).map((item, index) => {
+    const target = objectCache.get(item.target_id) ?? {name: 'Metadata loading / unavailable', identifiers: [item.target_id]};
+    const row = el('li', undefined, 'plan-item'); row.dataset.itemId = item.id;
+    const heading = el('div', undefined, 'item-heading');
+    const controls = el('div', undefined, 'item-controls');
+    const move = delta => act(s => {
+      const items = s.plans.find(p => p.id === plan.id).items;
+      [items[index], items[index + delta]] = [items[index + delta], items[index]];
+      const p=s.plans.find(p=>p.id===plan.id);if(p.schedule)p.schedule=repackSchedule(p.schedule,p.items.map(i=>i.id));
+    });
+    const up = button('↑', () => move(-1), !store.writable || index === 0); up.setAttribute('aria-label', `Move ${target.name} up`);
+    const down = button('↓', () => move(1), !store.writable || index === plan.items.length - 1); down.setAttribute('aria-label', `Move ${target.name} down`);
+    up.id = `up-${item.id}`; down.id = `down-${item.id}`;
+    const remove = button('Remove', () => act(s => {
+      const p = s.plans.find(p => p.id === plan.id); p.items = p.items.filter(i => i.id !== item.id);
+    }), !store.writable);
+    remove.id = `remove-${item.id}`; remove.setAttribute('aria-label', `Remove ${target.name} from plan`);
+    const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>visibility.openTimeline(target,item.duration_minutes,()=>activePlan()?.items.find(i=>i.id===item.id)?.duration_minutes));timeline.dataset.timelineTarget=target.id;controls.append(timeline,capture,up,down,remove);
+    heading.append(el('h3', `${index + 1}. ${target.identifiers[0]} · ${target.name}`), controls);
+    const update = change => act(s => change(s.plans.find(p => p.id === plan.id).items.find(i => i.id === item.id)));
+    const fields = el('div', undefined, 'item-fields');
+    const duration = el('input'); duration.type = 'number'; duration.min = '1'; duration.max = '720'; duration.step = '1';
+    duration.dataset.guideId='plan.goal';duration.dataset.guideEntry=item.id;duration.value = item.duration_minutes; duration.id = `duration-${item.id}`; duration.disabled = !store.writable;
+    duration.addEventListener('change', () => {if(update(i => { i.duration_minutes = duration.valueAsNumber; }))document.dispatchEvent(new CustomEvent('openseestar:workflow-action',{detail:{action:'goal-saved',entryId:item.id}}));});
+    const durationWrap = el('div'), durationLabel = el('label', 'Target integration · minutes'); durationLabel.htmlFor = duration.id; durationWrap.append(durationLabel, duration);
+    const assignment = el('select'); assignment.id = `assignment-${item.id}`; assignment.disabled = !store.writable;
+    assignment.append(option('', 'Unassigned · plan intent only'));
+    for (const [deviceRef, profile] of Object.entries(ASSIGNMENTS)) {
+      for (const [cameraRef, label] of Object.entries(profile.cameras)) assignment.append(option(`${deviceRef}/${cameraRef}`, `${profile.label} / ${label}`));
+    }
+    assignment.value = item.assignment ? `${item.assignment.device_ref}/${item.assignment.camera_ref}` : '';
+    assignment.addEventListener('change', () => update(i => {
+      const [device_ref, camera_ref] = assignment.value.split('/'); i.assignment = device_ref ? {device_ref, camera_ref} : null;
+    }));
+    const assignmentWrap = el('div'), assignmentLabel = el('label', 'Simulated device / camera'); assignmentLabel.htmlFor = assignment.id; assignmentWrap.append(assignmentLabel, assignment);
+    fields.append(durationWrap, assignmentWrap);
+    const notesWrap = el('div', undefined, 'item-notes'), notes = el('textarea'); notes.id = `notes-${item.id}`; notes.maxLength = 2000; notes.value = item.notes; notes.disabled = !store.writable;
+    notes.addEventListener('change', () => update(i => { i.notes = notes.value; }));
+    const notesLabel = el('label', 'Notes'); notesLabel.htmlFor = notes.id; notesWrap.append(notesLabel, notes);
+    const allocation=el('p',`${formatDuration(item.duration_minutes*60)} target integration goal · exposure-only, not an observing window.`,'small');
+    const available=visibility?.windowMinutes();if(Number.isFinite(available))allocation.textContent+=` ${formatDuration(available*60)} elapsed window.${item.duration_minutes>available?' Advisory: target integration exceeds this window; goal unchanged.':''}`;
+    row.append(heading,allocation,fields,notesWrap);const geometry=visibility?.summary(target,item.duration_minutes);if(geometry)row.append(geometry);return row;
+  }));publishGuide();
+}
+
+function render() {
+  const focusId = document.activeElement?.id;
+  const plan = activePlan();
+  const localSite=state.sites.find(site=>site.id===plan?.site_id);
+  const selectedSite=localSite??configuredSite;
+  window.OpenSeestarPlannerSite={site:selectedSite?{name:selectedSite.name,timezone:selectedSite.timezone}:null,source:localSite?'Browser-local plan site':'Configured default'};
+  document.dispatchEvent(new Event('openseestar:planner-site'));
+  $('plan-select').replaceChildren(...state.plans.map(p => option(p.id, p.name)));
+  if (!plan) $('plan-select').append(option('', 'Create a plan to begin'));
+  $('plan-select').value = plan?.id ?? '';
+  $('plan-name').value = plan?.name ?? '';
+  $('site-select').replaceChildren(option('', configuredSite ? `Configured default: ${configuredSite.name} · ${configuredSite.timezone}` : 'No observing site selected'), ...state.sites.map(s => option(s.id, s.name)));
+  $('site-select').value = plan?.site_id ?? '';
+  if (shownSiteId !== (plan?.site_id ?? null)) { siteFields(state.sites.find(s => s.id === plan?.site_id)); shownSiteId = plan?.site_id ?? null; }
+  renderCatalogue(); renderItems(plan);visibility?.controls();
+  const missing = [...new Set((plan?.items ?? []).map(i => i.target_id))].filter(id => !objectCache.has(id));
+  if (missing.length) libraryRequest('objects', {ids: missing.join(',')}).then(result => {
+    result.targets.forEach(t => objectCache.set(t.id, t));
+    if (activePlan()?.id === plan.id && !$('plan-items').contains(document.activeElement)) {visibility?.controls();renderItems(activePlan());}
+  }).catch(() => {});
+  for (const form of ['new-plan-form', 'site-form', 'rename-plan-form']) {
+    $(form).querySelectorAll('input,button').forEach(node => { node.disabled = !store.writable || (form !== 'new-plan-form' && !plan); });
+  }
+  $('plan-select').disabled = !store.writable;
+  $('site-select').disabled = !store.writable || !plan;
+  $('copy-configured-site').disabled = !configuredSite || !store.writable || !plan;
+  $('apply-import').disabled = !store.writable;
+  $('recover-storage').hidden = store.writable || !store.original();
+  if (focusId) {
+    const restored = $(focusId);
+    (restored && !restored.disabled ? restored : $('plan-title')).focus({preventScroll: true});
+  }
+}
+
+function download(text, filename) {
+  const url = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
+  const anchor = el('a'); anchor.href = url; anchor.download = filename; anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function start() {
+  try {
+    const response = await fetch('/api/catalogue/v1/manifest', {signal: AbortSignal.timeout(4000)});
+    if (!response.ok) throw new Error('Bundled catalogue unavailable.');
+    library = await response.json();
+    catalogue = validateLibraryManifest(library);
+    for (const type of library.types) {
+      const label = el('label', undefined, 'check-label'), input = el('input');
+      input.type = 'checkbox'; input.value = type.id;
+      input.addEventListener('change', () => { page = 0; renderCatalogue(); });
+      label.append(input, document.createTextNode(`${type.label} (${type.count.toLocaleString()})`));
+      $('type-filters').append(label);
+    }
+    let storage;
+    try { storage = localStorage; } catch { storage = {getItem() { throw new Error('Browser storage denied'); }}; }
+    store = createStore(storage, catalogue); state = store.state;
+    if (!state.plans.length && store.writable) {
+      const plan = {id: newId(), name: 'My first night', site_id: null, items: []};
+      state.plans.push(plan); state.selected_plan_id = plan.id;
+      try { state = store.save(state); } catch { state = store.state; }
+    }
+    try {
+      const response=await fetch('/api/settings/v1',{signal:AbortSignal.timeout(5000)});if(!response.ok)throw new Error('Settings unavailable');
+      const settings=await response.json();configuredSite=settings.config?.sites.find(s=>s.id===settings.config.active_site_id)??null;
+      $('configured-site-state').textContent=configuredSite?`Service default: ${configuredSite.name} · ${configuredSite.timezone} · ${configuredSite.elevation_m} m. Used when this plan has no browser-local site. Copy explicitly to retain a plan association.`:'No service default. Select/create a browser-local site, or open Settings. Existing sites are preserved.';
+      $('copy-configured-site').disabled=!configuredSite||!store.writable;
+      $('copy-configured-site').addEventListener('click',()=>act(s=>{
+        const site=structuredClone(configuredSite);const collision=s.sites.find(old=>old.id===site.id);
+        if(collision&&!['name','latitude','longitude','timezone','elevation_m'].every(k=>collision[k]===site[k]))site.id=newId();
+        if(!s.sites.some(old=>old.id===site.id))s.sites.push(site);
+        s.plans.find(p=>p.id===s.selected_plan_id).site_id=site.id;
+      },'Configured site copied/selected explicitly; existing browser sites retained.'));
+    }catch{$('configured-site-state').textContent='Service settings unavailable; browser-local sites remain usable.';}
+    const initialQuery=new URLSearchParams(location.search).get('q');if(initialQuery&&initialQuery.length<=100)$('target-search').value=initialQuery;
+    const resetSearch = () => { page = 0; renderCatalogue(); };
+    $('target-search').addEventListener('input', resetSearch);
+    try{const {installTargetPictures}=await import('/target-pictures.js');pictures=installTargetPictures();}catch{/* Optional picture module: preserve the established Planner on an older backend. */}
+    try{
+      const {installTargetDiscovery}=await import('/target-discovery.js');
+      discovery=installTargetDiscovery({canAdd:()=>store.writable&&(!state.plans.length||!!activePlan()),typeLabel:type=>library.types.find(t=>t.id===type)?.label||type,
+        onAdd:t=>act(s=>appendTarget(s,t),`${t.name} added explicitly. Saved locally.`)});
+    }catch{if($('identity-message'))$('identity-message').textContent='Identity discovery needs the updated backend at the next coordinated restart. Existing catalogue cards and plans remain usable.';}
+    const {installPersonalTargets}=await import('/personal-targets.js');
+    const personalTools=installPersonalTargets({host:$('identity-review').parentElement,onSaved:async target=>{
+      library=await libraryRequest('manifest',{});catalogue.splice(0,catalogue.length,...validateLibraryManifest(library));
+      objectCache.set(target.id,target);lastSearchKey='';page=0;$('target-search').value=target.identifiers[0]||target.name;
+      $('favourites-only').checked=false;document.querySelectorAll('#type-filters input').forEach(n=>n.checked=false);
+      render();
+    }});
+    $('identity-review').after(personalTools);
+    $('favourites-only').addEventListener('change', resetSearch);
+    $('clear-types').addEventListener('click', () => { document.querySelectorAll('#type-filters input').forEach(n => { n.checked = false; }); resetSearch(); });
+    $('previous-page').addEventListener('click', () => { if (page) { page--; renderCatalogue(); } });
+    $('next-page').addEventListener('click', () => { if ((page + 1) * 20 < total) { page++; renderCatalogue(); } });
+    $('new-plan-form').addEventListener('submit', event => {
+      event.preventDefault();if(visibility&&!visibility.confirmPlanChange())return;act(s => {
+        const plan = {id: newId(), name: $('new-plan-name').value.trim(), site_id: null, items: []};
+        s.plans.push(plan); s.selected_plan_id = plan.id;
+      }, 'Plan created. Saved locally.', 'plan-selected');
+    });
+    $('plan-select').addEventListener('change', () => {if(visibility&&!visibility.confirmPlanChange()){$('plan-select').value=activePlan()?.id??'';return;}act(s=>{s.selected_plan_id=$('plan-select').value;},'Plan selected.','plan-selected');});
+    $('rename-plan-form').addEventListener('submit', event => {
+      event.preventDefault(); act(s => { s.plans.find(p => p.id === s.selected_plan_id).name = $('plan-name').value.trim(); });
+    });
+    $('site-select').addEventListener('change', () => act(s => { s.plans.find(p => p.id === s.selected_plan_id).site_id = $('site-select').value || null; }));
+    $('new-site').addEventListener('click', () => siteFields(null));
+    $('site-form').addEventListener('submit', event => {
+      event.preventDefault(); act(s => {
+        const site = validateSite({id: editingSiteId ?? newId(), name: $('site-name').value.trim(),
+          latitude: $('site-latitude').valueAsNumber, longitude: $('site-longitude').valueAsNumber, timezone: $('site-timezone').value.trim(),
+          ...($('site-elevation').value===''?{}:{elevation_m:$('site-elevation').valueAsNumber})});
+        const index = s.sites.findIndex(existing => existing.id === site.id);
+        if (index < 0) s.sites.push(site); else s.sites[index] = site;
+        s.plans.find(p => p.id === s.selected_plan_id).site_id = site.id;
+      });
+    });
+    $('export-plans').addEventListener('click', () => {
+      try { download(exportJSON(state, catalogue, $('export-sites').checked), 'openseestar-plans.json'); message('Exported plans and notes. Site coordinates ' + ($('export-sites').checked ? 'included by choice.' : 'omitted.')); }
+      catch (error) { message(error.message, true); }
+    });
+    $('recover-storage').addEventListener('click', () => download(store.original(), 'openseestar-planner-original-unredacted.json'));
+    $('import-file').addEventListener('change', async () => {
+      const generation = ++importGeneration;
+      pendingImport = null; $('apply-import').hidden = true;
+      try {
+        const file = $('import-file').files[0]; if (!file) return;
+        if (file.size > 262144) throw new Error('Import is limited to 256 KiB.');
+        const text = await file.text();
+        if (generation !== importGeneration) return;
+        pendingImport = importJSON(text, catalogue);
+        $('import-summary').textContent = `Reviewed: ${pendingImport.plans.length} plans, ${pendingImport.sites.length} sites. Add copies without replacing existing data?`;
+        $('apply-import').hidden = false;
+      } catch (error) { $('import-summary').textContent = error.message; }
+    });
+    $('apply-import').addEventListener('click', () => {if(visibility&&!visibility.confirmPlanChange())return;
+      if (!pendingImport) return;
+      if (act(s => Object.assign(s, mergeImport(s, pendingImport, catalogue)), 'Imported copies added. Existing plans retained.')) {
+        pendingImport = null; $('apply-import').hidden = true; $('import-file').value = '';
+        $('import-summary').textContent = 'Reviewed plans added. Select another file to import again.';
+      }
+    });
+    window.addEventListener('storage', event => {
+      if (event.key === STORAGE_KEY || event.key === BACKUP_KEY || event.key === null) {
+        message('Planner storage changed in another tab. Reload before editing.', true);
+      }
+    });
+    visibility = createVisibility({getPageState:()=>document.body.dataset.task==='plan'?(activePlan()?.items.every(i=>objectCache.has(i.target_id))?'ready':'loading'):catalogueStatus,getSite: () => state.sites.find(s => s.id === activePlan()?.site_id) ?? configuredSite, getPlanId: () => activePlan()?.id,getPlan:activePlan,getTarget:id=>objectCache.get(id),saveSchedule:(schedule,order)=>act(s=>{const p=s.plans.find(p=>p.id===activePlan()?.id);p.schedule=schedule;p.items=order.map(id=>p.items.find(i=>i.id===id)).filter(Boolean);},'Proposed schedule saved locally; no telescope execution authorized.'), getTargets: () => document.body.dataset.task==='plan'?[...new Set(activePlan()?.items.map(i=>i.target_id)||[])].map(id=>objectCache.get(id)).filter(Boolean):lastTargets,getRequestedMinutes:id=>activePlan()?.items.find(i=>i.target_id===id)?.duration_minutes, redraw: () => {if(catalogueStatus==='ready')drawTargets(lastTargets);renderItems(activePlan());}});
+    visibility.init();
+    const origin=new URLSearchParams(location.search);const selected=state.plans.find(p=>p.id===origin.get('plan'));
+    if(selected&&selected.id!==state.selected_plan_id)act(s=>{s.selected_plan_id=selected.id;});
+    render(); $('planner').hidden = false;
+    const entry=origin.get('entry');if(entry){const row=[...$('plan-items').children].find(r=>r.dataset.itemId===entry);if(row){row.tabIndex=-1;row.focus({preventScroll:true});row.scrollIntoView({block:'center'});}}
+    window.addEventListener('hashchange',()=>{visibility.controls();if(catalogueStatus==='ready')drawTargets(lastTargets);renderItems(activePlan());});
+    if (!store.writable) message(store.problem, true);
+    else message('Saved locally · offline catalogue · plan intent only. No telescope connection.');
+  } catch (error) { message(`Planner unavailable: ${error.message}. Existing saved data has not been replaced.`, true); }
+}
+
+start();

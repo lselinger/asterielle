@@ -1,0 +1,15 @@
+{
+  "package_version": "0.2026.11.2.0.34.55",
+  "iers_a": {
+    "file": "finals2000A.all",
+    "sha256": "95a61292c957fa74ed624bd4f7a84b1b984077e412b43ed39b99e092f38de9da"
+  },
+  "iers_b": {
+    "file": "eopc04.1962-now",
+    "sha256": "1e87541594a93151182f59ba2af075037b97cb3e68a36557b1a997594ed55c23"
+  },
+  "leap_seconds": {
+    "file": "Leap_Second.dat",
+    "sha256": "6cb6f5d4b819f2e568e25db4b0b26d89dedf031fdffb18bc94d40f4e94e268d7"
+  }
+}

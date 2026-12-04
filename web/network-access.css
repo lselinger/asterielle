@@ -1,0 +1,11 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.network-access{scroll-margin-top:1rem}
+.network-access :is(select,input:not([type=checkbox])){max-width:100%;box-sizing:border-box}
+.network-access h3{margin-top:1.5rem}.network-access details{margin:.8rem 0}.network-access summary{cursor:pointer;min-height:44px;display:flex;align-items:center}
+.network-access .check-label{display:flex;align-items:flex-start;gap:.6rem;line-height:1.6}.network-access .check-label input{flex:0 0 auto;margin-top:.4rem}
+.network-risk{border-left:3px solid var(--warn);padding:.2rem 1rem;background:var(--surface);margin:1rem 0}
+.certificate-fingerprint{font-family:monospace;overflow-wrap:anywhere}.network-proposed{overflow-wrap:anywhere;color:var(--accent)}
+.network-access [type=file]{font:inherit;min-height:44px}.network-access button{min-height:44px;white-space:normal}
+#network-urls a,#network-browser-url{overflow-wrap:anywhere}
+@media(max-width:480px){.network-access{padding:1rem}.network-trust-guides{display:block}.network-access h3{font-size:1.05rem}}

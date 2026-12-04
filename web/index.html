@@ -1,0 +1,201 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Lonny Selinger -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Observatory · Asterielle</title>
+  <script src="/theme-boot.js"></script>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/themes.css">
+  <link rel="stylesheet" href="/observatory.css">
+  <link rel="stylesheet" href="/instrument.css"><script type="module" src="/visual-system.js"></script>
+  <link rel="stylesheet" href="/welcome.css">
+  <link rel="stylesheet" href="/equipment-console.css">
+  <link rel="stylesheet" href="/status-workbench.css"><link rel="stylesheet" href="/workbench/weather-widget.css">
+  <link rel="stylesheet" href="/visual-system.css">
+  <script type="module" src="/preferences.js"></script>
+  <script type="module" src="/app.js"></script>
+<link rel="stylesheet" href="/rapier.css"><link rel="stylesheet" href="/theme-environments.css"><link rel="stylesheet" href="/application-shell.css"><link rel="stylesheet" href="/panel-frames.css"><link rel="stylesheet" href="/scientific-media.css"><link rel="stylesheet" href="/task-workspace.css"><link rel="stylesheet" href="/first-light-experience.css"><link rel="stylesheet" href="/image-view.css"><link rel="icon" href="/branding/favicon.png" type="image/png"><link rel="stylesheet" href="/branding/starlight.css"></head>
+<body class="observatory-app instrument-app startup-pending app-shell" data-build="phase-1ak-friendly-lan">
+  <a class="skip" href="#main">Skip to dashboard</a>
+  <aside class="rail" aria-label="Application">
+    <a class="brand" href="/" aria-label="Asterielle home"><span class="brand-mark" aria-hidden="true">✧</span><span>Asterielle<small>Beyond Light & Sky</small></span></a>
+    <nav aria-label="Main navigation"><a class="nav-item selected" href="#observatory" aria-current="page"><span aria-hidden="true">◈</span> Observatory</a><a class="nav-item" href="/imaging">▣ Imaging</a><a class="nav-item" href="/planner"><span aria-hidden="true">☷</span> Night Planner</a><a class="nav-item" href="#equipment">◉ Equipment</a><a class="nav-item" href="#setup">⌖ Setup &amp; Alignment</a><a class="nav-item" href="/settings">⚙ Settings</a><a class="nav-item diagnostics-link" href="#diagnostics">Diagnostics</a></nav>
+    <div class="rail-note"><span class="eyebrow">LOCAL FIRST</span><p>A quieter way<br>to explore the night.</p><small id="workspace-mode-caption">Simulator preview · v0.1</small></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><span class="badge" id="operating-source">◌ Simulated view · no automatic telescope connection</span><span id="source-chip" class="source-chip">Simulator</span><span class="local-label">YOUR LOCAL OBSERVATORY</span></header>
+    <main id="main" tabindex="-1">
+      <header class="application-header" aria-label="Observatory identity and navigation">
+        <div class="application-identity">
+          <details class="identity-details"><summary><strong id="observatory-name-display">Asterielle</strong></summary>
+            <div class="identity-expanded"><p id="identity-full-name">Asterielle</p><p id="identity-default-site">Configured default: None selected</p><p id="identity-site-count"></p><p>Loopback only · simulator. <a href="/settings">Edit observatory &amp; sites</a></p></div>
+          </details>
+          <p id="active-site-display" class="small muted">Checking observing site…</p>
+          <p id="configuration-state" class="small muted" role="status">Checking local settings…</p>
+        </div>
+        <div class="theme-control"><label for="theme-select">Theme</label><select id="theme-select" aria-describedby="theme-status"></select><p id="theme-status" class="small muted" role="status"></p></div>
+      </header>
+
+      <div class="page-heading"><div class="observatory-heading"><p class="eyebrow" id="workspace-eyebrow">YOUR NIGHT, AT A GLANCE</p><h1 id="workspace-title">Observatory</h1><div class="operating-field"><label for="operating-mode">Operating mode</label><select id="operating-mode"><option value="simulator">Simulator</option><option value="live">Live Telescope</option></select></div></div><details class="dashboard-controls" id="simulator-controls"><summary>Explore the simulator</summary><div class="simulation-options"><div class="scenario-field"><label for="device-selector">Simulated device</label><select id="device-selector" disabled><option>Loading devices…</option></select></div><div class="scenario-field"><label for="scenario">Simulation scenario</label><select id="scenario" disabled><option>Loading fixtures…</option></select></div></div></details></div>
+      <div id="simulator-connect" class="simulator-connect"><span>Bring your own sky into the observatory.</span><button id="simulator-connection-action" class="primary-button" type="button" disabled>Find my telescope</button></div>
+      <section id="live-controls" class="connection-strip" hidden aria-label="Live telescope connection">
+        <div class="profile-choice"><label for="live-device-selector">Your telescope</label><select id="live-device-selector"></select></div>
+        <div class="connection-summary"><strong id="session-state" role="status" aria-live="polite">Disconnected</strong><span id="session-hint">Choose a verified telescope to begin.</span></div>
+        <button id="session-toggle" class="primary-button" type="button" disabled>Connect</button>
+        <button id="session-stop" type="button" hidden title="Pause read-only requests. This does not stop motors or disconnect equipment.">Stop updates</button>
+        <details id="journey-manual"><summary>Use telescope IP</summary><form id="journey-address-form"><label for="journey-ip">Telescope IPv4 address</label><input id="journey-ip" required maxlength="15" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="192.0.2.16"><label for="journey-port">Alpaca port</label><input id="journey-port" type="number" required min="1" max="65535" value="32323"><button id="journey-verify" type="submit">Check address · read only</button></form><p id="journey-address-status" role="status" class="small"></p><p class="small">Verifies the native Alpaca service only. No connection change or automatic retry. Choose Observe state to read available information without changing connections, or Connect for the guarded connection workflow.</p></details><a class="connection-setup-link quiet-link" href="/telescope-setup">Telescope setup ↗</a><p id="session-feedback" class="small" role="status"></p>
+      </section>
+      <section id="journey-panel" class="journey-panel" hidden aria-label="Telescope connection progress" data-frame="standard">
+        <p id="journey-message" role="status" aria-live="polite"></p><progress id="journey-progress" hidden aria-label="Connection in progress"></progress>
+        <button id="journey-observe" type="button" hidden>Observe state · read only</button><div id="journey-choice" hidden><label for="journey-device">Your telescope</label><select id="journey-device"></select><p class="small muted">Choose one of the Seestar devices found on your local network. Connection details remain in Diagnostics.</p></div>
+        <div id="journey-help" hidden><h2>Can’t find your Seestar?</h2><ol><li>Finish first activation in the Seestar app if your telescope is factory-new. With the telescope powered on, enable Station Mode on the same Wi-Fi network as this computer.</li><li>In the official Seestar app, tap <strong>Me (bottom-right)</strong> → <strong>Device Management</strong> → <strong>Assistive Features</strong>.</li><li>Enable <strong>Seestar Alpaca</strong>, then return here and select Find my telescope.</li></ol><details><summary>Advanced: enter a network address</summary><p>If broadcast discovery is blocked, <a href="/telescope-setup#manual-alpaca">verify the telescope’s address manually</a>. No network-range scan is used.</p></details></div>
+        <div id="journey-restart" hidden><ol><li>Be present with the telescope stationary, imaging and schedules stopped, and clear physical surroundings.</li><li>Use the manufacturer’s normal shutdown and startup procedure. Asterielle will not power-cycle the device.</li><li>Confirm the telescope is on the same Wi-Fi with Seestar Alpaca enabled.</li></ol><label class="check-label"><input id="journey-restarted" type="checkbox"> I have restarted safely and confirmed that the telescope is idle, clear and under observation.</label></div>
+      </section>
+      <section id="consumer-ready" class="panel" hidden aria-label="Observatory readiness" data-frame="standard"></section>
+      <section id="consumer-help" class="recovery-card" hidden><h2>Let’s finish connecting.</h2><p>We couldn’t confirm a safe connection yet. Finish any imaging or schedules, close the other controller and follow the guided recovery steps. Your plans and settings are safe.</p><a class="button primary-button" href="/welcome">Help me connect</a><a class="quiet-link" href="/planner">Explore the sky offline</a></section>
+      <section id="connection-recovery" class="recovery-card" hidden aria-labelledby="recovery-title">
+        <div><p class="eyebrow">LET’S GET YOU CONNECTED</p><h2 id="recovery-title">Check your connection</h2></div>
+        <p id="recovery-summary"></p><p id="recovery-next" class="small"></p>
+        <div id="recovery-inspection" hidden><label><input id="recovery-inspected" type="checkbox"> I am present and have checked that the telescope is stationary, not imaging or scheduled, with clear surroundings.</label></div>
+        <details id="recovery-guide"><summary>What to try if the connection stays open</summary>
+          <ol><li>Return to the Asterielle window or application that opened the connection and use its Disconnect action. Check other Asterielle backends, the official app, N.I.N.A. and automation services. Asterielle has not identified another controller.</li>
+          <li>If no owning session can be found, the driver may retain an open connection. A supervised device restart may be needed to close it. First confirm that imaging and schedules are stopped, the telescope is stationary, physically clear and under observation. Follow the manufacturer’s normal shutdown and startup procedure. Asterielle will not restart it.</li>
+          <li>Return here and choose Check connection. Once the mount and camera report disconnected, Connect becomes available. Forgetting a profile only removes saved details; it does not close a hardware connection.</li></ol>
+          <p id="recovery-record-help" hidden>A local connection record cannot be matched to this telescope. Rediscover or select the original telescope and check it first. For an older record without an address, restore the original telescope profile from your configuration backup. Do not delete safety records or use a different telescope to clear them.</p>
+        </details>
+        <details><summary>Advanced connection details</summary><dl id="recovery-facts" class="telemetry"></dl><p>Connected is a driver state. It does not establish physical activity or identify a controlling application. Reverify checks the service; Check connection reads the device interfaces.</p><a href="#diagnostics">Open full diagnostics ↗</a></details>
+      </section>
+      <section id="connection-banner" class="banner" role="status" aria-live="polite">Loading the local simulator…</section>
+      <div id="environment-standalone" hidden></div>
+      <section id="contact-equipment" hidden aria-label="My telescope equipment console">
+        <div class="eq-context"><span id="eq-site-context">Observing location not selected</span><span id="eq-sky-context">Sky background unknown</span><time id="eq-local-time"></time></div>
+        <header class="eq-heading"><div><p class="eyebrow">MY TELESCOPE · EQUIPMENT</p><h2 id="eq-name">Your Seestar</h2><p id="eq-model-line">Verified identity appears here</p></div><div class="eq-status"><span aria-hidden="true">◉</span><div><strong id="eq-status" role="status">Not checked</strong><small id="eq-status-note">Connect to inspect equipment</small></div></div></header>
+        <div class="eq-resource-strip"><span id="eq-link">Service not checked</span><span>▣ <strong id="eq-battery">Camera sensor · awaiting reading</strong><small id="eq-charge">Camera state not checked</small></span><span>▤ <strong id="eq-free-storage">Camera dimensions await a reading</strong><small id="eq-storage">Capacity not checked</small></span></div>
+        <div class="eq-main-grid">
+          <section class="eq-frame eq-details" data-frame="feature"><h3><span aria-hidden="true">▱</span> Telescope details</h3><dl id="eq-details"></dl><details><summary>Where these details come from</summary><p>Live readings and manufacturer specifications are labelled separately. Driver version is not firmware version.</p><a id="eq-spec-source" href="https://www.seestar.com/" target="_blank" rel="noopener noreferrer">Manufacturer reference ↗</a><br><a id="eq-sensor-source" href="https://www.sony-semicon.com/" target="_blank" rel="noopener noreferrer" hidden>Published sensor reference ↗</a></details></section>
+          <figure class="eq-telescope" data-model="unknown"><div class="eq-orbit" aria-hidden="true"></div><svg class="eq-hud" viewBox="0 0 512 512" aria-hidden="true"><use href="/visual/hero-hud.svg#optical"></use></svg><img id="eq-model-render" class="eq-model-render" alt="" decoding="async" hidden><svg id="eq-model-art" viewBox="0 0 500 510" role="img" aria-label="Illustrative telescope, not live arm position"><use id="eq-model-use" href="/seestar-models.svg#unknown"></use></svg><figcaption id="eq-art-caption">Original illustration · pose is not telemetry</figcaption></figure>
+          <section class="eq-frame eq-live" data-frame="feature"><h3><span aria-hidden="true">⌁</span> Live equipment</h3><dl id="eq-live"></dl><p class="eq-footnote" id="eq-reading-age">No hardware readings</p><div class="eq-update-actions"><button id="eq-read-state" type="button" aria-describedby="eq-read-state-note">Read device state</button><button id="eq-auto-updates" type="button" aria-describedby="eq-read-state-note" disabled>Start auto-refresh</button></div><p class="eq-footnote" id="eq-read-state-note" role="status">Read once without reconnecting. Automatic updates will stay paused.</p></section>
+        </div>
+        <div class="eq-lower-grid">
+          <section class="eq-frame eq-health" data-frame="standard"><h3><span aria-hidden="true">⌁</span> Equipment health</h3><p id="eq-health-summary" class="eq-footnote" role="status"></p><dl id="eq-health-interfaces"></dl><ul id="eq-health-list"></ul></section>
+          <span id="eq-environment-home" hidden></span>
+          <section class="eq-frame eq-environment" data-frame="standard"><h3><span aria-hidden="true">☁</span> Outside your observatory</h3><div id="eq-weather-values" class="eq-weather-values"><p>Weather is optional. It never substitutes for a telescope sensor.</p></div><p id="eq-weather-status" class="eq-footnote">Choose an observing site to see its local time and optional weather.</p><div class="eq-weather-actions"><button id="eq-weather-enable" type="button">Add free weather</button><button id="eq-weather-disable" type="button" hidden>Stop weather requests</button><a href="/settings">Observing location ↗</a></div><details id="eq-weather-consent"><summary>Weather options</summary><p>Optional weather sends the selected site's coordinates (rounded to about 100 m) to Open-Meteo. No account or key is needed for personal use. Readings are forecast estimates, not local sensors.</p><label><input id="eq-weather-consent-check" type="checkbox"> I agree to share this observing site for optional weather forecasts.</label><label for="eq-bortle">Bortle class, if you know it (1–9)</label><input id="eq-bortle" type="number" min="1" max="9" step="1" placeholder="Unknown"><button id="eq-save-bortle" type="button">Save my estimate</button><p class="eq-footnote">Bortle describes light pollution; cloud cover cannot determine it.</p><a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Weather data by Open-Meteo · CC BY 4.0 ↗</a></details></section>
+          <section class="eq-frame eq-capabilities" data-frame="standard"><h3><span aria-hidden="true">▱</span> Advertised equipment</h3><ul id="eq-interfaces"></ul><p class="eq-footnote">Advertised interfaces are not proof that every operation is supported.</p></section>
+        </div>
+        <section class="eq-frame eq-actions" aria-label="Quick actions" data-frame="standard"><h3>✧ Your next discovery</h3><a class="button primary-button" href="/planner#catalogue-title">Explore the sky ↗</a><button id="eq-picture" type="button">▣ Take a picture</button><a class="button" href="/imaging">Imaging workspace</a><button id="eq-saved-captures" type="button">Saved captures</button><a class="button" href="/planner">Plan tonight</a><a class="button" href="/welcome?edit=1">Open guided setup</a></section>
+        <details class="eq-technical" id="equipment-technical"><summary>Technical equipment details</summary><p class="equipment-passive-message">Switch the acquisition source to Live Telescope for device-only controls. Checking specifications works in either mode.</p><dl id="eq-technical-identity"></dl><button id="eq-inspect" type="button">Inspect equipment</button>
+        <section class="eq-frame eq-sensors" aria-labelledby="eq-camera-title" data-frame="standard"><h3 id="eq-camera-title">Camera sensors</h3><label class="acquisition-camera-picker" for="acquisition-camera-select">Camera to plan for <select id="acquisition-camera-select"></select></label><p id="acquisition-camera-note" class="eq-footnote"></p><div id="eq-cameras"></div><p class="eq-footnote">Sensor temperature is measured inside the camera, not outside. Imaging preparation remains unverified.</p></section>
+        <div id="existing-preview-slot" hidden></div>
+        <details class="eq-frame eq-pointing" data-frame="standard"><summary><h3>Target &amp; pointing review <small>No movement</small></h3></summary><p>Review deep-sky coordinates against the mount's reported capabilities and state. This does not open the arm, enable tracking or send GoTo.</p><p id="eq-pointing-target" class="eq-footnote"></p><dl id="eq-pointing-facts"></dl><form id="eq-pointing-form"><label>Right ascension · decimal hours<input id="eq-pointing-ra" type="number" min="0" max="23.999999999" step="any" required></label><label>Declination · degrees<input id="eq-pointing-dec" type="number" min="-90" max="90" step="any" required></label><label>Target coordinate frame<select id="eq-pointing-frame"><option value="2">J2000 / ICRS</option><option value="1">Topocentric of date · already converted</option><option value="3">J2050</option><option value="4">B1950 / FK4</option></select></label><button id="eq-pointing-review" type="submit">Review target · no movement</button></form><p class="eq-footnote">Manual review does not convert coordinates. Imaging can explicitly review an exact catalogue target using the saved observing site and current time; neither review sends GoTo.</p><p id="eq-pointing-result" role="status">Read device state, then enter a target to review.</p></details>
+        <details class="eq-frame eq-network-panel" data-frame="standard"><summary><h3>Telescope network <small>Contact and source information</small></h3></summary><dl id="eq-network"></dl><p id="eq-network-note" class="eq-footnote"></p><p id="eq-server-listener" class="eq-footnote"></p><a href="/settings#network-title">Configure server network access</a></details>
+        <details class="eq-frame eq-inspection" data-frame="standard"><summary><h3>Equipment capabilities <small>Details when you want them</small></h3></summary><p id="eq-inspection-progress" role="status"></p><details><summary>Additional readings &amp; their sources</summary><dl id="eq-source-readings"></dl><p class="eq-footnote">Switch values use the driver's own units. A reported name alone does not verify battery, heater or power semantics. Available actions are listed for information; none are invoked.</p><pre class="eq-raw" id="eq-source-diagnostics"></pre></details><div id="eq-capability-groups"></div></details>
+        </details>
+        <dialog id="eq-imaging-dialog" aria-labelledby="eq-imaging-title"><h2 id="eq-imaging-title">Your first picture starts here.</h2><p>For astronomical acquisition, open Observe. This equipment panel offers only the camera operations available for the selected interface.</p><p>For now, explore targets and build a plan. A supervised imaging milestone will enable this workflow after real-device validation.</p><a href="/planner#catalogue-title">Choose a target ↗</a><button id="eq-open-saved" type="button">Open saved captures</button><button id="eq-imaging-close" type="button">Back to my telescope</button></dialog>
+      </section>
+      <div id="dashboard" hidden>
+        <div class="primary-grid" id="observatory-view" data-workspace="observatory">
+          <section class="panel preview-panel" aria-labelledby="preview-title" data-frame="feature">
+            <div class="panel-heading"><div><p class="eyebrow">THE SKY WINDOW</p><h2 id="preview-title">Andromeda, imagined</h2></div><span class="tag" id="preview-provenance">SYNTHETIC</span><button id="capture-history-toggle" class="capture-history-toggle" type="button" aria-expanded="false" aria-controls="capture-library">Saved captures</button></div>
+            <section id="capture-library" class="capture-library" aria-label="Saved captures" hidden>
+              <div class="capture-library-heading"><h3>Saved on this computer</h3><button id="capture-history-refresh" type="button">Refresh list</button></div>
+              <p id="capture-history-status" role="status">Open captures without connecting to a telescope.</p><div id="capture-history-list"></div>
+              <details class="capture-storage"><summary>Storage destinations &amp; formats</summary><p>Asterielle saves a computer-side copy. FITS exports preserve the original integer values. PNG previews are contrast-stretched; they are not native telescope JPGs. Downloads use your browser’s save location.</p><ul><li><strong>Telescope</strong> — unqualified: native JPG/RAW saving and app stacking/editing must be tested.</li><li><strong>Computer only</strong> — unqualified: local saving works, but suppressing telescope writes is not established.</li><li><strong>Both</strong> — unqualified: telescope retention alongside local copies is not established.</li></ul><p>These are future storage preferences, not active modes. Storage destination does not choose stacking or processing.</p></details>
+            </section>
+            <div id="saved-capture-context" class="saved-capture-context" hidden><strong id="saved-capture-label"></strong><span id="saved-capture-details"></span><div class="dashboard-actions"><a id="saved-capture-fits" class="button" download>Download FITS</a><a id="saved-capture-png" class="button" download>Preview PNG</a><button id="saved-capture-return" type="button">Return to camera preview</button></div><p id="saved-capture-error" role="status"></p><details><summary>Original data &amp; metadata</summary><p>The raw raster uses X-major Alpaca ordering. Download its matching JSON to retain the layout and provenance; FITS is recommended for astronomy software.</p><a id="saved-capture-original" class="button" download>Original raster</a><a id="saved-capture-metadata" class="button" download>Raster metadata JSON</a></details></div>
+            <div id="preview-tools" class="preview-tools" hidden>
+              <label for="preview-camera-select">Image source camera</label>
+              <select id="preview-camera-select"></select>
+              <button type="button" id="preview-read">Read last exposure</button>
+              <button type="button" id="preview-status-check" hidden>Check image status</button>
+            </div>
+            <div id="preview-readiness" class="preview-readiness" hidden>
+              <p id="preview-camera-status" aria-live="polite"></p>
+              <p id="preview-qualification-status" class="muted"></p>
+              <p class="muted">This panel reads the last exposure for the selected interface. Use Remote Control for Live View or Observe for an astronomical stack.</p>
+              <details id="preview-qualification-plan" hidden>
+                <summary>Review supervised image-transfer plan</summary>
+                <p>One existing image, up to 21 GET requests in 105 seconds. Maximum 5 seconds per request, 32 MiB image body and 9 million pixels.</p>
+                <ol id="preview-plan-paths"></ol>
+                <label><input type="checkbox" id="preview-plan-reviewed"> I reviewed this dry run for the selected camera.</label>
+                <label><input type="checkbox" id="preview-supervised"> I have approval for this transfer and am observing the stationary, idle telescope with other controllers closed.</label>
+                <button type="button" id="preview-qualify" disabled>Read and qualify one exposure</button>
+              </details>
+              <p id="preview-qualification-result" aria-live="polite" hidden></p>
+              <details id="preview-transfer-diagnostics" hidden>
+                <summary>Image transfer details</summary>
+                <pre id="preview-transfer-report"></pre>
+              </details>
+              <div id="preview-qualification-review" hidden>
+                <label><input type="checkbox" id="preview-physical-normal"> I observed normal behavior throughout this transfer.</label>
+                <button type="button" id="preview-accept-qualification" disabled>Confirm observed behavior</button>
+              </div>
+            </div>
+            <p id="preview-warning" class="preview-warning" hidden></p>
+            <div class="preview-stage"><img class="scientific-media" id="preview" hidden width="1200" height="800" alt=""><div id="preview-empty" hidden><span aria-hidden="true">◌</span><h3>Preview unavailable</h3><p id="preview-reason" aria-live="polite"></p><a class="quiet-link" href="/planner">Explore tonight’s sky ↗</a></div><span class="watermark">SIMULATED IMAGE · NOT FROM A TELESCOPE</span></div>
+            <div class="preview-footer"><div><strong id="preview-kind"></strong><span id="preview-camera" class="muted"></span></div><span id="preview-freshness" class="tag"></span></div>
+            <p id="preview-time" class="timestamp"></p>
+          </section>
+          <section class="panel telescope-panel" aria-labelledby="telescope-title" data-frame="feature">
+            <div class="panel-heading"><div><p class="eyebrow">TELESCOPE</p><h2 id="telescope-title">Demo Observatory</h2></div><svg class="instrument-icon instrument-illustration" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><use href="/instrument-symbols.svg#telescope"></use></svg></div>
+            <p id="device-model" class="muted"></p>
+            <dl id="health-summary" class="health-summary"></dl><p id="health-updated" class="timestamp"></p>
+            <a class="quiet-link" href="#equipment">View equipment &amp; sources <span aria-hidden="true">↗</span></a>
+            <section class="session-summary" aria-labelledby="session-title">
+              <div class="panel-heading"><h3 id="session-title">Observing activity</h3><span id="phase" class="tag"></span></div>
+              <p id="target" class="target"></p><p id="session-description" class="muted"></p>
+              <label id="progress-label" for="session-progress">Simulated session progress</label>
+              <progress id="session-progress" max="3600" value="0"></progress>
+              <div class="session-stats"><span id="elapsed"></span><span id="frames"></span></div>
+            </section>
+            <p id="dashboard-control-note" class="read-only-note">Simulation only. No physical controls or schedule execution.</p>
+          </section>
+          <section class="panel next-panel" aria-labelledby="next-title" data-frame="standard"><div class="panel-heading"><div><p class="eyebrow">MAKE THE MOST OF TONIGHT</p><h2 id="next-title">A little planning. A bigger sky.</h2></div><span aria-hidden="true">☷</span></div><p id="next-action">Explore the offline catalogue and build your next observing night.</p><div class="planner-summary"><strong id="plan-summary">Your Night Planner</strong><span id="plan-detail">13,476 objects · available offline</span></div><a class="button primary-button" href="/planner">Open Night Planner <span aria-hidden="true">↗</span></a><a class="quiet-link" href="#setup">Check your observing setup</a></section>
+        </div>
+      <div data-workspace="equipment" hidden><header class="view-heading"><p class="eyebrow">KNOW YOUR EQUIPMENT</p><h2>Observatory Status</h2><p>Your equipment and observing weather, arranged your way.</p></header><nav class="equipment-task-actions" aria-label="Equipment tasks"><a class="button primary-button" href="/imaging#control">Arm, focus &amp; filters</a><a class="button" href="/imaging#capture">Configure capture</a><a class="button" href="/telescope-setup">Connections &amp; setup</a></nav><div id="equipment-overview" class="equipment-overview"></div><details class="interface-details"><summary>Individual interfaces &amp; advanced checks</summary><section id="equipment-status" class="panel" hidden aria-labelledby="equipment-title" data-frame="standard">
+        <div class="panel-heading"><div><p class="eyebrow">EQUIPMENT</p><h2 id="equipment-title">Around your telescope</h2></div></div>
+        <p id="equipment-experimental-note" class="small muted"></p>
+        <div id="equipment-cards" class="equipment-grid"></div>
+      </section>
+</details><p class="small muted">Connection does not start an exposure. Filter, focus, dew heater and motion operations are not part of this workflow.</p></div>
+      <section data-workspace="setup" hidden class="panel setup-view" data-frame="standard"><p class="eyebrow">BEFORE YOUR NIGHT BEGINS</p><h2>Setup &amp; Alignment</h2><p>Start with a known observing location and a verified telescope.</p><ol class="setup-steps"><li><span>01</span><div><h3>Your observing location</h3><p id="setup-site">Choose a site in Settings.</p><a href="/settings">Manage saved sites</a></div></li><li><span>02</span><div><h3>Your telescope</h3><p id="setup-device">Use Telescope Setup to discover and verify a device.</p><a href="/telescope-setup">Discover &amp; verify telescopes</a></div></li><li><span>03</span><div><h3>Position &amp; alignment</h3><p>In Observe, connect your telescope and use Check level. Select the mount preparation that matches your physical setup.</p></div></li></ol></section>
+      <div data-workspace="diagnostics" hidden><header class="view-heading"><p class="eyebrow">POWERFUL BY CHOICE</p><h2>Diagnostics</h2><p>Exact sources, response states and recovery tools. These checks never grant connection ownership.</p></header>      <section id="legacy-connection" class="panel" aria-label="Individual interface diagnostics" data-frame="standard">
+        <h2>Connection diagnostics</h2><details id="connection-expert"><summary>Expert refresh &amp; connection tools</summary>        <button id="session-refresh" type="button">Refresh</button><button id="session-auto" type="button">Pause updates</button>
+        <button id="session-check" type="button">Check connection</button>
+</details>
+        <p><a href="/telescope-setup">Discover or reverify a telescope</a></p>
+        <p id="live-link-state" role="status" aria-live="polite"></p>
+        <div class="dashboard-actions"><button id="live-connect" type="button">Connect</button><button id="live-disconnect" type="button">Disconnect</button><button id="live-check" type="button">Check connection</button><button id="live-refresh" type="button">Refresh telemetry</button><button id="live-stop" type="button">Stop requests</button></div>
+        <p id="live-action-status" class="small" role="status" aria-live="polite"></p>
+        <details id="ownership-recovery"><summary>Already connected, but ownership is unknown?</summary>
+          <p>A connected driver does not identify its controlling application. Asterielle does not claim another controller is active just because Connected is true.</p>
+          <ol><li>Keep the Asterielle backend that originally connected running. Tabs and page reloads share it; a new server or test process does not inherit its authority.</li><li>Inspect other Asterielle windows, N.I.N.A., the official app and automation services. Ask their operator to disconnect through the owning application's normal workflow; closing a window alone may leave a link active.</li><li>Use Check connection explicitly for a read-only observation. A true reply cannot restore an expired or restarted lease. Equipment Check / Refresh can read an already-connected camera without taking over the mount.</li><li>If no owner can be identified, stop here. A supervised device restart needs separate approval, idle/imaging and schedule checks, physical observation and the manufacturer's normal shutdown/startup procedure. Asterielle will not restart or force-disconnect it.</li></ol>
+          <p>Local ownership expires after five minutes without an explicit successful connection readback. Check or Refresh before expiry to renew it. Automatic read-only updates run only for an explicitly established, owned observatory session with a visible live view.</p>
+        </details>
+        <p class="small muted">Connect changes the Telescope 0 link only. It does not open the arm, start tracking or acquire images. Disconnect before changing modes or resetting configuration.</p>
+        <details><summary>Advanced live diagnostics</summary><pre id="live-diagnostics"></pre></details>
+        <div class="dashboard-actions" aria-label="Unqualified hardware controls"><button disabled>Unpark</button><button disabled>Slew</button><button disabled>Tracking change</button><button disabled>Expose</button><button disabled>Focus</button><button disabled>Filter</button></div>
+      </section>
+<section class="panel" data-frame="standard">            <p id="backend" class="small muted"></p><p id="camera-profile" class="small muted"></p>
+
+            <div class="telemetry-title"><h3>Telemetry</h3><span id="telemetry-freshness" class="tag"></span></div>
+            <dl id="telemetry" class="telemetry"></dl><p id="telemetry-time" class="timestamp"></p>
+<details><summary>Observatory session &amp; polling</summary><pre id="session-diagnostics"></pre></details></section>          <section class="panel activity-panel" id="activity-diagnostics" aria-labelledby="events-title" data-frame="standard"><div class="panel-heading"><div><p class="eyebrow">WORKSPACE ACTIVITY</p><h2 id="events-title">Recent events</h2></div><span class="tag">FIXTURE LOG</span></div><ol id="events" class="events"></ol><div class="fixture-clock"><span>Virtual clock · UTC</span><time id="clock"></time></div></section>
+
+      <section id="motion-preparation" class="panel" hidden aria-labelledby="motion-title" data-frame="standard">
+        <p class="eyebrow">EXPERIMENTAL · SUPERVISED STAGE B</p><h2 id="motion-title">Arm deployment preparation</h2>
+        <p>This workflow can physically move the arm. Separate operator approval is required. Prepare reads capabilities only; it sends no motion. Park closed the S30 Pro arm in supervised tests. Unpark changed the logical driver state without opening the arm; native Open Arm is the separately verified deployment path.</p>
+        <p id="motion-state" role="status" aria-live="polite"></p><div id="motion-actions" class="dashboard-actions"></div>
+        <p class="small">Stop observation requests does not stop motors. On warnings or unexpected movement, stop here and use the manufacturer's physical safety procedure. No automatic inverse movement or disconnect.</p>
+        <details><summary>Stage B diagnostics</summary><pre id="motion-diagnostics"></pre></details>
+      </section>
+      </div></div>
+      <noscript><p class="banner">Enable JavaScript to view local simulated telemetry. No hardware is connected.</p></noscript>
+      <footer>Asterielle <span aria-hidden="true">·</span> An open sky, on your terms.<span id="dashboard-footer-source">All telescope values and imagery are synthetic.</span></footer>
+    </main>
+  </div>
+</body>
+</html>

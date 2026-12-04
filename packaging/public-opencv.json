@@ -1,0 +1,24 @@
+{
+  "binaries": {
+    "aarch64": "430d1b0f0e79f746bd248458cf227b0f95778ff0bbac39ba8803d804c8241fe4",
+    "x86_64": "963cf58adf31f86501a885fee9a577efd925b2e4a4326d0ad300fc6e4e3b34a2"
+  },
+  "build_toolchains": {
+    "aarch64": {
+      "archive": "aarch64--glibc--stable-2021.11-1.tar.bz2",
+      "sha256": "dec070196608124fa14c3f192364c5b5b057d7f34651ad58ebb8fc87959c97f7"
+    },
+    "x86_64": {
+      "archive": "x86-64--glibc--stable-2021.11-5.tar.bz2",
+      "sha256": "6fe812add925493ea0841365f1fb7ca17fd9224bab61a731063f7f12f3a621b0"
+    }
+  },
+  "required_glibc": {
+    "aarch64": "2.34",
+    "x86_64": "2.34"
+  },
+  "revision": "b4c5ec4042f097e2a5b386b9d413ec7333d0a184",
+  "source_sha256": "4f2a381ce3377e6f22d0718fe7101e97a21968a21c81f0356f2787bb21024dc4",
+  "source_url": "https://codeload.github.com/opencv/opencv/tar.gz/b4c5ec4042f097e2a5b386b9d413ec7333d0a184",
+  "version": "4.13.0"
+}

@@ -1,0 +1,79 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Observatory instrument language: restrained framing, real readings, local art. */
+:root{--instrument-font:ui-monospace,"Cascadia Code","DejaVu Sans Mono",monospace;--instrument-line:var(--border);--instrument-glow:transparent}
+:root[data-theme=red-night-vision] {--instrument-line:#7c4548;--instrument-glow:transparent}
+@supports(color:color-mix(in srgb,red,transparent)){
+ :root{--instrument-line:color-mix(in srgb,var(--accent) 29%,var(--border));--instrument-glow:color-mix(in srgb,var(--accent) 4%,transparent)}
+}
+.instrument-app{background:radial-gradient(ellipse at 90% 0%,var(--instrument-glow),transparent 50%),var(--bg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;text-rendering:optimizeLegibility}
+.instrument-app .workspace,.instrument-app .setup-shell{position:relative}
+.instrument-app .rail{background:linear-gradient(175deg,var(--surface),var(--bg) 62%);border-right-color:var(--instrument-line)}
+.instrument-app .brand-mark{font-size:36px;position:relative}.instrument-app .brand{font-weight:650;letter-spacing:-.03em}
+.instrument-app .brand small{letter-spacing:.04em}.instrument-app .rail nav{gap:7px}
+.instrument-app .nav-item{border-radius:3px 10px 3px 3px;border-left:2px solid transparent;min-height:42px;transition:background-color 140ms ease,border-color 140ms ease}
+.instrument-app .nav-item.selected{background:var(--elevated);border:1px solid var(--border);border-left:2px solid var(--accent);color:var(--accent)}
+.instrument-app .rail-note .eyebrow{color:var(--accent)}.instrument-app .rail-note p{font-size:15px;line-height:1.7}
+.instrument-app .topbar{border-bottom-color:var(--instrument-line);font-family:var(--instrument-font);letter-spacing:.04em;background:linear-gradient(90deg,var(--surface),var(--bg));position:relative}
+.instrument-app .topbar::after{content:"";position:absolute;width:70px;height:3px;right:34px;bottom:-2px;background:var(--accent);opacity:.55;pointer-events:none}
+.instrument-app .application-header{position:relative;isolation:isolate;min-height:84px}
+.instrument-app .application-header::before{content:"";position:absolute;inset:0 0 -9px 33%;z-index:-1;background:var(--accent);mask:url('/observatory-horizon.svg') right bottom/auto 110px no-repeat;opacity:.13;pointer-events:none}
+.instrument-app .application-identity{min-width:0}.instrument-app .identity-details summary strong{font-size:17px;letter-spacing:.015em;font-weight:600}
+.instrument-app h1{letter-spacing:-.04em;font-weight:550}.instrument-app .eyebrow{font-family:var(--instrument-font);letter-spacing:.14em;font-weight:500}
+.instrument-app .page-heading>.tag,.instrument-app .tag{font-family:var(--instrument-font);letter-spacing:.05em;border-radius:3px;border-color:var(--border);line-height:1.6}
+.instrument-app :is(.panel,.equipment-tile,.setup-panel,.recovery-card){position:relative;background:linear-gradient(130deg,var(--surface),var(--bg) 160%);border-color:var(--instrument-line);border-radius:4px 15px 4px 4px;box-shadow:inset 0 1px 0 var(--instrument-glow),0 8px 24px #0000000c}
+.instrument-app :is(.preview-panel,.telescope-panel,.visibility-panel,.setup-panel)::before{content:"";position:absolute;pointer-events:none;left:-1px;top:-1px;width:28px;height:11px;border-top:2px solid var(--accent);border-left:2px solid var(--accent);opacity:.65;border-radius:4px 0 0}
+.instrument-app :is(.preview-panel,.telescope-panel,.visibility-panel,.setup-panel)::after{content:"";position:absolute;pointer-events:none;right:8px;bottom:7px;width:21px;height:2px;background:linear-gradient(90deg,var(--accent) 30%,transparent 30% 42%,var(--accent) 42% 65%,transparent 65% 77%,var(--accent) 77%);opacity:.35}
+.instrument-app .panel-heading{gap:12px}.instrument-app .panel-heading h2{font-weight:550;letter-spacing:-.02em}
+.instrument-app .panel-heading .eyebrow{color:var(--accent);opacity:.9}
+.instrument-app :is(button,select,input:not([type=checkbox]),textarea,.button){border-radius:3px 8px 3px 3px}
+.instrument-app button:not(:disabled),.instrument-app a.button{transition:background-color 140ms ease,border-color 140ms ease,box-shadow 140ms ease}
+/* Action navigation keeps anchor semantics and shares the instrument control surface. */
+.instrument-app a.button{display:inline-flex;align-items:center;justify-content:center;gap:6px;box-sizing:border-box;min-height:44px;padding:8px 12px;border:1px solid var(--control);background:var(--elevated);color:var(--text);font:inherit;font-size:13px;text-decoration:none}
+.instrument-app a.button:hover{border-color:var(--accent);color:var(--accent);box-shadow:0 0 0 1px var(--instrument-glow)}
+.instrument-app button:hover:not(:disabled){border-color:var(--accent);filter:none;box-shadow:0 0 0 1px var(--instrument-glow)}
+.instrument-app :is(.primary-button,.primary-action,button[type=submit]){box-shadow:inset 0 1px 0 #ffffff26;background:var(--accent);color:var(--on-accent)}
+.instrument-app :is(.primary-button,.primary-action,button[type=submit]):hover:not(:disabled){background:var(--accent);color:var(--on-accent);box-shadow:0 0 16px var(--instrument-glow)}
+.instrument-app :focus-visible{outline:2px solid var(--focus);outline-offset:4px}
+.instrument-app :is(.timestamp,.coordinates,.session-stats){font-family:var(--instrument-font);font-size:10px;line-height:1.8}
+.instrument-app :is(.application-nav a,.planner-jumps a,.planner-jumps a:visited){color:var(--accent)}
+.instrument-app .application-nav a{border-color:var(--border);border-bottom-color:var(--control)}
+.instrument-icon{width:32px;height:32px;color:var(--accent);fill:none;stroke:currentColor;stroke-width:1.4;flex-shrink:0}
+.instrument-app .instrument-illustration{width:64px;height:64px;opacity:.65}
+.instrument-app .connection-strip{background:linear-gradient(110deg,var(--elevated),var(--surface) 55%);border-color:var(--instrument-line);border-radius:4px 13px 4px 4px;box-shadow:inset 3px 0 var(--accent)}
+.instrument-app .connection-strip .profile-choice label{font-family:var(--instrument-font);letter-spacing:.14em}
+.instrument-app #session-state{font-weight:600}.instrument-app #session-state::before{content:"";display:inline-block;width:6px;height:6px;margin:0 7px 1px 0;background:var(--muted);border-radius:50%}
+.instrument-app[data-live-session=owned] #session-state::before{background:var(--good)}
+.instrument-app .health-summary{margin:14px 0 7px}.instrument-app .health-summary>div{border-color:var(--border);padding:14px 0}.instrument-app .health-summary dt{font-size:12px}.instrument-app .health-summary dd{font-family:var(--instrument-font);font-size:14px}.instrument-app .health-summary dd small{font-family:system-ui,sans-serif;font-size:10px;letter-spacing:0;margin-top:4px}
+.instrument-app .health-summary .temperature{font-size:29px;font-weight:450;letter-spacing:-1.4px;color:var(--accent)}
+.instrument-app .telescope-panel .panel-heading{align-items:center}.instrument-app .telescope-panel #device-model{font-size:12px}
+.instrument-app .telescope-panel .session-summary{margin-top:12px;padding-top:20px}
+.instrument-app .next-panel{background:radial-gradient(ellipse at 100% 100%,var(--instrument-glow),transparent 70%),var(--surface);overflow:visible}
+.instrument-app .next-panel .panel-heading>span{font-family:var(--instrument-font);color:var(--accent)}
+.instrument-app .planner-summary{margin:18px 0 14px;padding:14px 0;border-block:1px solid var(--border)}
+.instrument-app .preview-stage{border:1px solid var(--border);border-radius:3px;background:var(--bg)}
+.instrument-app[data-mode=simulator] .preview-stage{background:radial-gradient(ellipse at center,var(--elevated),var(--bg))}
+.instrument-app .preview-stage img{opacity:.95}.instrument-app .watermark{background:var(--bg);color:var(--sim);border:1px solid var(--border);border-radius:2px;font-family:var(--instrument-font)}
+.instrument-app[data-mode=live] .preview-panel{padding:20px}.instrument-app[data-mode=live] .preview-stage{border:0}
+.instrument-app[data-mode=live] #preview-empty p{margin-top:10px;font-size:12px}
+.instrument-app .recovery-card{border-left:2px solid var(--accent);box-shadow:none}.instrument-app .recovery-card .eyebrow{color:var(--accent)}
+.instrument-app .equipment-tile{min-height:145px;padding:20px}.instrument-app .equipment-tile>.instrument-icon{float:right;width:35px;height:35px;opacity:.65;margin:0 0 8px 12px}
+.instrument-app .equipment-tile strong{font-family:var(--instrument-font);color:var(--accent);font-size:23px;font-weight:450;letter-spacing:-.06em}
+.instrument-app .equipment-tile.unavailable{border-color:var(--border);box-shadow:none}.instrument-app .equipment-tile.unavailable strong{font-family:inherit;font-size:14px;letter-spacing:0;color:var(--muted)}.instrument-app .equipment-tile.unavailable>.instrument-icon{opacity:.35}
+.instrument-app .setup-steps li>span{font-family:var(--instrument-font);font-size:13px;position:relative}.instrument-app .setup-steps li>span::after{content:"";display:block;width:20px;height:1px;background:var(--accent);margin-top:8px;opacity:.5}
+.instrument-app .view-heading{position:relative;border-bottom:1px solid var(--border);padding-bottom:15px}
+.instrument-app .visibility-panel .night-timeline{padding:8px 0}.instrument-app .solar-night{border-color:var(--instrument-line)}
+.instrument-app .altitude-track{background:var(--bg);border-radius:3px}.instrument-app .target-card{border-color:var(--instrument-line)}
+.instrument-app .setup-actions{gap:10px}.instrument-app .setup-review{font-family:var(--instrument-font);font-size:12px;line-height:1.8}
+.instrument-app footer{border-top-color:var(--instrument-line);font-family:var(--instrument-font)}
+:root[data-theme=red-night-vision] .instrument-app :is(.preview-stage,.next-panel){background:var(--surface)}
+:root[data-theme=red-night-vision] .instrument-app .application-header::before{opacity:.08}
+@media(max-width:800px){.instrument-app .application-header{min-height:75px}.instrument-app .application-header::before{opacity:.08}.instrument-app .rail{border-right:0;border-bottom-color:var(--instrument-line)}}
+@media(max-width:600px){.instrument-app .application-header{min-height:78px}.instrument-app .application-header::before{display:none}.instrument-app .identity-details summary strong{font-size:12px}.instrument-app .connection-strip{padding:14px}.instrument-app .instrument-illustration{width:45px;height:45px}.instrument-app .health-summary .temperature{font-size:25px}.instrument-app .equipment-tile{padding:15px;min-height:138px}.instrument-app .equipment-tile>.instrument-icon{width:26px;height:26px;margin-left:6px}.instrument-app .equipment-tile strong{font-size:18px}.instrument-app .equipment-tile.unavailable strong{font-size:13px}.instrument-app .planner-summary{font-size:12px}.instrument-app .timestamp{font-size:10px}.instrument-app[data-mode=live] .preview-panel{padding:16px}}
+@media(prefers-reduced-motion:reduce){.instrument-app *{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+@media(forced-colors:active){.instrument-app :is(.panel,.equipment-tile,.recovery-card){border:1px solid CanvasText;box-shadow:none}.instrument-app .application-header::before,.instrument-app .panel::before,.instrument-app .panel::after{display:none}.instrument-app .instrument-icon{color:CanvasText}}
+/* Astronomical preview presentation is protected in scientific-media.css. */
+.simulator-connect{display:flex;align-items:center;justify-content:space-between;gap:16px;border:1px solid var(--instrument-line);padding:15px 18px;margin-bottom:18px;background:var(--surface);border-radius:4px 12px 4px 4px}
+.simulator-connect>span{font-size:12px;color:var(--muted)}.journey-panel{margin:0 0 18px;padding:15px 18px;border-left:2px solid var(--accent);background:var(--surface);border-radius:4px}
+.journey-panel p{font-size:13px}.journey-panel progress{max-width:350px}.journey-panel h2{font-size:18px;margin:14px 0}.journey-panel li{font-size:13px;padding:6px 0;line-height:1.7}.journey-panel details{font-size:12px;margin-top:14px}.journey-panel select{max-width:100%;min-width:0}.journey-panel label{font-size:12px}.journey-panel .check-label{display:flex;align-items:flex-start;gap:10px}.journey-panel .check-label input{width:18px;flex-shrink:0}
+@media(max-width:600px){.simulator-connect{flex-wrap:wrap;padding:14px}.simulator-connect button{width:100%}.journey-panel{padding:14px}.journey-panel ol{padding-left:20px}}

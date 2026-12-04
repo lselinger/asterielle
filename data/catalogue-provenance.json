@@ -1,0 +1,11 @@
+{
+  "project": "OpenNGC",
+  "author": "Mattia Verga and OpenNGC contributors",
+  "commit": "be3cd6c5498806a2fbb2f7e0452ef802dbb02be0",
+  "source_url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/database_files/NGC.csv",
+  "guide_url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/NGC_guide.txt",
+  "licence": "CC-BY-SA-4.0",
+  "licence_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "upstream_sha256": "54abea0b57b0a103831bfc7a8e3a99a23acfbf4bb581fcf3d8af539cbb826c84",
+  "changes": "12 rows selected; columns reduced; numeric coordinates converted; identifiers normalized. Derived catalogue remains CC-BY-SA-4.0."
+}

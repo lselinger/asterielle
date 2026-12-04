@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg"><!-- Original illustrative artwork. Product shapes referenced from official Seestar photographs. Poses are not telemetry. -->
+<defs>
+<linearGradient id="shell" x1="0" x2="1" y2=".3"><stop stop-color="#7c8c9e"/><stop offset=".26" stop-color="#f0f7fb"/><stop offset=".58" stop-color="#c4d4e1"/><stop offset="1" stop-color="#62768c"/></linearGradient>
+<linearGradient id="edge" x2="1" y2="1"><stop stop-color="#e9f5ff"/><stop offset="1" stop-color="#40516a"/></linearGradient>
+<linearGradient id="carbon" x2="1" y2=".5"><stop stop-color="#111f30"/><stop offset=".38" stop-color="#364455"/><stop offset=".65" stop-color="#172432"/><stop offset="1" stop-color="#030a12"/></linearGradient>
+<radialGradient id="glass"><stop stop-color="#101431"/><stop offset=".45" stop-color="#242c70"/><stop offset=".7" stop-color="#7446bd"/><stop offset=".82" stop-color="#12364e"/><stop offset="1" stop-color="#020811"/></radialGradient>
+<radialGradient id="shine"><stop stop-color="#d1edff" stop-opacity=".7"/><stop offset="1" stop-color="#6676ff" stop-opacity="0"/></radialGradient>
+<g id="tripod"><ellipse cx="250" cy="414" rx="82" ry="17" fill="#030810" stroke="#4c6c84"/><path d="M233 419 134 486 126 480 213 414M267 419 366 486 374 480 287 414M241 421 238 493 258 493 259 421" fill="url(#carbon)" stroke="#6c7f92" stroke-width="2"/><ellipse cx="250" cy="413" rx="65" ry="10" fill="url(#carbon)"/><path d="M202 414Q250 426 298 414" fill="none" stroke="#4cd4f1" stroke-opacity=".7"/></g>
+<g id="lens"><ellipse rx="48" ry="49" fill="#050a13" stroke="#66798b" stroke-width="5"/><ellipse rx="36" ry="38" fill="url(#glass)" stroke="#242c4c" stroke-width="3"/><ellipse cx="-12" cy="-15" rx="17" ry="9" fill="url(#shine)" transform="rotate(-22)"/><path d="M-28 10Q-4 34 24 11" fill="none" stroke="#7152a8" stroke-opacity=".5"/></g>
+</defs>
+<symbol id="s30-pro" viewBox="0 0 500 510">
+<use href="#tripod"/><ellipse cx="252" cy="397" rx="59" ry="16" fill="url(#carbon)"/>
+<path d="M183 168Q147 168 144 209L145 352Q145 383 176 389L311 382Q331 380 331 357L329 325 250 326 250 213Q248 175 220 170Z" fill="url(#shell)" stroke="#7e98b3" stroke-width="2"/>
+<path d="M190 172Q219 176 222 210L222 348Q223 362 240 365L323 358" fill="none" stroke="#f3fbff" stroke-opacity=".5"/>
+<g transform="translate(276 226) rotate(-24)"><rect x="-49" y="-115" width="115" height="189" rx="32" fill="url(#carbon)" stroke="#8d9eac" stroke-width="2"/><path d="M-46-72 66-72V45Q66 78 39 83L-46 70Z" fill="#122031"/><path d="M-47 28-47 65Q-45 80-22 82L42 90Q65 80 66 54L66 30Z" fill="url(#edge)"/><use href="#lens" transform="translate(11 -77) scale(.83 1)"/><circle cx="-23" cy="-122" r="7" fill="url(#glass)" stroke="#80919e" stroke-width="2"/></g>
+<rect x="151" y="207" width="49" height="151" rx="23" fill="url(#carbon)" stroke="#b7c7d4"/><circle cx="176" cy="331" r="11" fill="#9caebb" stroke="#9bf1ff"/><path d="M176 325v8m-4-6a6 6 0 1 0 8 0" fill="none" stroke="#b2f6ff"/>
+<g fill="#56d9ee"><circle cx="176" cy="288" r="2"/><circle cx="176" cy="277" r="2"/><circle cx="176" cy="266" r="2"/></g>
+<text x="251" y="356" fill="#23384b" font-family="sans-serif" font-size="14">Seestar</text><text x="251" y="370" fill="#23384b" font-family="sans-serif" font-size="9">S30 Pro</text>
+</symbol>
+<symbol id="s30" viewBox="0 0 500 510">
+<use href="#tripod"/><ellipse cx="250" cy="397" rx="55" ry="15" fill="url(#carbon)"/>
+<path d="M178 180Q151 180 151 209L153 362Q152 389 178 392L318 385Q334 383 334 363L333 335 248 335V209Q248 184 225 181Z" fill="url(#shell)" stroke="#93a9bc" stroke-width="2"/>
+<g transform="translate(278 241) rotate(-25)"><rect x="-39" y="-112" width="99" height="175" rx="21" fill="url(#shell)" stroke="#8aa2b6" stroke-width="2"/><path d="M-32 45 54 45V62L-26 68Z" fill="url(#carbon)"/><use href="#lens" transform="translate(11 -82) scale(.66 .68)"/><circle cx="45" cy="-116" r="5" fill="url(#glass)"/></g>
+<path d="M179 189V358Q181 372 196 374" fill="none" stroke="#eef7fc" stroke-opacity=".45"/><circle cx="177" cy="331" r="8" fill="#23313b" stroke="#6abed1"/>
+<text x="247" y="364" fill="#405367" font-family="sans-serif" font-size="15">Seestar</text><text x="247" y="378" fill="#405367" font-family="sans-serif" font-size="10">S30</text>
+</symbol>
+<symbol id="s50" viewBox="0 0 500 510">
+<use href="#tripod"/><path d="M255 142Q290 133 311 159L318 369 187 386 178 329 251 320Z" fill="url(#carbon)" stroke="#6d8297" stroke-width="2"/>
+<g transform="translate(232 230) rotate(-24)"><rect x="-74" y="-116" width="145" height="203" rx="48" fill="url(#carbon)" stroke="#7d8d9b" stroke-width="2"/><path d="M-62-30Q3 11 68-18M-64-15Q0 26 68-3M-63 0Q0 41 68 12M-61 15Q0 56 68 27M-58 30Q0 71 68 42" fill="none" stroke="#455363" stroke-width="3" opacity=".65"/><use href="#lens" transform="translate(-3 -82) scale(1.12)"/></g>
+<path d="M179 320 256 311 259 375 185 384Z" fill="url(#carbon)" stroke="#6c7d8d"/><text x="190" y="355" fill="#b2c6d4" font-family="sans-serif" font-size="15">Seestar</text><text x="191" y="370" fill="#6cd5ea" font-family="sans-serif" font-size="10">S50</text>
+</symbol>
+<symbol id="s50-pro" viewBox="0 0 500 510">
+<use href="#tripod"/><path d="M173 143Q132 145 132 191V349Q133 389 178 393L321 382Q345 379 344 352L341 314 252 317V188Q250 145 212 142Z" fill="url(#shell)" stroke="#839eaf" stroke-width="2"/>
+<g transform="translate(281 216) rotate(-21)"><rect x="-48" y="-122" width="129" height="211" rx="43" fill="url(#shell)" stroke="#849bac" stroke-width="2"/><path d="M-42-105Q10-145 71-100L73-27Q10-10-43-38Z" fill="url(#carbon)"/><use href="#lens" transform="translate(14 -90) scale(.88 .93)"/><circle cx="-21" cy="-145" r="9" fill="url(#glass)" stroke="#4a5d6f" stroke-width="3"/></g>
+<rect x="141" y="179" width="62" height="181" rx="30" fill="url(#carbon)" stroke="#c4d4df"/><circle cx="172" cy="325" r="12" fill="#9fc3c9" stroke="#c0ffff" stroke-width="2"/>
+<text x="251" y="350" fill="#263c50" font-family="sans-serif" font-size="14">Seestar</text><text x="251" y="366" fill="#263c50" font-family="sans-serif" font-size="10">S50 Pro</text>
+</symbol>
+<symbol id="unknown" viewBox="0 0 500 510"><path d="M170 180h160v190H170zM140 390h220M230 370v20m40-20v20" fill="#142839" stroke="#73bed9" stroke-width="3"/><circle cx="250" cy="260" r="50" fill="none" stroke="#628da6" stroke-width="3"/><text x="250" y="275" text-anchor="middle" fill="#91b1c8" font-size="40">?</text></symbol>
+</svg>

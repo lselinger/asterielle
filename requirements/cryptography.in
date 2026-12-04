@@ -1,0 +1,5 @@
+# Approved optional package; version exercised from the existing Ubuntu distro build.
+# NOT an installable hash lock: complete runtime closure review is pending.
+# Do not install this input directly or amend astronomy.lock with unverified hashes.
+# Review upstream wheel metadata/closure/notices, then produce cryptography.lock.
+cryptography==46.0.5

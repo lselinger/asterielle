@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+  <symbol id="telescope" viewBox="0 0 64 64" stroke-width="3"><path d="m10 31 33-19 7 12-33 17Z M43 12l6-3 7 12-6 3"/><path stroke="var(--instrument-accent,currentColor)" d="m18 36 20-11M32 36v7m0 0-10 14m10-14 11 14m-11-14v14"/></symbol>
+  <symbol id="camera" viewBox="0 0 64 64"><rect x="10" y="19" width="44" height="32" rx="5"/><path d="m20 19 4-8h16l4 8M15 27h5m30-3h4"/><circle stroke="var(--instrument-accent,currentColor)" cx="33" cy="35" r="11"/><circle cx="33" cy="35" r="6"/><path d="M19 57h26M6 12v-5h8m36 0h8v8"/></symbol>
+  <symbol id="alignment" viewBox="0 0 64 64"><circle cx="32" cy="32" r="21"/><circle stroke="var(--instrument-accent,currentColor)" cx="32" cy="32" r="8"/><path stroke="var(--instrument-accent,currentColor)" d="M32 4v15m0 26v15M4 32h15m26 0h15M13 13l6 6m26 26 6 6m0-38-6 6M19 45l-6 6"/></symbol>
+  <symbol id="filter" viewBox="0 0 64 64"><circle cx="32" cy="32" r="23"/><circle cx="32" cy="18" r="5"/><circle cx="45" cy="35" r="5"/><circle cx="22" cy="43" r="5"/><circle cx="32" cy="32" r="2"/><path d="M11 8h8M7 12v8m41 36h8v-8"/></symbol>
+  <symbol id="power" viewBox="0 0 64 64"><path d="M32 8v23M20 15a21 21 0 1 0 24 0M9 6H5v8m50 44h4v-8"/></symbol>
+  <symbol id="storage" viewBox="0 0 64 64"><ellipse cx="32" cy="14" rx="21" ry="8"/><path d="M11 14v36c0 11 42 11 42 0V14M11 27c0 11 42 11 42 0M11 39c0 11 42 11 42 0"/></symbol>
+  <symbol id="thermal" viewBox="0 0 64 64"><path d="M26 37V14a7 7 0 0 1 14 0v23a13 13 0 1 1-14 0Z"/><path d="M33 24v24m12-29h8m-8 10h5m-5 10h8"/><circle cx="33" cy="48" r="4"/></symbol>
+  <symbol id="plan" viewBox="0 0 64 64" stroke-width="3"><rect x="9" y="14" width="46" height="42" rx="4"/><path d="M9 24h46M20 8v12m24-12v12"/><path stroke="var(--instrument-accent,currentColor)" d="M19 33h5m6 0h5m6 0h5m-27 10h5m6 0h5m6 0h5"/></symbol>
+  <symbol id="sky" viewBox="0 0 64 64"><path d="m8 45 12-22 17 8 17-20M8 45l29-14 13 21M20 23l7-14"/><circle cx="8" cy="45" r="3"/><circle cx="20" cy="23" r="4"/><circle cx="37" cy="31" r="3"/><circle cx="54" cy="11" r="3"/><circle cx="50" cy="52" r="3"/><path d="M6 8h7m-3.5-3.5v7"/></symbol>
+  <symbol id="home" viewBox="0 0 64 64" stroke-width="3"><path d="M8 29 32 8l24 21M13 25v30h14V40h10v15h14V25"/><path stroke="var(--instrument-accent,currentColor)" d="M13 40v15h14V40h10v15h14V40"/></symbol>
+  <symbol id="explore" viewBox="0 0 64 64" stroke-width="3"><circle cx="32" cy="32" r="21"/><path d="m38 23-4 13-12 5 4-13ZM32 3v11m0 36v11M3 32h11m36 0h11"/></symbol>
+  <symbol id="imaging" viewBox="0 0 64 64" stroke-width="3"><path d="M7 19h13l5-8h14l6 8h12v34H7Z"/><circle cx="32" cy="35" r="10" stroke="var(--instrument-accent,currentColor)"/></symbol>
+  <symbol id="gallery" viewBox="0 0 64 64" stroke-width="3"><rect x="8" y="13" width="48" height="39" rx="2"/><path stroke="var(--instrument-accent,currentColor)" d="m9 45 11-13 10 8 12-15 13 16"/></symbol>
+  <symbol id="sessions" viewBox="0 0 64 64" stroke-width="3"><rect x="7" y="34" width="10" height="21" rx="1"/><rect stroke="var(--instrument-accent,currentColor)" x="27" y="23" width="10" height="32" rx="1"/><rect stroke="var(--instrument-accent,currentColor)" x="47" y="10" width="10" height="45" rx="1"/><path d="M5 59h54"/></symbol>
+  <symbol id="settings" viewBox="0 0 64 64" stroke-width="3"><path d="m26 7-2 8-7 4-8-2-5 10 7 6 1 8-4 7 9 7 7-4 8 2 4 7 11-4v-8l5-6 8-1V30l-8-3-3-7 2-8-10-5-6 6-8-1Z"/><circle stroke="var(--instrument-accent,currentColor)" cx="32" cy="32" r="10"/></symbol>
+  <symbol id="weather" viewBox="0 0 64 64" stroke-width="3"><path d="M19 48a10 10 0 1 1 0-20 13 13 0 0 1 25 1 10 10 0 1 1 3 19Z"/><path stroke="var(--instrument-accent,currentColor)" d="M19 48h28M45 23a10 10 0 0 0-6-8m5-5 2-4m5 14 5-1m-20-6V8"/></symbol>
+  <symbol id="connection" viewBox="0 0 64 64" stroke-width="3"><circle cx="32" cy="32" r="24"/><path d="m19 32 9 9 19-21"/></symbol>
+  <symbol id="mount" viewBox="0 0 64 64" stroke-width="3"><path d="m18 14 25-5 7 18-26 7ZM21 17l6 15M35 33v11M20 58l15-14 15 14M8 41l10-9"/><circle cx="35" cy="42" r="4"/></symbol>
+  <symbol id="layers" viewBox="0 0 64 64" stroke-width="3"><path d="m7 21 25-13 25 13-25 13Z"/><path stroke="var(--instrument-accent,currentColor)" d="m7 32 25 13 25-13M7 43l25 13 25-13"/></symbol>
+  <symbol id="galaxy" viewBox="0 0 64 64" stroke-width="2"><g transform="rotate(-28 32 32)"><ellipse cx="32" cy="32" rx="28" ry="12"/><ellipse cx="32" cy="32" rx="21" ry="8" opacity=".55"/><path d="M6 32c11 12 34 14 48 2M17 21c11-9 36-6 43 5" opacity=".7"/></g><path d="m32 18 4 10 11 4-11 4-4 11-4-11-11-4 11-4Z" fill="currentColor" stroke="none"/><circle cx="55" cy="10" r="1.5" fill="currentColor"/><circle cx="8" cy="51" r="1" fill="currentColor"/></symbol>
+  <symbol id="workbench" viewBox="0 0 64 64" stroke-width="3"><rect x="8" y="8" width="19" height="19" rx="3"/><rect x="37" y="8" width="19" height="19" rx="3"/><rect stroke="var(--instrument-accent,currentColor)" x="8" y="37" width="19" height="19" rx="3"/><rect stroke="var(--instrument-accent,currentColor)" x="37" y="37" width="19" height="19" rx="3"/></symbol>
+  <symbol id="targets" viewBox="0 0 64 64" stroke-width="3"><circle cx="32" cy="32" r="20"/><path stroke="var(--instrument-accent,currentColor)" d="M32 3v15m0 28v15M3 32h15m28 0h15m-29 0h.1"/></symbol>
+  <symbol id="info" viewBox="0 0 64 64" stroke-width="3"><circle cx="32" cy="32" r="23"/><path stroke="var(--instrument-accent,currentColor)" d="M32 29v15m0-24h.1"/></symbol>
+  <symbol id="follow" viewBox="0 0 64 64" stroke-width="3"><path d="m32 7 7 15 17 3-12 12 3 17-15-8-15 8 3-17L8 25l17-3Z"/><path stroke="var(--instrument-accent,currentColor)" d="m20 37-3 17 15-8 15 8-3-17"/></symbol>
+  <symbol id="pulse" viewBox="0 0 64 64" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="5" y="9" width="54" height="46" rx="7"/>
+    <path d="M11 32h10l6-11 8 21 6-10h12" stroke="var(--instrument-accent,currentColor)"/>
+    <path d="M13 16h4m4 0h2m20 32h8"/>
+  </symbol>
+</svg>

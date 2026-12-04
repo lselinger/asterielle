@@ -1,0 +1,122 @@
+// SPDX-FileCopyrightText: 2026 Lonny Selinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+import {catalogueExtent,installTargetPictures} from '/target-pictures.js';
+import {formatDuration} from '/planner-model.js';
+// Astronomy/time-zone resolution stays in the existing Python visibility APIs.
+const NS='http://www.w3.org/2000/svg';
+const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
+const shape=(tag,attrs={})=>{const n=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
+// Shared display primitives. Values remain authoritative backend samples, not new astronomy.
+export const altitudeX=(instant,start,end,width=820)=>58+(instant-start)/(end-start)*width;
+export const altitudeY=altitude=>28+(90-altitude)/180*212;
+export const altitudePoints=(samples,start,end,width=820)=>samples.map(s=>`${altitudeX(Date.parse(s.utc),start,end,width)},${altitudeY(s.altitude_degrees)}`).join(' ');
+export function altitudeSolarBands(solar,start,end){
+ const bands=[];if(solar?.status!=='calculated')return bands;
+ for(const [boundary,cls]of [['sun','nt-civil'],['civil','nt-nautical'],['nautical','nt-astro'],['astronomical','nt-dark']])for(const i of solar.thresholds[boundary].below_intervals){const a=Math.max(start,Date.parse(i.start.utc)),b=Math.min(end,Date.parse(i.end.utc));if(b>a)bands.push({a,b,cls});}return bands;
+}
+export {shape as altitudeShape};
+export function createNightTimeline({getSite,getPlanId,windowUI,getConstraints,getHorizon,queueAstronomy=job=>job()}) {
+ const host=document.getElementById('target-night-timeline');
+ let target=null,goal=0,loaded='',generation=0,editToken=0,pending=null,track=null,solar=null,start=0,end=0,draft=null,dirty=false,gesture=null,goalGetter=null,allocation=null,preciseEditing=false,applying=false,chart,selection,status,advice,readout,save,startInput,endInput,startFold,endFold;
+ const context=()=>JSON.stringify([getPlanId(),getSite(),windowUI.intent().date,windowUI.intent().time<'12:00',getConstraints(),getHorizon()]);
+ const formatter=()=>new Intl.DateTimeFormat('en-CA',{timeZone:getSite().timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ function local(ms){const parts=formatter().formatToParts(new Date(ms)),v=k=>parts.find(p=>p.type===k).value;return `${v('year')}-${v('month')}-${v('day')}T${v('hour')}:${v('minute')}`;}
+ const label=ms=>new Intl.DateTimeFormat('en',{timeZone:getSite().timezone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'shortOffset'}).format(new Date(ms));
+ const x=ms=>altitudeX(ms,start,end);
+ const instant=x=>start+(Math.max(58,Math.min(878,x))-58)/820*(end-start);
+ const y=altitudeY;
+ const current=()=>track&&loaded===context();
+ async function request(kind,body,signal){const requested=generation;const job=async()=>{if(requested!==generation)throw Error('Superseded calculation');const r=await fetch('/api/visibility/v1/'+kind,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:AbortSignal.any([signal,AbortSignal.timeout(60000)])});const d=await r.json();if(!r.ok)throw new Error(d.error||'Calculation unavailable');if(d.source!=='calculated'||d.physical_control!==false)throw new Error('Unexpected calculation source');return d;};return kind==='window'?job():queueAstronomy(job);}
+ function siteInput(){const s=getSite();return {latitude:s.latitude,longitude:s.longitude,timezone:s.timezone,...(s.elevation_m===undefined?{}:{elevation_m:s.elevation_m})};}
+ function fold(ms){const key=local(ms);for(let earlier=ms-60000;earlier>=ms-10800000;earlier-=60000)if(local(earlier)===key)return 1;return 0;}
+ function proposal(){const a=local(draft[0]),b=local(draft[1]);return {date:a.slice(0,10),time:a.slice(11),end_time:b.slice(11),end_next_day:a.slice(0,10)!==b.slice(0,10),fold:fold(draft[0]),end_fold:fold(draft[1])};}
+ function intervalSeconds(intervals,a,b){return (intervals||[]).reduce((sum,i)=>sum+Math.max(0,Math.min(b,Date.parse(i.end.utc))-Math.max(a,Date.parse(i.start.utc))),0)/1000;}
+ function update(){
+  if(!draft||!selection)return;
+  selection.setAttribute('x',x(draft[0]));selection.setAttribute('width',x(draft[1])-x(draft[0]));
+  for(const [edge,index] of [['start',0],['end',1]]){const handle=chart.querySelector(`[data-edge="${edge}"]`),ms=draft[index];handle.setAttribute('x',x(ms)-10);handle.setAttribute('aria-valuenow',String(Math.round((ms-start)/60000)));handle.setAttribute('aria-valuetext',label(ms));}
+  startInput.value=local(draft[0]);endInput.value=local(draft[1]);
+  const darkIntervals=solar.thresholds.astronomical.below_intervals;const both=track.intervals.reduce((sum,i)=>sum+intervalSeconds(darkIntervals,Math.max(draft[0],Date.parse(i.start.utc)),Math.min(draft[1],Date.parse(i.end.utc))),0);
+  const seconds=(draft[1]-draft[0])/1000,usable=intervalSeconds(track.intervals,...draft),dark=intervalSeconds(solar.thresholds.astronomical.below_intervals,...draft);
+  const saved=windowUI.snapshot().resolved,clipped=saved&&(Date.parse(saved.start.utc)<start||Date.parse(saved.end.utc)>end);
+  advice.textContent=`${clipped?'The saved window extends outside this plot; only its intersection is displayed. Saving a draft replaces the plan window. ':''}${formatDuration(seconds)} ${allocation?'allocated block':'proposed wall-clock window'} · ${formatDuration(goal*60)} integration goal (unchanged). ${goal*60>seconds?'Advisory: integration exceeds the window. ':''}${formatDuration(usable)} meets altitude/direction limits; ${formatDuration(dark)} astronomical darkness; ${formatDuration(both)} satisfies both. ${dark<seconds-.5?'Part of this window is outside astronomical darkness. ':''}${usable<seconds-.5?'Part is below your altitude limit or outside selected directions. ':''}Overheads and rejected exposures are not estimated; wall time is not accepted integration. Physical obstruction clearance ${track.obstruction?.profile_state==='measured'?'is assessed separately against your entered skyline':'unknown or incompletely measured'}; review the existing skyline results.`;
+  save.disabled=!dirty||!current();
+ }
+ function clamp(a,b){const duration=b-a;if(a<start){a=start;b=a+duration;}if(b>end){b=end;a=b-duration;}return [Math.max(start,a),Math.min(end,b)];}
+ function edit(a,b){if(!current()||b-a<60000)return;editToken++;draft=[Math.max(start,Math.round(a/60000)*60000),Math.min(end,Math.round(b/60000)*60000)];dirty=true;status.textContent=allocation?'Unsaved allocation edit. Apply to whole-night draft, then Save schedule; availability and integration goals remain unchanged.':'Unsaved draft. Save window applies it to this plan; integration goals are unchanged.';update();}
+ function inspect(ms){if(!current())return;const sample=track.samples.reduce((best,s)=>Math.abs(Date.parse(s.utc)-ms)<Math.abs(Date.parse(best.utc)-ms)?s:best);readout.textContent=`${label(Date.parse(sample.utc))} · altitude ${sample.altitude_degrees.toFixed(1)}° · azimuth ${sample.azimuth_degrees===null?'undefined at zenith':sample.azimuth_degrees.toFixed(1)+'°'} · calculated sample, not live pointing`;}
+ function pointer(event){if(!current())return;const bounds=chart.getBoundingClientRect(),point=(event.clientX-bounds.left)/bounds.width*900;inspect(instant(point));if(gesture&&event.pointerId===gesture.id){if(gesture.mode==='pan'){chart.parentElement.scrollLeft=gesture.scroll+gesture.clientX-event.clientX;return;}const change=Math.round((instant(point)-gesture.time)/60000)*60000;if(gesture.mode==='move')edit(...clamp(gesture.draft[0]+change,gesture.draft[1]+change));else if(gesture.mode==='start')edit(Math.min(gesture.draft[0]+change,gesture.draft[1]-60000),gesture.draft[1]);else edit(gesture.draft[0],Math.max(gesture.draft[1]+change,gesture.draft[0]+60000));}}
+ function finish(event){if(gesture&&event.pointerId===gesture.id){gesture=null;chart.classList.remove('dragging');}}
+ function draw(){
+  chart.replaceChildren();chart.setAttribute('aria-label',`${target.name}: calculated altitude versus local time. Use window handles or precise time fields to edit.`);
+  chart.append(shape('rect',{x:58,y:28,width:820,height:212,class:'nt-day'}));
+  for(const {a,b,cls} of altitudeSolarBands(solar,start,end))chart.append(shape('rect',{x:x(a),y:28,width:x(b)-x(a),height:212,class:cls}));
+  for(const alt of [-90,-60,-30,0,30,60,90]){chart.append(shape('line',{x1:58,x2:878,y1:y(alt),y2:y(alt),class:alt===0?'nt-horizon':'nt-grid'}));const text=shape('text',{x:48,y:y(alt)+4,'text-anchor':'end'});text.textContent=alt+'°';chart.append(text);}
+  const limit=getConstraints().minimum_altitude;chart.append(shape('line',{x1:58,x2:878,y1:y(limit),y2:y(limit),class:'nt-limit'}));
+  for(let i=0;i<=6;i++){const ms=start+(end-start)*i/6;chart.append(shape('line',{x1:x(ms),x2:x(ms),y1:28,y2:240,class:'nt-grid'}));const text=shape('text',{x:x(ms),y:263,'text-anchor':i===0?'start':i===6?'end':'middle'});text.textContent=new Intl.DateTimeFormat('en',{timeZone:getSite().timezone,day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(ms));chart.append(text);}
+  const curve=shape('polyline',{points:altitudePoints(track.samples,start,end),class:'nt-curve',fill:'none'});chart.append(curve);
+  // Calculated opportunities remain separate from solar darkness and skyline clearance.
+  for(const i of track.intervals)chart.append(shape('line',{x1:x(Date.parse(i.start.utc)),x2:x(Date.parse(i.end.utc)),y1:277,y2:277,class:'nt-opportunity'}));
+  selection=shape('rect',{y:28,height:212,class:'nt-selection','data-drag':'move',tabindex:0,role:'group','aria-label':'Move proposed window. Left/right arrows move one minute; Shift moves fifteen minutes.'});chart.append(selection);
+  for(const edge of ['start','end']){const handle=shape('rect',{y:28,width:20,height:212,rx:4,class:'nt-handle','data-drag':edge,'data-edge':edge,tabindex:0,role:'slider','aria-label':`${edge==='start'?'Start':'End'} of proposed window`,'aria-valuemin':0,'aria-valuemax':Math.round((end-start)/60000),'aria-orientation':'horizontal'});chart.append(handle);}
+  update();
+ }
+ function build(){
+  host.replaceChildren();const heading=node('div',undefined,'panel-heading'),title=node('div');title.append(node('p','NIGHT CHOREOGRAPHER · PLANNING ONLY','eyebrow'),node('h2',target.name));title.append(node('p',`${target.identifiers?.[0]||target.id} · ${Number.isFinite(target.ra_hours)&&Number.isFinite(target.dec_degrees)?`RA ${target.ra_hours.toFixed(5)} h · Dec ${target.dec_degrees.toFixed(5)}° · ${target.frame||'catalogue coordinates'}`:'Coordinates unavailable'}`,'small muted'));const close=node('button',allocation?'Back to whole-night':'Close timeline');close.type='button';close.onclick=()=>{generation++;host.hidden=true;if(allocation?.onReturn){allocation.onReturn();return;}[...document.querySelectorAll('[data-timeline-target]')].find(b=>b.dataset.timelineTarget===target.id)?.focus();};heading.append(title,close);
+  status=node('p','Calculating noon-to-noon geometry…','small');status.setAttribute('role','status');
+  const refresh=node('button','Refresh timeline');refresh.type='button';refresh.onclick=()=>open(target,goal,goalGetter,allocation);
+  chart=shape('svg',{viewBox:'0 0 900 292',class:'nt-chart',role:'group'});
+  chart.addEventListener('pointerdown',event=>{const mode=event.target.dataset.drag||(event.pointerType==='touch'?'pan':null);if(!mode||!current()||event.button!==0)return;event.preventDefault();event.target.focus();chart.setPointerCapture(event.pointerId);gesture={id:event.pointerId,mode,scroll:chart.parentElement.scrollLeft,clientX:event.clientX,time:instant((event.clientX-chart.getBoundingClientRect().left)/chart.getBoundingClientRect().width*900),draft:[...draft]};chart.classList.add('dragging');});
+  chart.addEventListener('pointermove',pointer);for(const type of ['pointerup','pointercancel','lostpointercapture'])chart.addEventListener(type,finish);
+  chart.addEventListener('keydown',event=>{const mode=event.target.dataset.drag;if(!mode||!current()||!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();const delta=(event.key==='ArrowRight'?1:-1)*(event.shiftKey?15:1)*60000;if(mode==='move')edit(...clamp(draft[0]+delta,draft[1]+delta));else if(mode==='start')edit(Math.min(draft[0]+delta,draft[1]-60000),draft[1]);else edit(draft[0],Math.max(draft[1]+delta,draft[0]+60000));inspect(mode==='end'?draft[1]:draft[0]);});
+  readout=node('p','Hover or touch for time/altitude/azimuth; on mobile swipe unselected sky to pan the chart.','nt-readout small');readout.setAttribute('aria-live','off');
+  const legend=node('div',undefined,'nt-legend');for(const [cls,text]of [['nt-day','Daylight*'],['nt-civil','Civil twilight*'],['nt-nautical','Nautical twilight'],['nt-astro','Astronomical twilight'],['nt-dark','Darkness']]){const part=node('span',text);part.prepend(node('i',undefined,cls));legend.append(part);}
+  const form=node('form',undefined,'nt-precise'),field=(text,input)=>{const label=node('label',text);label.append(input);form.append(label);};
+  startInput=node('input');endInput=node('input');for(const input of [startInput,endInput]){input.type='datetime-local';input.required=true;}
+  startInput.dataset.timeline='start';endInput.dataset.timeline='end';field(allocation?'Local block start':'Local window start',startInput);field(allocation?'Local block end':'Local window end',endInput);
+  const foldSelect=()=>{const s=node('select');for(const [v,text]of [['','Ask if repeated'],['0','First occurrence'],['1','Second occurrence']]){const o=node('option',text);o.value=v;s.append(o);}return s;};
+  startFold=foldSelect();endFold=foldSelect();field('Start DST hour',startFold);field('End DST hour',endFold);
+  const preview=node('button','Preview times');preview.type='submit';form.append(preview);
+  for(const kind of ['input','change'])form.addEventListener(kind,()=>{preciseEditing=true;save.disabled=!current();});
+  async function previewTimes(){
+   if(!current()){status.textContent='Timeline is no longer current. Refresh it before applying times.';return false;}
+   if(!form.reportValidity()){status.textContent='Enter a valid local start and end date/time.';return false;}
+   preciseEditing=true;const token=generation,requestToken=++editToken,ctx=context(),a=startInput.value,b=endInput.value;
+   try{
+    if(b.slice(0,10)!==a.slice(0,10)&&new Date(b.slice(0,10)+'T12:00:00Z')-new Date(a.slice(0,10)+'T12:00:00Z')!==86400000)throw new Error('Choose the same or following local day.');
+    const d=await request('window',{site:siteInput(),window:{date:a.slice(0,10),time:a.slice(11),end_time:b.slice(11),end_next_day:a.slice(0,10)!==b.slice(0,10),...(startFold.value===''?{}:{fold:Number(startFold.value)}),...(endFold.value===''?{}:{end_fold:Number(endFold.value)})}},AbortSignal.timeout(10000));
+    if(token!==generation||requestToken!==editToken||ctx!==context())return false;
+    const times=[Date.parse(d.start.utc),Date.parse(d.end.utc)];if(times[0]<start||times[1]>end)throw new Error('Keep the draft within this plotted noon-to-noon period; change the observing date to use another night.');
+    edit(...times);preciseEditing=false;return true;
+   }catch(error){if(token===generation&&requestToken===editToken)status.textContent=error.message;return false;}
+  }
+  form.addEventListener('submit',async event=>{event.preventDefault();await previewTimes();});
+  advice=node('p',undefined,'nt-advice small');save=node('button',allocation?'Apply to Night Schedule':'Save window to this plan');save.type='button';save.className='primary-button';save.disabled=true;
+  save.onclick=async()=>{
+   if(applying)return;if(!current()){status.textContent='Timeline is no longer current. Refresh before applying.';return;}applying=true;save.disabled=true;
+   try{
+    // Entered times can be applied directly. Preview is optional, not a second commit.
+    if((preciseEditing||startInput.value!==local(draft[0])||endInput.value!==local(draft[1]))&&!await previewTimes())return;
+    if(!dirty){status.textContent='Choose or adjust the observing interval before applying.';return;}editToken++;
+    if(allocation){if(allocation.onApply(...draft)){dirty=false;host.hidden=true;allocation.onReturn();}else status.textContent=allocation.error?.()||'Allocation not applied: return to the original plan and review context.';return;}
+    if(!windowUI.apply(proposal())){status.textContent='Window could not be saved in this browser. Draft retained; check storage permissions.';return;}
+    dirty=false;status.textContent='Window saved for this plan in this browser. Goals unchanged; no execution authorized. Recalculate plan visibility for the new window.';
+   }finally{applying=false;if(!host.hidden)save.disabled=!current()||(!dirty&&!preciseEditing);}
+  };
+  const reset=node('button','Discard draft');reset.type='button';reset.onclick=()=>{preciseEditing=false;const r=windowUI.snapshot().resolved;if(!current()||!r)return;if(allocation?.initial){draft=[...allocation.initial];dirty=false;update();return;}draft=[Math.max(start,Date.parse(r.start.utc)),Math.min(end,Date.parse(r.end.utc))];dirty=false;update();status.textContent='Draft discarded; showing the current plan window.';};
+  const actions=node('div',undefined,'button-row');actions.append(save,reset,refresh);if(allocation)actions.append(node('p','Preview times only updates the highlighted interval. Apply to Night Schedule validates and adds it to the schedule immediately; Save schedule keeps the plan. Preview is optional.','small muted'));
+  const chartWrap=node('div',undefined,'nt-chart-wrap');chartWrap.tabIndex=0;chartWrap.setAttribute('role','region');chartWrap.setAttribute('aria-label','Altitude chart; scroll horizontally on small screens, or use precise times below');chartWrap.append(chart);
+  const reference=node('div',undefined,'night-target-reference');
+  const extent=catalogueExtent(target);if(extent)reference.append(extent);
+  installTargetPictures().reference(target,reference);
+  host.append(heading,status,legend,node('p',`Drag the highlighted window or its edges; save only when ready. Dashed line: ${getConstraints().minimum_altitude}° minimum. Strip below the axis: altitude/direction opportunities, not obstruction clearance.`,'small muted'),chartWrap,readout,form,advice,actions,reference,node('p','Site-local time with UTC offsets in details. Geometry: offline Astropy/ERFA, no target refraction. Horizon is geometric, not a measured skyline. *Solar daylight/civil boundary uses conventional −0.833° sunset; other bands use −6°, −12°, −18°. Curve is sampled/interpolated, not measured pointing. Phase 1 availability remains browser-local outside plan exports. Allocated-block edits return to the whole-night draft and are persisted/exported only by Save schedule.','small muted'));
+ }
+ async function open(nextTarget,minutes,getGoal=()=>minutes,mode=null){
+  target=nextTarget;goal=minutes;goalGetter=getGoal;allocation=mode;pending=new AbortController();const token=++generation,ctx=context();loaded='';track=null;dirty=false;preciseEditing=false;gesture=null;host.hidden=false;build();host.scrollIntoView({block:'start',behavior:'instant'});
+  const snapshot=windowUI.snapshot();if(!getSite()||!snapshot.resolved||!snapshot.solar){status.textContent='Select a site and resolve its observing window/solar boundaries first, then Refresh timeline.';return;}
+  solar=snapshot.solar;
+  try{if(windowUI.intent().time<'12:00'){const date=new Date(windowUI.intent().date+'T12:00:00Z');date.setUTCDate(date.getUTCDate()-1);solar=await request('solar',{site:siteInput(),date:date.toISOString().slice(0,10)},pending.signal);if(token!==generation||ctx!==context())return;if(solar.status!=='calculated')throw new Error('Solar boundaries unavailable for the previous evening');}start=Date.parse(solar.range_start.utc);end=Date.parse(solar.range_end.utc);const data=await request('calculate',{site:siteInput(),session:{date:solar.date,time:'12:00',duration_minutes:(end-start)/60000,...getConstraints()},horizon:getHorizon(),target_ids:[target.id]},pending.signal);if(token!==generation||ctx!==context())return;track=data.targets[0];if(track?.status!=='calculated')throw new Error(`Track unavailable: ${track?.status||'missing result'}`);loaded=ctx;host.classList.remove('nt-stale');draft=allocation?.initial?[...allocation.initial]:[Math.max(start,Date.parse(snapshot.resolved.start.utc)),Math.min(end,Date.parse(snapshot.resolved.end.utc))];draw();const states={above_throughout:'Above the geometric horizon throughout this plotted period (not proof of physical clearance)',below_throughout:'Below the geometric horizon throughout this plotted period',crosses_horizon:'Crosses the geometric horizon'};status.textContent=`Calculated · ${getSite().name} · ${getSite().timezone} · IERS ${data.data_status}. ${states[track.horizon_state]||''}. ${(track.horizon_events||[]).map(e=>`${e.kind}: ${label(Date.parse(e.utc))}`).join(' · ')}. Peak ${track.peak_altitude_degrees.toFixed(1)}° at ${label(Date.parse(track.peak_time.utc))}.`;inspect(start);}catch(error){if(token===generation){track=null;status.textContent=`Timeline unavailable: ${error.message}`;}}
+ }
+ function sync(){if(!target||host.hidden)return;const nextGoal=goalGetter?.();if(nextGoal==null){track=null;save.disabled=true;host.classList.add('nt-stale');status.textContent='This target is no longer in the selected plan. Choose a planned target again.';return;}if(Number.isFinite(nextGoal)&&nextGoal!==goal){goal=nextGoal;if(current())update();}if(loaded&&loaded!==context()){generation++;gesture=null;track=null;host.classList.add('nt-stale');save.disabled=true;status.textContent='Site, date, plan or visibility limits changed. Refresh timeline; previous geometry is no longer current.';}else if(current()&&!dirty&&!gesture&&!allocation&&!preciseEditing){const r=windowUI.snapshot().resolved;if(r&&!document.activeElement?.closest('.nt-precise')){draft=[Math.max(start,Date.parse(r.start.utc)),Math.min(end,Date.parse(r.end.utc))];update();}}}
+ return {open,sync};
+}

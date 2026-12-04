@@ -1,0 +1,15 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Protected presentation boundary. Themes style the instrument, never image pixels. */
+:root[data-theme] body.app-shell img.scientific-media{filter:none;opacity:1;mix-blend-mode:normal;isolation:isolate;border-radius:0;background:#000}
+:root[data-theme] body.app-shell :is(.preview-stage,.imaging-preview-stage,.display-stage){filter:none;opacity:1;mix-blend-mode:normal;background:#000;isolation:isolate;clip-path:none;border-radius:0}
+/* Existing explicit viewer dimming remains user-controlled and off by default. */
+:root[data-theme] body.app-shell #display-image.display-dimmed{filter:brightness(.35)}
+/* Source/safety information remains visible, in its own row outside image pixels. */
+:root[data-theme] body.app-shell :is(.display-stage,.imaging-preview-stage)>.tag{position:static;display:block;inset:auto;margin:0;max-width:100%;border-radius:0;white-space:normal;background:var(--surface);padding:8px 12px}
+@media(forced-colors:active){img.scientific-media{forced-color-adjust:none}}
+
+:root[data-theme] body.app-shell .watermark{position:static;inset:auto;display:block;max-width:100%;border:0;border-radius:0;background:var(--surface);padding:8px 12px;margin:0}
+
+/* Operational identity artwork retains its appearance too; pose is illustrative. */
+:root[data-theme] body.app-shell img.operational-media{filter:none;opacity:1;mix-blend-mode:normal}

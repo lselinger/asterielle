@@ -1,0 +1,116 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Observatory shell. Shared planner/setup themes and layout remain independent. */
+.observatory-app{--rail-width:208px;line-height:1.5}
+.observatory-app .rail{width:var(--rail-width);padding:30px 18px}
+.observatory-app .workspace{margin-left:var(--rail-width)}
+.observatory-app main{max-width:1450px;padding:0 34px 28px;margin:auto}
+.observatory-app .brand{gap:9px;font-size:16px}.observatory-app .brand small{font-size:10px;letter-spacing:.01em}
+.observatory-app .nav-item{padding:12px;border-radius:9px;font-size:14px;gap:10px}.observatory-app .nav-item.selected{background:var(--elevated);color:var(--accent)}
+.observatory-app .diagnostics-link{margin-top:20px;font-size:12px;color:var(--muted)}
+.observatory-app .rail-note{font-size:13px}.observatory-app .rail-note small{font-size:10px}
+.observatory-app .topbar{height:55px;padding:0 34px;border-bottom:1px solid var(--border);justify-content:space-between}
+.observatory-app #operating-source{display:none}.source-chip{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--sim)}.source-chip.live{color:var(--good)}
+.observatory-app .application-header{border:0;padding:24px 0 0;margin:0;display:flex;justify-content:space-between;gap:12px}.observatory-app .application-identity{flex:1}
+.observatory-app .identity-details>summary strong{font-size:15px}.observatory-app #active-site-display{font-size:11px;margin:3px 0;color:var(--muted)}
+.observatory-app .theme-control{display:flex;align-items:center;gap:8px;width:auto}.observatory-app .theme-control label{font-size:11px;color:var(--muted)}.observatory-app .theme-control select{width:135px;font-size:11px;padding:6px}.observatory-app #theme-status:empty{display:none}
+.observatory-app .page-heading{margin:24px 0 18px;align-items:center;gap:15px}.observatory-app .observatory-heading{align-items:center;gap:10px;flex-wrap:wrap;flex:1}.observatory-app #workspace-eyebrow{width:100%;margin:0;font-size:10px;letter-spacing:.16em}.observatory-app h1{font-size:32px;letter-spacing:-1.2px;line-height:1.15;margin:0}
+.observatory-app .operating-field{margin-left:12px;min-width:0}.observatory-app .operating-field label{display:none}.observatory-app .operating-field select{padding:7px 10px;font-size:12px;min-height:36px}
+.observatory-app .dashboard-controls{display:block;max-width:310px;font-size:12px;color:var(--muted);position:relative}.simulation-options{position:absolute;z-index:5;right:0;top:30px;background:var(--surface);border:1px solid var(--border);padding:18px;border-radius:12px;width:270px;box-shadow:0 14px 40px #0005}.simulation-options select{width:100%;font-size:12px}
+.observatory-app .connection-strip{border:1px solid var(--border);border-radius:12px;padding:15px 18px;background:var(--surface);display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:16px}.connection-strip label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);display:block}.profile-choice{flex:1;min-width:170px;max-width:300px}.profile-choice select{width:100%;font-size:12px;padding:7px}.connection-summary{flex:1;min-width:140px;display:grid;font-size:12px}.connection-summary span{font-size:11px;color:var(--muted)}#session-feedback{flex-basis:100%;margin:0}#session-feedback:empty{display:none}
+.observatory-app button,.observatory-app .button{border-radius:8px;min-height:36px;font-size:12px;padding:8px 13px}.observatory-app a.button{display:inline-flex;text-decoration:none;align-items:center;gap:24px}.observatory-app .primary-button{background:var(--accent);border:1px solid var(--accent);color:var(--on-accent);font-weight:700}.observatory-app .primary-button:disabled{opacity:.5}.observatory-app a.quiet-link{display:inline-block;font-size:12px;margin:12px 0;color:var(--accent)}
+.observatory-app .banner{padding:9px 13px;font-size:11px;margin:0 0 16px;border-radius:8px;line-height:1.5}.observatory-app .banner:not(.warning):not(.error){background:transparent;border:0;padding:0;color:var(--muted)}
+.observatory-app .primary-grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);grid-template-areas:'preview telescope' 'next telescope';gap:18px;align-items:start}.observatory-app .panel{background:var(--surface);border:1px solid var(--border);border-radius:15px;padding:22px;box-shadow:0 6px 24px #0000000a;min-width:0}
+.observatory-app .preview-panel{grid-area:preview}.observatory-app .telescope-panel{grid-area:telescope;align-self:stretch}.observatory-app .next-panel{grid-area:next}.observatory-app .panel h2{font-size:18px;letter-spacing:-.35px}.observatory-app .panel h3{font-size:13px}.observatory-app .eyebrow{font-size:9px;letter-spacing:.16em;color:var(--muted);margin-bottom:6px}.observatory-app .tag{font-size:9px;padding:4px 7px;letter-spacing:.06em;white-space:normal;text-align:right}.observatory-app .device-icon{font-size:27px;color:var(--accent);background:none}
+.observatory-app .preview-stage{height:260px;min-height:0;border-radius:10px;background:#080d16;overflow:hidden;position:relative}.observatory-app .preview-stage img{width:100%;height:100%;object-fit:contain}.observatory-app #preview-empty{padding:25px;max-width:440px;color:#b4c0d3}.observatory-app #preview-empty h3{font-size:20px;color:#e3eaf7}.observatory-app #preview-empty>span{font-size:34px;color:#91a4c1}.observatory-app #preview-reason{font-size:12px}.observatory-app .watermark{font-size:8px;letter-spacing:.08em;padding:6px 9px}.observatory-app .preview-footer{font-size:10px;margin-top:12px}.observatory-app .preview-footer strong{font-size:11px}.observatory-app .timestamp{font-size:10px;color:var(--muted);overflow-wrap:anywhere}.observatory-app .preview-warning{font-size:11px}
+.health-summary{margin:18px 0 4px}.health-summary>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid var(--border);padding:11px 0}.health-summary dt{font-size:11px;color:var(--muted)}.health-summary dd{font-size:14px;margin:0;text-align:right;font-variant-numeric:tabular-nums}.health-summary dd small{display:block;font-size:10px;font-weight:400;color:var(--muted)}.health-summary .temperature{font-size:24px;letter-spacing:-.7px;color:var(--text)}
+.observatory-app .session-summary{border:0;border-top:1px solid var(--border);padding:16px 0 0;margin-top:8px}.observatory-app .session-summary .target{font-size:15px;margin:10px 0 6px}.observatory-app .session-summary p{font-size:11px}.observatory-app .session-stats{font-size:10px;gap:8px}.observatory-app .read-only-note{font-size:10px;margin-top:12px;color:var(--muted)}
+.next-panel>p{font-size:12px;color:var(--muted);margin:8px 0 14px}.planner-summary{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12px;padding:12px 0;border-top:1px solid var(--border);margin-bottom:9px}.planner-summary span{font-size:11px;color:var(--muted)}.next-panel .quiet-link{margin-left:15px!important}.view-heading{margin:12px 0 24px}.view-heading p{font-size:13px;color:var(--muted)}.view-heading h2{font-size:23px}
+.equipment-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:24px}.equipment-tile{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:20px}.equipment-tile h3{font-size:11px;color:var(--muted);font-weight:500;margin:0 0 12px}.equipment-tile strong{display:block;font-size:22px;letter-spacing:-.5px}.equipment-tile p{font-size:11px;color:var(--muted);margin:8px 0 0}.equipment-tile.unavailable strong{font-size:14px;font-weight:500;color:var(--muted)}.interface-details>summary{font-size:13px;padding:14px 0}.observatory-app .equipment-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.observatory-app .equipment-card{padding:14px}.observatory-app .equipment-card p{font-size:11px}.observatory-app .equipment-card dd{font-size:11px}.observatory-app pre{font-size:10px;overflow:auto;max-width:100%}
+.setup-steps{list-style:none;padding:0;margin:24px 0}.setup-steps li{display:flex;gap:20px;padding:20px 0;border-top:1px solid var(--border)}.setup-steps li>span{font-size:11px;color:var(--accent);padding-top:4px}.setup-steps h3{margin:0}.setup-steps p{font-size:13px;color:var(--muted);max-width:650px}.setup-steps a{font-size:12px}.observatory-app #activity-diagnostics{margin-top:18px}.observatory-app #legacy-connection p{font-size:12px}.observatory-app [data-workspace=diagnostics]>.panel{margin-bottom:18px}.observatory-app footer{font-size:10px;margin-top:28px;padding-top:20px}.observatory-app #dashboard-footer-source{font-size:10px}
+.observatory-app [hidden]{display:none!important}
+@media(min-width:1500px){.observatory-app .preview-stage{height:300px}}
+@media(max-width:1050px){.observatory-app{--rail-width:175px}.observatory-app .rail{padding:25px 12px}.observatory-app main{padding:0 22px 24px}.observatory-app .brand{font-size:13px}.observatory-app .brand small{font-size:8px}.observatory-app .primary-grid{grid-template-columns:minmax(0,1.25fr) minmax(250px,1fr)}.observatory-app .panel{padding:17px}.observatory-app .next-panel .quiet-link{margin-left:0!important;display:block}}
+@media(max-width:800px){.observatory-app .rail{position:static;width:auto;height:auto;padding:14px 18px;display:flex;gap:15px;align-items:center;border-right:0;border-bottom:1px solid var(--border);flex-wrap:wrap}.observatory-app .brand{font-size:14px}.observatory-app .brand small{display:none}.observatory-app .rail nav{display:flex;gap:3px;margin:0;flex-wrap:wrap}.observatory-app .nav-item{font-size:11px;padding:7px}.observatory-app .diagnostics-link{margin:0}.observatory-app .rail-note{display:none}.observatory-app .workspace{margin:0}.observatory-app .topbar{height:38px;padding:0 20px}.observatory-app .local-label{font-size:8px}.observatory-app .equipment-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.observatory-app main{padding:0 14px 20px}.observatory-app .application-header{padding-top:18px;align-items:flex-start}.observatory-app .theme-control{max-width:112px;display:block}.observatory-app .theme-control label{display:none}.observatory-app .theme-control select{width:110px}.observatory-app h1{font-size:28px}.observatory-app .page-heading{align-items:flex-start;flex-wrap:wrap;margin:17px 0}.observatory-app .observatory-heading{gap:8px}.observatory-app .operating-field{margin:0}.observatory-app .dashboard-controls{margin-top:3px}.simulation-options{left:0;right:auto;width:260px}.observatory-app .primary-grid{grid-template-columns:minmax(0,1fr);grid-template-areas:'preview' 'telescope' 'next';gap:14px}.observatory-app .preview-stage{height:210px}.observatory-app .panel{padding:16px;border-radius:12px}.observatory-app .panel h2{font-size:17px}.observatory-app .equipment-grid{grid-template-columns:minmax(0,1fr)}.observatory-app .equipment-overview{gap:10px}.equipment-tile{padding:14px}.equipment-tile strong{font-size:18px}.observatory-app .connection-strip{padding:13px;gap:9px}.connection-summary{min-width:150px}.profile-choice{max-width:none;flex-basis:100%}.observatory-app .connection-strip button{flex:1;font-size:11px;padding:8px}.observatory-app .preview-footer{align-items:flex-start;gap:8px}.observatory-app .preview-footer>div{min-width:0}.observatory-app .preview-footer span{overflow-wrap:anywhere}.observatory-app #session-feedback{font-size:11px}.observatory-app .source-chip{font-size:9px}.observatory-app .health-summary dd{font-size:13px}.observatory-app .health-summary .temperature{font-size:22px}.observatory-app .rail{gap:8px}.observatory-app .rail nav{width:100%}.observatory-app .nav-item{font-size:10px;padding:6px}.observatory-app .nav-item span{display:none}.observatory-app .nav-item.diagnostics-link{font-size:9px}.observatory-app .setup-steps li{gap:12px}.observatory-app .local-label{display:none}}
+.observatory-app[data-mode=simulator] #legacy-connection{display:none}
+.observatory-app .preview-panel>.panel-heading,.observatory-app .preview-footer,.observatory-app .preview-panel>.timestamp{margin-left:0;margin-right:0}
+.observatory-app .preview-stage{width:100%;max-width:100%}
+/* Review refinements: legible small-screen navigation, quiet secondary actions,
+   and health before an empty preview on narrow displays. */
+.observatory-app .topbar{min-height:55px}
+.observatory-app button{background:var(--control);border:1px solid var(--border);color:var(--text)}
+.observatory-app button.primary-button{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.observatory-app button:not(:disabled):hover{filter:brightness(1.12)}
+.observatory-app button:disabled{color:var(--muted);cursor:not-allowed}
+.observatory-app button:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:3px}
+.observatory-app #health-updated{font-family:inherit;font-size:11px;line-height:1.6}
+.observatory-app .telescope-panel>#dashboard-control-note{display:none}
+.observatory-app #dashboard-footer-source{display:none}
+.observatory-app[data-mode=live] .session-stats,.observatory-app[data-mode=live] .preview-footer,.observatory-app[data-mode=live] #preview-time{display:none}
+.observatory-app #preview-empty .quiet-link{font-size:12px;color:#b9d4ff;margin:14px 0 0}
+.observatory-app .preview-stage.unavailable{background:radial-gradient(ellipse at 50% 100%,#15233966,transparent 80%),#080d16}
+@media(min-width:801px){.observatory-app .application-header{padding-top:18px}.observatory-app .page-heading{margin:17px 0}.observatory-app .preview-stage{height:230px}}
+@media(max-width:800px){.observatory-app .topbar{min-height:38px}.observatory-app .rail{flex-direction:row}.observatory-app .rail nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;width:100%}.observatory-app .nav-item{min-height:34px;justify-content:center;text-align:center;font-size:11px;line-height:1.25}.observatory-app .brand-mark{font-size:26px}.observatory-app .nav-item.diagnostics-link{font-size:11px}}
+@media(max-width:600px){.observatory-app .primary-grid{grid-template-areas:'telescope' 'preview' 'next'}.observatory-app .theme-control{max-width:100px}.observatory-app .theme-control select{width:100px}.observatory-app .identity-details>summary strong{font-size:12px}.observatory-app .preview-panel>.panel-heading{gap:7px}.observatory-app .preview-provenance{max-width:90px}.observatory-app .nav-item{padding:6px}.observatory-app .telescope-panel .panel-heading{gap:7px}.observatory-app .panel-heading .tag{max-width:120px}}
+.observatory-app button{background:var(--elevated);border-color:var(--control)}
+.observatory-app .developer-version{background:transparent;border:0;color:var(--muted);min-height:28px;font-size:10px}
+.observatory-app #preview-empty{color:var(--muted)}
+.observatory-app #preview-empty h3{color:var(--text)}
+.observatory-app #preview-empty>span,.observatory-app #preview-empty .quiet-link{color:var(--accent)}
+.observatory-app .preview-stage.unavailable{background:radial-gradient(ellipse at 50% 100%,var(--elevated),transparent 90%),var(--bg)}
+.observatory-app .setup-steps{display:block}
+@media(max-width:600px){.observatory-app .connection-strip button{min-height:40px}}
+.observatory-app .connection-setup-link{margin:0!important;font-size:10px;white-space:nowrap}
+@media(max-width:600px){.observatory-app .connection-setup-link{flex-basis:100%;text-align:right}}
+.observatory-app[data-live-profile=no] #legacy-connection{display:none}
+/* Recovery has a deliberate read-only action; device activity is never inferred
+   from an unowned driver's Connected state. */
+.recovery-card{border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:12px;background:var(--surface);padding:18px 20px;margin:0 0 18px;max-width:100%}
+.recovery-card h2{font-size:18px;margin:0 0 9px}.recovery-card>p{font-size:13px;max-width:850px;color:var(--muted);margin:7px 0}.recovery-card #recovery-next{color:var(--text);font-size:12px}
+.recovery-card details{font-size:12px;margin-top:13px;max-width:900px}.recovery-card summary{cursor:pointer;color:var(--accent)}.recovery-card ol{padding-left:22px}.recovery-card li{padding:6px 0;line-height:1.7;color:var(--muted)}.recovery-card details p{font-size:12px;margin-top:10px;line-height:1.7}.recovery-card label{display:flex;gap:10px;align-items:flex-start;font-size:12px;margin:15px 0}.recovery-card input{flex-shrink:0;width:18px;height:18px}.recovery-card .telemetry{font-size:11px;overflow-wrap:anywhere}
+.observatory-app[data-mode=live] .primary-grid{grid-template-areas:'next telescope' 'preview telescope'}
+.observatory-app[data-mode=live] .preview-stage{height:auto;min-height:90px;display:block;background:transparent}
+.observatory-app[data-mode=live] .preview-panel{padding:16px 20px;align-self:start}
+.observatory-app[data-mode=live] #preview-empty{max-width:none;padding:4px 0 0;text-align:left;position:static}
+.observatory-app[data-mode=live] #preview-empty>span,.observatory-app[data-mode=live] #preview-empty h3,.observatory-app[data-mode=live] #preview-empty>a{display:none}
+.observatory-app[data-mode=live] #preview-empty p{font-size:12px;line-height:1.7}
+.observatory-app[data-mode=live] .preview-stage.unavailable{background:transparent}
+.observatory-app[data-mode=live] .preview-panel .panel-heading{margin-bottom:6px}
+.observatory-app[data-mode=live] .telescope-panel .device-icon{display:none}
+.observatory-app[data-mode=live] .telescope-panel .session-summary .tag{font-size:9px}
+@media(max-width:600px){.recovery-card{padding:15px}.recovery-card h2{font-size:17px}.recovery-card>p{font-size:12px}.observatory-app[data-mode=live] .primary-grid{grid-template-areas:'telescope' 'next' 'preview'}.observatory-app[data-mode=live] .preview-stage{min-height:60px}.observatory-app[data-mode=live] .preview-panel{padding:15px}}
+.observatory-app[data-mode=live] .preview-stage{aspect-ratio:auto}
+#existing-preview-slot { margin:16px 0; }
+#preview-camera-select { width:auto; max-width:100%; }
+@media(max-width:900px){ #existing-preview-slot { order:6; } }
+.observatory-app[data-mode=live] #existing-preview-slot .preview-panel { display:block; }
+.observatory-app[data-mode=live] #existing-preview-slot .preview-stage:not(.unavailable) {
+  height:clamp(180px, 36vw, 340px);
+  background:var(--preview-bg);
+}
+.observatory-app[data-mode=live] #existing-preview-slot .preview-footer { display:flex; }
+.observatory-app[data-mode=live] #existing-preview-slot #preview-time { display:block; }
+/* When no session belongs to this backend, the selector/model and recovery card
+   replace a second device card full of absent readings. Planning remains useful. */
+.observatory-app[data-mode=live][data-live-session=unowned] .telescope-panel{display:none}
+.observatory-app[data-mode=live][data-live-session=unowned] .primary-grid{grid-template-areas:'next preview';grid-template-rows:auto}
+@media(max-width:600px){.observatory-app[data-mode=live][data-live-session=unowned] .primary-grid{grid-template-areas:'next' 'preview'}}
+
+.preview-readiness { font-size:12px; margin:10px 0; overflow-wrap:anywhere; }
+.preview-readiness p { margin:6px 0; }
+.preview-readiness details { margin:12px 0; }
+.preview-readiness summary { color:var(--accent); cursor:pointer; }
+.preview-readiness ol { padding-left:22px; font-family:var(--font-mono,monospace); font-size:10px; }
+.preview-readiness label { display:flex; align-items:flex-start; gap:8px; margin:12px 0; }
+.preview-readiness input { width:18px; height:18px; flex-shrink:0; }
+@media(max-width:600px){.preview-tools { flex-wrap:wrap; } .preview-readiness button { max-width:100%; white-space:normal; }}
+.preview-readiness pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; font-size:10px; }
+.observatory-app #existing-preview-slot .preview-footer { flex-wrap:wrap; gap:8px; }
+.observatory-app #existing-preview-slot .preview-footer > .tag { flex-shrink:0; }
+.capture-history-toggle{font-size:11px;min-height:36px;max-width:140px}.capture-library{margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}.capture-library-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}.capture-library-heading h3{margin:0}.capture-history-item{padding:12px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere}.capture-history-item p,.capture-storage p,.capture-storage li{font-size:12px;line-height:1.6}.capture-history-item small{display:block;margin-top:8px;color:var(--muted);font-size:10px}.capture-history-item :is(button,a){margin:4px 8px 4px 0}.saved-capture-context{padding:12px;border:1px solid var(--border);border-radius:8px;margin:10px 0;overflow-wrap:anywhere}.saved-capture-context>strong,.saved-capture-context>span{display:block;margin:4px 0}.saved-capture-context span{font-size:11px;color:var(--muted)}.observatory-app[data-preview-source=saved] .preview-footer,.observatory-app[data-preview-source=saved] #preview-time{display:flex}.observatory-app[data-preview-source=saved] .preview-stage{height:clamp(220px,42vw,480px);min-height:220px}.acquisition-camera-picker{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}.acquisition-camera-picker select{max-width:100%;min-height:44px}.acquisition-diagnostics pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:10px;max-height:240px;overflow:auto}.acquisition-authorization{color:var(--muted)}.preview-panel>.panel-heading{flex-wrap:wrap}.preview-panel>.panel-heading>div{min-width:0}.saved-capture-context .dashboard-actions{flex-wrap:wrap}.capture-storage{margin-top:14px}.capture-storage ul{padding-left:20px}@media(max-width:600px){.capture-history-toggle{max-width:100%;min-height:44px}.capture-library-heading{flex-wrap:wrap}.capture-history-item :is(button,a){min-height:44px}.saved-capture-context .dashboard-actions>*{box-sizing:border-box;max-width:100%}.observatory-app[data-preview-source=saved] .preview-stage{height:320px}.acquisition-camera-picker{display:block}.acquisition-camera-picker select{display:block;width:100%;margin-top:8px}}
+
+.saved-capture-context #saved-capture-error{font-size:12px;line-height:1.5;margin:8px 0}.saved-capture-context>details{font-size:12px}.observatory-app[data-preview-source=saved] .preview-footer{flex-wrap:wrap;gap:8px}.observatory-app[data-preview-source=saved] #preview-freshness{white-space:nowrap;flex-shrink:0}
+
+/* Native manual fallback uses the existing connection journey and management reader. */
+#journey-manual{flex:1 1 260px;min-width:0}#journey-manual summary{cursor:pointer;min-height:44px;display:flex;align-items:center}#journey-address-form{display:grid;gap:8px;max-width:360px}#journey-address-form input{width:100%;box-sizing:border-box;min-height:44px}#journey-manual p{max-width:55ch}

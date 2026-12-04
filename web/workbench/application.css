@@ -1,0 +1,150 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.wb-destinations{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:18px}.wb-link{display:inline-block;color:var(--accent);padding:5px 0;font-size:12px}.wb-content{height:100%;min-width:0}.wb-content p,.wb-content details{font-size:12px;line-height:1.6;margin-block:9px}.wb-content h3{font-weight:500}.wb-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-block:8px}.wb-content input:not([type=checkbox]),.wb-content select,.wb-content textarea{width:100%;max-width:100%;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:5px;padding:8px;font:inherit}.wb-content textarea{min-height:150px}.wb-content label{display:block;font-size:12px;margin-top:8px}.wb-facts{display:grid;grid-template-columns:1fr 1fr;font-size:12px;gap:4px}.wb-facts dd{margin:0}.wb-telescope-art{width:110px;max-height:150px;object-fit:contain;float:right;filter:none;opacity:1}.wb-content .remote-actions{display:flex;gap:6px;flex-wrap:wrap}.wb-content pre{overflow:auto;max-height:180px;font-size:10px}.wb-content #identity-suggestions{max-height:200px;overflow:auto;background:var(--surface);border:1px solid var(--border)}.wb-content [role=option]{padding:8px;cursor:pointer;font-size:12px}.wb-content [aria-selected=true]{outline:1px solid var(--accent)}.wb-image-matte{background:#020711;min-height:100px;filter:none;opacity:1}.wb-image-matte .image-view-viewport{min-height:200px;height:280px;background:#020711}.wb-image-matte img{filter:none;opacity:1;mix-blend-mode:normal}.wb-content figure img{max-width:100%;object-fit:contain}.wb-content .target-picture{margin:8px 0}.wb-content .library-grid{display:grid;grid-template-columns:minmax(0,1fr)}.wb-content .image-library img{max-width:100%;background:#020711;opacity:1;filter:none}
+.wb-weather-body{display:flex;flex-direction:column;gap:8px}.wb-weather-body [data-kind=weather]{min-height:190px;height:auto;flex:1 0 auto}.wb-weather-body>details{font-size:11px}.wb-weather-body .wb-actions label{font-size:11px}.wb-weather-body .wb-actions button{font-size:11px}
+.cosmic-lab .wb-image-matte,.cosmic-lab .wb-image-matte .image-view-viewport{background:#020711;filter:none;opacity:1;mix-blend-mode:normal}
+/* The image defines its display viewport; chrome scrolls without changing pixels. */
+body.app-shell .wb-image-matte .image-view-viewport{height:auto;min-height:0;max-height:none;aspect-ratio:var(--image-aspect,16/10)}
+.wb-content .image-view-tools{gap:4px;padding:6px 0}.wb-content .image-view-tools button{min-height:36px;font-size:11px;padding:5px 8px}.wb-content .image-view-tools output{font-size:10px;flex-basis:100%}
+.wb-content .image-view-shell:fullscreen .image-view-viewport{aspect-ratio:auto;flex:1;height:auto}
+.wb-content.wb-viewer{height:auto}.wb-viewer>.wb-image-source{margin-top:0}.wb-viewer summary{cursor:pointer;min-height:32px}.wb-viewer>p{overflow-wrap:anywhere;font-size:11px}.wb-viewer .image-view-tools button{padding:4px 6px}
+/* Drag feedback cannot fade the photographs with the window chrome. */
+body[data-production=true] .lab-panel.is-dragging{opacity:1;outline:1px dashed var(--accent);outline-offset:2px}
+.wb-content.wb-viewer{display:flow-root}
+.freeform-workbench .wb-weather-body{display:block;position:relative;padding-bottom:54px;container:tool/size}
+.freeform-workbench .wb-weather-body>[data-kind=weather]{height:100%;min-height:0;overflow:auto}
+.freeform-workbench .wb-weather-body>details{position:absolute;bottom:4px;left:18px;right:18px;margin:0;padding:4px 0;font-size:11px;z-index:2}
+.freeform-workbench .wb-weather-body>details[open]{max-height:90%;overflow:auto;background:var(--surface);border:1px solid var(--border);padding:10px;border-radius:6px}
+.freeform-workbench .wb-weather-body>details>summary{min-height:32px;cursor:pointer}
+.freeform-workbench .wb-weather-body>[data-kind=weather]{overflow-x:hidden;overflow-y:auto}
+/* Golden Thread: destinations stay separate from canvas instruments. */
+.wb-first-run{display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:12px 16px;margin-bottom:16px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}.wb-first-run[hidden]{display:none}.wb-destinations .source-context{flex-basis:100%;font-size:11px;color:var(--muted);margin:0}.wb-destinations>a{font-size:12px;padding:6px}
+
+/* The same instrument fits the canvas, its expanded page, and a touch viewport. */
+.operational-remote{container:remote/inline-size}
+.operational-remote [hidden]{display:none!important}
+.operational-top{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.operational-top [role=status]{flex-basis:100%;margin:0}
+.operational-top .operational-position{margin:0;font-variant-numeric:tabular-nums}
+.operational-grid{display:grid;gap:16px;align-items:start}
+.operational-visual,.operational-actions{min-width:0}
+.operational-actions h3{margin:8px 0 0;font-size:14px}
+.operational-actions .wb-actions:has(.operational-stop){display:grid;grid-template-columns:1fr 1fr}
+.operational-actions [aria-label="Precision step size"],.operational-stop{grid-column:1/-1}
+.operational-remote p:empty{display:none}
+.operational-remote button,.operational-remote select,.operational-remote summary{min-height:42px}
+.operational-remote summary{cursor:pointer;align-content:center}
+.operational-remote section img{max-width:100%;max-height:340px;object-fit:contain}
+.operational-remote .operational-stop:not(:disabled){border-color:var(--accent)}
+@container remote (min-width:560px){
+ .operational-grid{grid-template-columns:minmax(0,1.4fr) minmax(200px,1fr)}
+}
+body.standalone-remote #rows{width:100%!important;height:auto!important;max-width:1080px}
+body.standalone-remote [data-tool=remote]{position:relative;width:100%!important;left:auto!important;top:auto!important;height:auto!important;min-height:0}
+body.standalone-remote [data-tool=remote] .panel-body{container-type:normal;overflow:visible;height:auto}
+body.standalone-remote :is(.panel-controls,.panel-footer,.canvas-resize,.workbench-heading .eyebrow,.workbench-heading h1+p,.grid-tag,.help,.lab-footer){display:none}
+body.standalone-remote #workbench{grid-column:2;grid-row:2}
+body.standalone-remote [data-tool=remote]{grid-template-rows:auto}
+body.standalone-remote [data-tool=remote] .panel-header{display:none}
+body.standalone-remote .wb-destinations{margin-top:16px}
+body.standalone-remote .rail-footer #reset{display:none}
+
+/* Keep the image and the only qualified motion controls in the same instrument. */
+.operational-grid{gap:12px}
+.operational-viewport{display:grid;place-items:center;min-width:0;height:clamp(168px,38vh,420px);overflow:hidden;background:#071019;border:1px solid var(--border);border-radius:8px}
+.operational-viewport>img{width:100%;height:100%;min-height:0;object-fit:contain}
+.operational-empty{max-width:100%;padding:10px}
+.operational-start{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px}
+.operational-start button:not(:disabled){border-color:var(--accent)}
+.operational-actions>.wb-actions select[aria-label="Live View camera"]{flex:1;min-width:122px;width:auto}
+.operational-actions>.wb-actions:has(select[aria-label="Live View camera"]){display:flex}
+.operational-visual>p{margin-top:0}
+.operational-directions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.operational-directions button{font-size:24px;line-height:1.2;min-height:48px;border-radius:8px}
+.operational-actions .wb-actions.operational-motion{display:grid;grid-template-columns:1fr;gap:8px}
+.operational-motion>.operational-stop:not(:disabled){background:color-mix(in srgb,var(--accent) 26%,var(--surface));font-weight:650}
+.operational-top{padding-bottom:5px}
+.operational-remote [data-native-arm]>h3{display:none}
+.operational-remote [data-native-arm]>p{margin-block:4px}
+.operational-remote .remote-native summary{min-height:36px}
+@container remote (min-width:560px){
+ .operational-grid{grid-template-columns:minmax(0,1fr) minmax(175px,30%)}
+}
+@container remote (max-width:559px){
+ .operational-viewport{height:clamp(154px,31vh,300px)}
+ .operational-actions .wb-actions.operational-motion{grid-template-columns:minmax(0,1fr) minmax(98px,auto)}
+ .operational-actions .operational-stop{grid-column:auto}
+}
+@container remote (min-width:850px){
+ .operational-viewport{height:clamp(300px,44vh,590px)}
+}
+body.standalone-remote #rows{max-width:1440px}
+
+.wb-level summary{cursor:pointer}
+.wb-level-dial{
+ position:relative;width:min(136px,100%);aspect-ratio:1;margin-block:10px;
+ border:1px solid var(--border);border-radius:50%;
+ background:
+  radial-gradient(circle,transparent 21%,var(--border) 22%,transparent 23%,transparent 42%,var(--border) 43%,transparent 44%),
+  linear-gradient(90deg,transparent 49.5%,var(--border) 50%,transparent 50.5%),
+  linear-gradient(transparent 49.5%,var(--border) 50%,transparent 50.5%),var(--surface);
+}
+.wb-level-bubble{
+ position:absolute;width:15%;aspect-ratio:1;transform:translate(-50%,-50%);
+ border-radius:50%;background:var(--accent);border:1px solid var(--text);
+ box-shadow:0 0 8px color-mix(in srgb,var(--accent) 55%,transparent);
+}
+
+.operational-steering{--rc-light:var(--accent);display:grid;justify-items:center;gap:6px;margin-block:8px}
+.operational-steering[hidden]{display:none}
+.operational-steering p{margin:0;text-align:center}
+.operational-steering .cosmic-pad{position:relative;width:min(180px,100%);aspect-ratio:1;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--accent) 15%,var(--surface)),var(--surface));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 38%,transparent)}
+.operational-steering .cosmic-stick[aria-disabled=true]{cursor:default;opacity:.65;touch-action:auto}
+.operational-steering .cosmic-pad>button{position:absolute;inset:0;width:100%;height:100%;padding:0;border:0;background:color-mix(in srgb,var(--accent) 18%,var(--surface));color:var(--accent)}
+.operational-steering .cosmic-pad>button:not(:disabled):is(:hover,:focus-visible){background:color-mix(in srgb,var(--accent) 40%,var(--surface));color:var(--text)}
+.operational-steering .cosmic-pad>button:disabled{opacity:.4}
+.operational-steering .cosmic-stick:focus-visible{outline-offset:1px}
+.operational-steering .cosmic-stick::before{content:'';position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle closest-side,transparent calc(55% - 12px),color-mix(in srgb,var(--accent) 36%,transparent) calc(55% - 11px),transparent calc(55% - 10px),transparent calc(100% - 22px),color-mix(in srgb,var(--accent) 32%,transparent) calc(100% - 21px),transparent calc(100% - 20px))}
+
+ .wb-viewer.wb-recorded-picture > :not([data-recorded-stack]){display:none}
+.wb-recorded-picture .picture-frame[hidden]{display:none}
+
+/* The image frame is the panel's only permanent surface. */
+.picture-layout-controls{display:none}
+.freeform-workbench .lab-panel.picture-instrument{
+ display:block;border:0;background:none;box-shadow:none;overflow:visible;
+}
+.freeform-workbench .picture-instrument .panel-body{padding:0;border:0;overflow:visible}
+.freeform-workbench .picture-instrument :is(.panel-header,.panel-footer){display:none}
+.freeform-workbench .picture-instrument :is(.panel-body,.tool-content,.wb-content){width:100%;height:100%;min-height:0}
+.freeform-workbench .picture-instrument .picture-frame{width:calc(100% - 10px);margin:0}
+.freeform-workbench .picture-instrument .picture-layout-controls{
+ display:flex;gap:3px;position:absolute;top:9px;left:9px;z-index:6;
+ opacity:0;pointer-events:none;
+}
+.picture-instrument .picture-layout-controls button{
+ min-width:30px;min-height:30px;padding:2px 6px;background:var(--surface,#101a24);
+ border:1px solid var(--line,#496377);border-radius:4px;color:var(--text,#e9f7ff);
+}
+.picture-instrument .picture-layout-controls [data-move]{cursor:grab;touch-action:none}
+.freeform-workbench .picture-instrument .canvas-resize{z-index:7}
+.freeform-workbench .picture-instrument .canvas-resize-se{
+ width:28px;height:28px;right:7px;bottom:7px;border-radius:4px;
+ background:var(--surface,#101a24);color:var(--text,#e9f7ff);opacity:0;
+}
+.freeform-workbench .picture-instrument:is(:hover,:focus-within,:active) :is(.picture-layout-controls,.canvas-resize-se){
+ opacity:1;pointer-events:auto;
+}
+.canvas-mobile .picture-instrument .picture-layout-controls [data-move]{display:none}
+@media (hover:none){
+ .freeform-workbench .picture-instrument :is(.picture-layout-controls,.canvas-resize-se){opacity:1;pointer-events:auto}
+}
+
+.freeform-workbench .picture-instrument .picture-menu{max-height:75dvh}
+.wb-viewer {overflow-anchor:none}
+.wb-image-picker select {max-width:100%;margin-bottom:.4rem}
+
+/* Keep the resize grip out of the open image menu's hit area. */
+.freeform-workbench .picture-instrument:has(.picture-trigger[aria-expanded=true]) .canvas-resize{
+ visibility:hidden
+}

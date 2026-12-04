@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Lonny Selinger -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#071119">
+<title>Pocket Observatory · Asterielle</title>
+<script src="/theme-boot.js"></script>
+<link rel="manifest" href="/pocket/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="/branding/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="/pocket/icon-192.png">
+<link rel="stylesheet" href="/pocket/app.css">
+<script type="module" src="/pocket/app.js"></script>
+<link rel="stylesheet" href="/branding/starlight.css"><link rel="stylesheet" href="/picture-frame.css">
+</head>
+<body>
+<header class="top"><a href="/pocket" class="identity"><img class="starlight-app-icon" src="/pocket/icon-192.png" width="36" height="36" alt=""><span><strong class="pocket-brand-name">Asterielle</strong><small>Pocket Observatory</small></span></a><div class="instrument"><span id="connection" data-tone="quiet">Connecting</span><span id="battery" hidden></span></div></header>
+<main>
+  <section id="install-guide" class="card notice" hidden aria-label="Install Pocket Observatory">
+    <strong>Phone paired</strong>
+    <span>To install Pocket Observatory, open Chrome’s ⋮ menu and select Install app or Add to Home screen. On Safari, use Share → Add to Home Screen.</span>
+    <button type="button" id="install-dismiss">Done</button>
+  </section>
+  <div class="demo" id="demo-controls" hidden><b>Simulator</b><label>Scenario <select id="scenario"><option value="imaging">Imaging</option><option value="low-battery">Low battery</option><option value="idle">Idle</option><option value="stale">Reconnecting</option><option value="disconnected">Disconnected</option><option value="unsupported-camera">Unavailable camera</option></select></label><a href="/pocket">Real observatory</a></div>
+  <nav id="notice" class="notice" aria-label="Telescope warning" hidden><span id="warning"></span><a id="warning-action" hidden>Check telescope</a></nav>
+  <button id="pocket-night" type="button" aria-pressed="false">Night Vision</button>
+  <div id="capture-heading">
+    <div class="eyebrow"><span id="phase" role="status">Connecting</span><span id="source" hidden></span></div>
+    <h1 id="target">Observatory</h1>
+    <div id="exposure" class="metadata"></div>
+  </div>
+  <section id="preview" class="card preview" aria-labelledby="preview-title">
+    <header class="card-heading"><h2 id="preview-title">Live stack</h2><a id="expand" href="#stack">Expand</a></header>
+    <div id="recorded-picture" hidden></div>
+    <div id="native-viewport" class="viewport"><img id="frame" alt="Stack preview" hidden><span id="no-frame">Waiting for a stack</span></div>
+    <button id="native-colour" type="button" hidden>Show full colour for 1 minute</button>
+    <p id="frame-caption" class="caption"></p>
+  </section>
+  <section id="overview" aria-label="Observation progress">
+    <article class="card integration">
+      <div class="card-heading"><h2>Accepted integration</h2><span id="goal"></span></div>
+      <output id="timer">—</output>
+      <div id="goal-track" hidden><progress id="progress" max="100" value="0" aria-label="Integration goal progress"></progress><span id="percentage"></span></div>
+      <div class="metadata" id="estimate" hidden></div>
+    </article>
+    <dl class="stats card" id="stats"></dl>
+    <dl class="context card" id="context"></dl>
+    <p id="idle-links" class="idle-links" hidden><a id="demo-link" href="/pocket?demo=1">Explore Simulator</a><a href="/observe">Observe</a></p>
+  </section>
+  <section id="activity" class="card activity" hidden aria-labelledby="activity-title"><header class="card-heading"><h2 id="activity-title">Recent activity</h2></header><ol id="history"></ol></section>
+  <div id="stop-bar" hidden><button id="stop" type="button" disabled>Stop Imaging</button><p id="stop-status" role="status"></p></div>
+</main>
+<nav class="tabs" aria-label="Pocket Observatory"><a href="#overview" aria-current="page"><svg viewBox="0 0 64 64" width="16" height="16" aria-hidden="true"><use href="/instrument-symbols.svg#home"></use></svg>Overview</a><a href="#stack"><svg viewBox="0 0 64 64" width="16" height="16" aria-hidden="true"><use href="/instrument-symbols.svg#layers"></use></svg>Live Stack</a><a href="#activity"><svg viewBox="0 0 64 64" width="16" height="16" aria-hidden="true"><use href="/instrument-symbols.svg#sessions"></use></svg>Activity</a></nav>
+</body>
+</html>

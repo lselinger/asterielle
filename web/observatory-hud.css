@@ -1,0 +1,51 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Observatory instrument strip. Keep measured values separate from the session indicator. */
+.observatory-hud{--hud-edge:color-mix(in srgb,var(--accent) 46%,var(--border));position:relative;flex:0 1 auto;min-width:0;margin:0}
+.observatory-hud>summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 10px;list-style:none;cursor:pointer;white-space:nowrap;border:1px solid var(--hud-edge);border-radius:7px;background:linear-gradient(118deg,color-mix(in srgb,var(--accent) 9%,var(--surface)),var(--surface));font:600 .69rem/1.4 ui-monospace,monospace;color:var(--text)}
+.hud-strip::-webkit-details-marker{display:none}
+.hud-strip:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.hud-connection{display:flex;align-items:center;gap:6px;min-width:0}
+.hud-connection-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.shell-header>.observatory-hud{flex:0 1 clamp(9rem,24vw,20rem)}
+.shell-header .hud-strip{box-sizing:border-box;overflow:hidden}
+.shell-header .hud-activity-compact{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.shell-header .hud-expander{flex:none;margin-inline-start:auto}
+.hud-activity,.hud-history li span{overflow-wrap:anywhere}
+.hud-connection::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
+.hud-connection[data-state=ready]{color:var(--good)}
+.hud-connection[data-state=simulator],.hud-expander{color:var(--accent)}
+.hud-chip{border-inline-start:1px solid var(--border);padding-inline-start:8px}
+.hud-chip[data-key=battery]{color:var(--good)}
+.hud-chip[data-key=tracking],.hud-chip[data-key=camera]{color:var(--accent)}
+.hud-alert,.hud-warning,.hud-history-warning{color:var(--warn)}
+.hud-alert{border:1px solid currentColor;border-radius:3px;padding:2px 5px}
+.hud-tray{box-sizing:border-box;position:absolute;z-index:1;top:calc(100% + 8px);right:0;width:min(355px,calc(100vw - 24px));padding:14px;background:var(--surface);color:var(--text);border:1px solid var(--hud-edge);border-top:2px solid var(--accent);border-radius:8px;box-shadow:0 12px 28px #0005;max-height:calc(100dvh - 90px);overflow:auto}
+.hud-title{font:700 .75rem ui-monospace,monospace;text-transform:uppercase;letter-spacing:.08em;color:var(--accent)}
+.hud-activity,.hud-warning{font-size:.8rem;margin:.6rem 0 0}
+.hud-action{display:inline-block;margin:.35rem 0;color:var(--accent);font-size:.8rem}
+.hud-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:.7rem 0}
+.hud-cell{background:var(--bg);min-width:0;padding:6px 8px;border-radius:4px}
+.hud-cell dt{color:var(--muted);font:.67rem ui-monospace,monospace}
+.hud-cell dd{margin:4px 0 0;font-size:.77rem;overflow-wrap:anywhere}
+.hud-tray h3{margin:.75rem 0 .4rem;font-size:.8rem}
+.hud-history{list-style:none;padding:0;margin:0;display:grid;gap:.3rem}
+.hud-history li{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:baseline;font-size:.76rem;padding-top:4px;border-top:1px solid var(--border)}
+.hud-history time{color:var(--accent);font:.66rem ui-monospace,monospace}
+.hud-empty{margin:0;color:var(--muted);font-size:.76rem}
+@media(max-width:1400px){.hud-chip[data-key=tracking],.hud-chip[data-key=camera],.hud-activity-compact{display:none}}
+@media(max-width:700px){
+ .shell-header>.observatory-hud{flex-basis:min(10rem,36vw)}
+ .observatory-hud>summary{gap:5px;padding:0 7px;min-height:44px}
+ .hud-chip{display:none}
+ .hud-alert{font-size:0;padding:2px 4px}.hud-alert::after{content:'!';font-size:.76rem}
+ .hud-tray{position:fixed;width:min(355px,calc(100% - 24px));top:calc(var(--app-header,75px) + 6px);right:12px}
+}
+body[data-production=true] header.topbar > .observatory-hud{margin-inline-start:auto}
+body[data-production=true] header.topbar > .lab-status{display:none}
+@media(max-width:700px){
+ body[data-production=true] header.topbar > .observatory-hud{position:static}
+ body[data-production=true] header.topbar > .observatory-hud .hud-tray{position:absolute;top:calc(100% + 6px);right:12px}
+ body[data-production=true] header.topbar:has(.observatory-hud) .identity-header-settings{order:3}
+}
+@media(max-width:390px){.shell-header:has(.observatory-hud) .theme-control{display:none!important}}

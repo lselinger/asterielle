@@ -1,0 +1,83 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Lonny Selinger -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>Telescope setup · Asterielle</title>
+<script src="/theme-boot.js"></script><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/themes.css"><link rel="stylesheet" href="/onboarding.css"><link rel="stylesheet" href="/branding/starlight.css">
+  <link rel="stylesheet" href="/instrument.css"><link rel="stylesheet" href="/visual-system.css"><script type="module" src="/visual-system.js"></script><script type="module" src="/preferences.js"></script><script type="module" src="/onboarding.js"></script><link rel="stylesheet" href="/rapier.css"><link rel="stylesheet" href="/theme-environments.css"><link rel="stylesheet" href="/application-shell.css"><link rel="stylesheet" href="/panel-frames.css"><link rel="icon" href="/branding/favicon.png" type="image/png"><script type="module" src="/application-shell.js"></script></head>
+<body class="instrument-app app-shell"><a class="skip" href="#main">Skip to telescope setup</a><main id="main" class="auth-shell setup-shell">
+      <header class="application-header" aria-label="Observatory identity and navigation">
+        <div class="application-identity">
+          <details class="identity-details"><summary><strong id="observatory-name-display">Asterielle</strong></summary>
+            <div class="identity-expanded"><p id="identity-full-name">Asterielle</p><p id="identity-default-site">Configured default: None selected</p><p id="identity-site-count"></p><p>Local setup · hardware control disabled. <a href="/settings">Edit observatory &amp; sites</a></p></div>
+          </details>
+          <p id="active-site-display" class="small muted">Checking observing site…</p>
+          <p id="configuration-state" class="small muted" role="status">Checking local settings…</p>
+        </div>
+        <nav class="application-nav" aria-label="Main navigation"><a href="/" aria-label="Home / Observatory">⌂ Home</a><a href="/planner">Planner</a><a href="/settings">Settings</a><a href="/telescope-setup" aria-current="page">Telescope setup</a></nav>
+        <div class="theme-control"><label for="theme-select">Theme</label><select id="theme-select" aria-describedby="theme-status"></select><p id="theme-status" class="small muted" role="status"></p></div>
+      </header>
+<h1>Your telescopes</h1>
+<p>Find your Seestar through its native Alpaca service, verify the advertised interfaces, and remember it here. <strong>Hardware control stays disabled.</strong> Simulators remain available for offline use.</p>
+<p id="auth-status" class="banner" role="status" aria-live="polite">Loading remembered telescopes…</p>
+<div class="telescope-layout">
+<section class="panel" aria-labelledby="find-heading"><h2 id="find-heading">Find &amp; remember</h2>
+<label for="discovery-mode">Discovery mode</label><select id="discovery-mode"><option value="alpaca">Native Alpaca · preferred</option><option value="simulated">Simulated telescopes · offline</option></select>
+<div class="setup-actions"><button id="discover-telescopes" type="button" disabled>Find telescopes</button><button id="cancel-discovery" type="button" hidden>Cancel search</button></div>
+<p id="discovery-state" role="status" aria-live="polite">Search only when you choose. IPv4 Alpaca discovery; no address-range scanning.</p>
+<details id="manual-alpaca" open><summary>Verify a manual IP address</summary>
+<form id="alpaca-manual-form"><p class="small muted">Use the telescope’s Station Mode IP. This checks management information only.</p>
+<label for="alpaca-ip">Telescope IP address</label><input id="alpaca-ip" required maxlength="64" autocomplete="off" spellcheck="false" placeholder="For example, 192.0.2.16">
+<label for="alpaca-port">Alpaca port</label><input id="alpaca-port" type="number" required min="1" max="65535" value="32323" inputmode="numeric">
+<button id="verify-manual-alpaca" type="submit" disabled>Verify manual IP</button></form></details>
+<div id="alpaca-results" class="discovery-results" aria-label="Discovery and verification results"></div>
+<label for="discovered-telescopes">Remembered telescopes</label><select id="discovered-telescopes"><option value="">Choose a telescope</option></select>
+<button id="refresh-telescopes" type="button">Refresh connection state</button>
+<p id="inventory-empty">No telescopes remembered yet. Find a telescope or verify its IP, then select Remember device.</p>
+<details><summary>Experimental proprietary TCP · save address only</summary>
+<form id="manual-form"><p>This stores an unverified address. It does not discover, authenticate or contact the telescope.</p>
+<label for="telescope-name">Friendly name</label><input id="telescope-name" maxlength="80" required autocomplete="off">
+<label for="telescope-ip">Numeric IP address</label><input id="telescope-ip" maxlength="64" required autocomplete="off" spellcheck="false" placeholder="Already connected in Station Mode">
+<label for="manual-model">Model, if you know it</label><select id="manual-model"><option value="">Unknown model</option></select>
+<p>A selected model is your description, not verified device identification.</p><button type="submit">Remember address</button></form></details>
+</section>
+<section id="setup-recovery" class="panel recovery-panel" aria-labelledby="recovery-heading" hidden>
+<h2 id="recovery-heading">Can’t find your Seestar?</h2>
+<p id="recovery-reason" role="status"></p><p>Power on the telescope and open the official Seestar mobile application.</p>
+<ol class="recovery-steps">
+<li>Enable <strong>Station Mode</strong> and connect your Seestar to the <strong>same Wi-Fi network</strong> as this computer.</li>
+<li>Tap <strong>Me (bottom-right)</strong> in the bottom navigation bar.
+<figure class="me-navigation" aria-label="Illustration of the Me tab at the bottom-right"><span>Bottom navigation</span><span class="me-tab"><svg viewBox="0 0 40 40" width="34" height="34" role="img" aria-label="Illustrative Me smile-face icon"><circle cx="20" cy="20" r="16"/><circle class="eye" cx="14" cy="16" r="1.5"/><circle class="eye" cx="26" cy="16" r="1.5"/><path d="M13 24 Q20 30 27 24"/></svg><span>Me</span></span><figcaption>Locally drawn illustration · look at the bottom-right; colours may differ.</figcaption></figure></li>
+<li>Open <strong>Device Management</strong>.</li><li>Open <strong>Assistive Features</strong>.</li>
+<li>Finish first activation in the Seestar app if needed, then enable <strong>Seestar Alpaca</strong>.
+<figure class="alpaca-toggle-figure"><div class="illustrative-setting"><strong>Seestar Alpaca</strong><span class="info-illustration" aria-label="Information icon">i</span><span class="illustrative-toggle" role="img" aria-label="Illustration: enabled toggle with its thumb on the right"><span></span></span></div><figcaption>Illustrative enabled state · match the label and right-hand thumb, not the colour.</figcaption></figure></li>
+<li>Return to Asterielle and select <strong>Test connection again</strong>.</li>
+</ol><div class="setup-actions"><button id="test-connection-again" type="button">Test connection again</button><button id="use-manual-ip" type="button">Use manual IP instead</button></div>
+</section>
+<section id="telescope-details" class="panel" aria-labelledby="device-name" hidden>
+<div id="model-art" class="model-placeholder" role="img" aria-label="Neutral telescope placeholder; model artwork pending"><span aria-hidden="true">◇</span><small>Model artwork pending</small></div>
+<p id="device-source" class="source-label"></p><h2 id="device-name"></h2>
+<dl class="connection-details"><dt>Model</dt><dd id="device-model"></dd><dt>Identity confidence</dt><dd id="device-confidence"></dd><dt>IP address</dt><dd id="device-ip"></dd><dt>Firmware</dt><dd id="device-firmware"></dd><dt>Connection</dt><dd id="connection-state" role="status" aria-live="polite"></dd><dt>Authentication</dt><dd id="authentication-state"></dd><dt>Last observed status</dt><dd id="last-status"></dd></dl>
+<p id="connection-explanation"></p>
+<details id="native-qualification-details"><summary>Native qualification evidence · separate from an active session</summary><p id="qualification-state">Not tested. No real connection has been made by this application.</p><p>Network reachable does not mean protocol responsive, authenticated or Ready. A closed diagnostic never establishes an active application connection.</p></details>
+<div id="simulation-controls"><label for="simulation-outcome">Simulation outcome</label><select id="simulation-outcome"><option value="success">Successful authenticated session</option><option value="authentication_rejected">Authentication rejected</option><option value="transport_failure">Connection unavailable</option><option value="cleanup_failure">Cleanup quarantine on disconnect</option></select><p class="small muted">Deterministic protocol fixtures, not a live telescope or a real signing credential.</p></div>
+<div class="auth-actions"><button id="connect-telescope" type="button">Connect simulator</button><button id="disconnect-telescope" type="button" disabled>Disconnect</button></div>
+<section id="alpaca-verification-details" hidden aria-labelledby="alpaca-verification-heading"><h3 id="alpaca-verification-heading">Alpaca service verification</h3>
+<dl class="connection-details"><dt>Transport / port</dt><dd id="alpaca-endpoint"></dd><dt>Service reachable</dt><dd id="alpaca-reachable"></dd><dt>Management API</dt><dd id="alpaca-verified"></dd><dt>Supported API versions</dt><dd id="alpaca-versions"></dd><dt>Last successful verification</dt><dd id="alpaca-last-verified"></dd><dt>Last attempted verification</dt><dd id="alpaca-last-attempt"></dd><dt>Device connected</dt><dd id="alpaca-device-connected">Not queried · discovery does not enable devices</dd><dt>Ready for hardware control</dt><dd>No · hardware control is disabled</dd></dl><p id="alpaca-profile-error" role="status"></p><div id="alpaca-profile-interfaces"></div><button id="reverify-telescope" type="button">Reverify telescope</button></section>
+<section id="telemetry-panel" hidden aria-labelledby="telemetry-heading">
+<h3 id="telemetry-heading">Device status</h3>
+<p class="small muted">Read device information only when you choose. Refresh checks each interface’s connection first and never enables it. Hardware control stays disabled.</p>
+<button id="refresh-telemetry" type="button">Refresh telemetry</button>
+<p id="telemetry-status" role="status" aria-live="polite">No telemetry readings yet.</p>
+<section aria-labelledby="telemetry-health-heading"><h4 id="telemetry-health-heading">Connection and service health</h4><p id="telemetry-health"></p><details><summary>Connection readings for advertised interfaces</summary><div id="telemetry-connections"></div></details></section>
+<section aria-labelledby="telemetry-position-heading"><h4 id="telemetry-position-heading">Telescope position and tracking</h4><p class="small muted">RA is in hours; angles are in degrees. The coordinate frame has not been queried. Disconnected readings do not establish sky position.</p><div id="telemetry-position"></div></section>
+<section aria-labelledby="telemetry-cameras-heading"><h4 id="telemetry-cameras-heading">Camera information</h4><p class="small muted">Sensor temperature, when supported, is not ambient or battery temperature. No exposures or image downloads are requested.</p><div id="telemetry-cameras"></div></section>
+<section aria-labelledby="telemetry-focus-heading"><h4 id="telemetry-focus-heading">Focusers and filters</h4><div id="telemetry-focus"></div></section>
+<section aria-labelledby="telemetry-other-heading"><h4 id="telemetry-other-heading">Other advertised interfaces</h4><p class="small muted">An advertised Switch does not identify a battery, heater or level sensor. Channel meanings remain unknown.</p><div id="telemetry-other"></div></section>
+<details><summary>Advanced diagnostics</summary><p class="small muted">Validated values and exact Alpaca error numbers are retained. Remote error text is omitted. Last-success values are historical when the latest reading is unavailable.</p><pre id="telemetry-diagnostics" tabindex="0" aria-label="Sanitized telemetry diagnostics"></pre></details>
+</section>
+<section id="credential-readiness" aria-labelledby="credential-heading"><h3 id="credential-heading">Authentication readiness</h3><p id="credential-status"></p><p id="dependency-status" role="status">Checking local cryptography…</p><p>No private key is requested here. Credentials are not bundled or searched for. Legitimate user-controlled provisioning for real devices remains unresolved.</p></section>
+<details id="simulated-lifecycle-details"><summary>Connection details &amp; actual lifecycle events</summary><p id="capabilities"></p><p id="auth-summary"></p><ol id="connection-events" aria-label="Backend lifecycle events"></ol><p>Fast transitions may arrive together. These are backend events, not timed animations. Ready here describes a synthetic session, not hardware verification.</p></details>
+<details><summary>Rename or forget</summary><form id="rename-form"><label for="rename-telescope">Friendly name</label><input id="rename-telescope" maxlength="80" required><button type="submit">Save name</button></form><button id="forget-telescope" type="button" disabled>Forget telescope</button><p id="forget-explanation">Disconnect first. Discover again restores a forgotten simulator profile; it does not scan your LAN.</p></details>
+</section></div>
+<details class="panel"><summary>What these setup states mean</summary><p><strong>Discovered</strong>: a service answered UDP discovery. <strong>Alpaca verified</strong>: its management replies passed validation. <strong>Remembered</strong>: its profile is saved on this computer. None of these means the device is connected or ready for hardware control.</p><p>Native Alpaca is preferred and needs no proprietary TCP authentication. Experimental proprietary TCP connections remain disabled here. No private key is requested here. Simulator connections are explicitly synthetic. Saved plans, themes and observatory settings are preserved.</p></details>
+<noscript>JavaScript is required for the connection workflow. No connection has started.</noscript></main></body></html>

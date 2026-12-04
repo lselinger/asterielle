@@ -1,0 +1,154 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Lonny Selinger -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark"><title>Night Planner · Asterielle</title>
+  <script src="/theme-boot.js"></script>
+  <link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/planner.css"><link rel="stylesheet" href="/night-timeline.css"><link rel="stylesheet" href="/whole-night.css">
+  <link rel="stylesheet" href="/themes.css">
+  <link rel="stylesheet" href="/instrument.css"><link rel="stylesheet" href="/visual-system.css"><script type="module" src="/visual-system.js"></script>
+  <script type="module" src="/preferences.js"></script>
+  <script type="module" src="/planner.js"></script>
+<link rel="stylesheet" href="/rapier.css"><link rel="stylesheet" href="/theme-environments.css"><link rel="stylesheet" href="/application-shell.css"><link rel="stylesheet" href="/panel-frames.css"><link rel="stylesheet" href="/scientific-media.css"><link rel="stylesheet" href="/task-workspace.css"><link rel="stylesheet" href="/first-light-experience.css"><link rel="stylesheet" href="/planner-horizon.css"><link rel="icon" href="/branding/favicon.png" type="image/png"><link rel="stylesheet" href="/branding/starlight.css"></head>
+<body class="instrument-app planner-app app-shell">
+  <a class="skip" href="#main">Skip to planner</a>
+  <aside class="rail" aria-label="Application">
+    <a class="brand" href="/" aria-label="Asterielle home"><span class="brand-mark" aria-hidden="true">✧</span><span>Asterielle<small>Beyond Light & Sky</small></span></a>
+    <nav aria-label="Workspace shortcuts"><a class="nav-item" href="/"><span aria-hidden="true">◈</span> Observatory</a><a class="nav-item selected" href="/planner" aria-current="page"><span aria-hidden="true">☷</span> Night Planner</a><a class="nav-item" href="/settings">Settings</a></nav>
+    <div class="rail-note"><span class="eyebrow">OFFLINE FIRST</span><p>Make room<br>for discovery.</p><small>Plan intent · no execution</small></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar"><span class="badge">◌ Simulator-only planning · no execution</span><span class="local-label">Local workspace / Night Planner</span></header>
+    <main id="main" tabindex="-1">
+      <header class="application-header" aria-label="Observatory identity and navigation">
+        <div class="application-identity">
+          <details class="identity-details"><summary><strong id="observatory-name-display">Asterielle</strong></summary>
+            <div class="identity-expanded"><p id="identity-full-name">Asterielle</p><p id="identity-default-site">Configured default: None selected</p><p id="identity-site-count"></p><p>Explicit hardware connections only. <a href="/settings">Edit observatory &amp; sites</a></p></div>
+          </details>
+          <p id="active-site-display" class="small muted">Checking observing site…</p>
+          <p id="configuration-state" class="small muted" role="status">Checking local settings…</p>
+        </div>
+        <nav class="application-nav" aria-label="Main navigation"><a href="/" aria-label="Home / Observatory">⌂ Home</a><a href="/imaging">Imaging</a><a href="/planner" aria-current="page">Planner</a><a href="/settings">Settings</a><a href="/telescope-setup">Telescope setup</a></nav>
+        <div class="theme-control"><label for="theme-select">Theme</label><select id="theme-select" aria-describedby="theme-status"></select><p id="theme-status" class="small muted" role="status"></p></div>
+      </header>
+
+      <div class="page-heading"><div><p class="eyebrow">A NIGHT WORTH PLANNING</p><h1>Night Planner</h1><p class="muted">Choose your targets. Shape your observing list.</p></div><span class="tag">SAVED ON THIS BROWSER</span></div>
+      <p id="planner-status" class="banner" role="status" aria-live="polite">Loading local catalogue and plans…</p>
+      <div id="planner" hidden>
+        <section class="panel plan-toolbar" aria-label="Plan workspace" data-frame="standard">
+          <nav class="planner-jumps" aria-label="Planner sections"><a href="#catalogue-title">Target library</a><a href="#site-title">Observing site</a><a href="#plan-title">Observing list</a><a href="#transfer-title">JSON exchange</a></nav>
+          <div><label for="plan-select">Observing plan</label><select id="plan-select" data-guide-id="plan.select"></select></div>
+          <form id="new-plan-form" data-guide-id="plan.create"><label for="new-plan-name">New plan name</label><div class="inline-fields"><input id="new-plan-name" data-guide-id="plan.name" required maxlength="100" placeholder="A quiet night under the stars"><button type="submit">Create plan</button></div></form>
+        </section>
+        <section class="panel visibility-panel" aria-labelledby="visibility-title" data-frame="feature">
+          <div class="panel-heading"><div><p class="eyebrow">CALCULATED GEOMETRY · NO EXECUTION</p><h2 id="visibility-title">Observing window</h2></div><span class="tag">OFFLINE ASTRONOMY</span></div>
+          <p id="visibility-site" class="small muted">Select an observing site for this plan.</p>
+          <div class="window-fields">
+            <div><label for="window-date">Observing date</label><input id="window-date" data-guide-id="plan.window" type="date" required></div>
+            <div><label for="window-time">Local start time</label><input id="window-time" type="time" value="20:00" required></div>
+            <div><label for="window-end">End time</label><input id="window-end" type="time" value="04:00" required></div>
+            <div><label for="window-next-day">End day</label><select id="window-next-day"><option value="true">Next day (+1)</option><option value="false">Observing date (same day)</option></select></div>
+            <div><label for="window-duration">Elapsed duration · calculated</label><input id="window-duration" data-guide-id="plan.window-duration" type="text" value="Choose a site" readonly aria-describedby="window-status"></div>
+            <div><label for="minimum-altitude">Minimum altitude (°)</label><input id="minimum-altitude" type="number" min="0" max="90" value="30" required></div>
+            <div><label for="window-fold">Start · repeated DST hour</label><select id="window-fold"><option value="">Ask if ambiguous</option><option value="0">First occurrence</option><option value="1">Second occurrence</option></select></div>
+            <div><label for="window-end-fold">End · repeated DST hour</label><select id="window-end-fold"><option value="">Ask if ambiguous</option><option value="0">First occurrence</option><option value="1">Second occurrence</option></select></div>
+          </div>
+          <details class="context-help"><summary>Which timezone and DST occurrence should I use?</summary><p>Use the observing site’s IANA timezone. Elapsed duration is calculated between actual instants, including midnight and clock changes. A repeated hour needs first/second occurrence choices when prompted; a skipped hour is invalid and needs a different time.</p></details>
+          <p id="window-status" class="small muted" role="status" aria-live="polite">Select a site to resolve local start/end times.</p>
+          <details class="context-help"><summary>What do twilight presets suggest?</summary><p>Presets fill editable start/end times using the Sun at your site: sunset/rise, civil −6°, nautical −12° or astronomical −18°. A boundary may not occur at high latitude. Custom remains available; twilight is not a weather, Moon or safety forecast.</p></details>
+          <div class="solar-controls"><div><label for="window-preset">Observing-window suggestion</label><select id="window-preset" aria-describedby="solar-status"><option value="custom">Custom · editable start/end</option><option value="sun" disabled>Sunset → sunrise</option><option value="civil" disabled>Civil dusk → dawn (−6°)</option><option value="nautical" disabled>Nautical dusk → dawn (−12°)</option><option value="astronomical" disabled>Astronomical dusk → dawn (−18°)</option></select></div><button id="refresh-solar" type="button">Refresh times</button></div>
+          <p id="solar-status" class="small muted" role="status" aria-live="polite">Solar suggestions require a valid site and observing date.</p>
+          <section class="solar-night" aria-labelledby="solar-title"><h3 id="solar-title">Your night · local solar boundaries</h3>
+            <p class="small muted">Noon to following noon · times in the site's timezone. Sunset/rise uses a conventional unobstructed horizon, not actual weather or terrain.</p>
+            <label class="check-label"><input type="checkbox" id="solar-detail" aria-controls="night-timeline solar-events"> Show civil &amp; nautical times and timeline markers</label>
+            <div id="night-timeline" class="night-timeline"></div>
+            <dl id="solar-events" class="solar-events"></dl>
+          </section>
+          <details class="context-help"><summary>How minimum altitude and directions work</summary><p>Altitude is height above the geometric horizon: 0° is level and 90° is overhead. Higher limits avoid low targets. Choose any permitted compass sectors; a target must satisfy both altitude and direction restrictions. North crosses 0°. This is not a terrain or obstruction map.</p></details>
+          <fieldset class="compass"><legend>Permitted directions · select any combination · true north</legend>
+            <label class="check-label" data-sector="N"><input type="checkbox" value="N" aria-label="North" checked>N</label>
+            <label class="check-label" data-sector="NE"><input type="checkbox" value="NE" aria-label="North-east" checked>NE</label>
+            <label class="check-label" data-sector="E"><input type="checkbox" value="E" aria-label="East" checked>E</label>
+            <label class="check-label" data-sector="SE"><input type="checkbox" value="SE" aria-label="South-east" checked>SE</label>
+            <label class="check-label" data-sector="S"><input type="checkbox" value="S" aria-label="South" checked>S</label>
+            <label class="check-label" data-sector="SW"><input type="checkbox" value="SW" aria-label="South-west" checked>SW</label>
+            <label class="check-label" data-sector="W"><input type="checkbox" value="W" aria-label="West" checked>W</label>
+            <label class="check-label" data-sector="NW"><input type="checkbox" value="NW" aria-label="North-west" checked>NW</label>
+            <svg class="radial-compass" viewBox="0 0 300 300" aria-hidden="true"><circle class="compass-axis" cx="150" cy="150" r="35"/><path class="compass-axis" d="M150 121v13m0 32v13m-29-29h13m32 0h13"/><circle class="compass-observer" cx="150" cy="150" r="3"/></svg>
+            <p class="small muted compass-help">Tab visits directions; Space or Enter selects. Arrow keys move around the compass.</p>
+          </fieldset>
+          <div class="button-row"><button id="all-directions" type="button">All directions</button><button id="no-directions" type="button">No directions</button><button id="calculate-visibility" data-calculate-visibility type="button" aria-describedby="calculation-scope">Calculate visibility for this page</button></div>
+          <p id="calculation-scope" class="small muted">Calculations cover only the displayed catalogue page. Search and choose a page, calculate its visibility, then rank those results.</p>
+          <details class="horizon-editor"><summary>Local skyline · obstruction measurements</summary>
+            <p class="small muted">Manual measurements from this observing position; true north is 0°, east 90°. Enter azimuth, obstruction altitude, uncertainty in degrees, one bearing per line. Omitted bearings and large gaps remain unknown. A skyline cannot describe overhangs or guarantee safe telescope pointing.</p>
+            <label for="horizon-points">Measured bearings</label><textarea id="horizon-points" rows="5" spellcheck="false" placeholder="Example format only: 0, 20, 2"></textarea>
+            <label for="horizon-gap">Maximum interpolation gap (degrees)</label><input id="horizon-gap" type="number" min="1" max="90" value="45">
+            <div class="button-row"><button id="horizon-save" type="button">Save current measurements</button><button id="horizon-invalidate" type="button">Invalidate after moving</button></div>
+            <p id="horizon-status" class="small" role="status"></p><p class="small muted">Saved for this site in this browser, separately from plan exports. Site-coordinate changes invalidate clearance. Update measurements after moving the observing position. No camera scan or telescope movement is performed.</p>
+          </details>
+          <label class="check-label"><input id="clear-skyline-only" type="checkbox"> Only targets with calculated skyline clearance</label><p id="skyline-exclusions" class="small" role="status"></p>
+          <details id="skyline-excluded-details" hidden><summary>Why targets were excluded</summary><ul id="skyline-excluded-targets"></ul></details>
+          <p id="visibility-status" class="banner" role="status" aria-live="polite">Choose a site and calculate. No results have been generated.</p>
+          <p class="small muted">Uses the selected site's timezone. Durations are elapsed time, including DST changes. North spans 337.5°–22.5°. No directions means no permitted windows. Solar boundaries describe geometric twilight, not cloud, Moon interference, terrain or telescope safety.</p>
+        </section>
+        <section id="whole-night-overview" class="panel whole-night" aria-label="Whole-Night Overview" hidden></section>
+        <section id="target-night-timeline" class="panel night-instrument" hidden aria-label="Target night timeline"></section>
+        <div class="planner-grid">
+          <section class="panel catalogue-panel" aria-labelledby="catalogue-title" data-frame="feature">
+            <div class="panel-heading"><div><p class="eyebrow">THE DEEP SKY, CLOSE AT HAND</p><h2 id="catalogue-title" tabindex="-1">Target library</h2></div><span id="catalogue-count" class="tag"></span></div>
+            <label for="target-search">Search name or identifier</label><input type="search" id="target-search" data-guide-id="target.search" placeholder="Andromeda, M42, NGC 7000…">
+            <p id="identity-message" class="small" role="status">Identity suggestions distinguish designations, common names and related regions. Catalogue cards below retain your filters.</p><div id="identity-suggestions" data-guide-id="target.suggestions" class="identity-suggestions" role="listbox" aria-label="Astronomical identities and related objects" hidden></div><section id="identity-review" data-guide-id="target.identity" class="identity-review" aria-label="Explicitly selected astronomical identity" hidden></section>
+            <label class="check-label"><input type="checkbox" id="favourites-only"> Favourites only</label>
+            <details class="type-filter"><summary>Filter object types <span id="type-count"></span></summary>
+              <fieldset id="type-filters"><legend>Include any selected type (none means all)</legend></fieldset>
+              <button type="button" id="clear-types">Clear type filters</button>
+            </details>
+            <div class="ranking-workflow"><p class="eyebrow">CALCULATE → RANK THIS PAGE</p><button id="calculate-page-visibility" data-calculate-visibility class="primary-action" type="button" aria-describedby="opportunity-help calculation-scope" disabled>Calculate visibility for this page</button></div>
+            <label for="opportunity-sort">Rank calculated targets on this page</label><select id="opportunity-sort" aria-describedby="opportunity-help" disabled><option value="catalogue">Catalogue order</option><option value="visibility_seconds">Visible duration</option><option value="longest_interval_seconds">Longest continuous interval</option><option value="peak_altitude_degrees">Peak altitude over session</option><option value="clear_dark">Longest clear + dark interval</option></select>
+            <label class="check-label opportunity-filter" id="opportunity-filter-label"><input type="checkbox" id="opportunities-only" aria-describedby="opportunity-help" disabled> Show qualifying opportunities on this page only</label>
+            <p id="opportunity-help" class="small muted" role="status">Calculate this target page to unlock opportunity sorting and filtering. Requires a valid site and observing window.</p>
+            <details class="context-help"><summary>What does ranking a visibility window mean?</summary><p>A visibility window is time meeting your altitude and compass restrictions. First calculate the displayed target page, then rank its targets by total qualifying duration, longest interval or peak altitude. Peak is over the whole session. Other pages remain uncalculated; these values are not imaging-quality scores or permission to execute a plan.</p></details>
+            <div id="catalogue-list" aria-live="polite" class="catalogue-list"></div>
+            <nav class="catalogue-pages" aria-label="Target result pages"><button id="previous-page" type="button">Previous</button><span id="page-status"></span><button id="next-page" type="button">Next</button></nav>
+            <p class="small muted source-note">Bundled J2000 positions · OpenNGC / AstroNexus / Wikidata.<br>Not a visibility recommendation. <a href="/catalogue-credits">Coverage, sources &amp; data licences</a></p>
+          </section>
+          <div class="plan-column">
+            <section class="panel" aria-labelledby="site-title" data-frame="standard">
+              <div class="panel-heading"><div><p class="eyebrow">YOUR OBSERVING PLACE</p><h2 id="site-title" tabindex="-1">Site &amp; conditions</h2></div><span class="tag">MANUAL ENTRY</span></div>
+              <label for="site-select">Site for this plan</label><select id="site-select"></select>
+              <p class="small">This plan can use a browser-local site. Observatory Weather uses the configured service site and separate sharing consent.</p><a href="/settings?from=planner#site">Review this site for Observatory / Weather</a><p id="configured-site-state" class="small site-state">Checking configured default site…</p><button id="copy-configured-site" type="button" disabled>Copy default site to this browser and select it</button>
+              <form id="site-form">
+                <label for="site-name">Site name</label><input id="site-name" required maxlength="80" placeholder="Back garden">
+                <div class="site-coordinates"><div><label for="site-latitude">Latitude (° north)</label><input id="site-latitude" type="number" min="-90" max="90" step="any" required placeholder="−90 to 90"></div><div><label for="site-longitude">Longitude (° east)</label><input id="site-longitude" type="number" min="-180" max="180" step="any" required placeholder="−180 to 180"></div></div>
+                <label for="site-elevation">Elevation · metres (optional; blank assumes 0 m)</label><input id="site-elevation" type="number" min="-500" max="9000" step="any">
+                <label for="site-timezone">IANA timezone</label><input id="site-timezone" required maxlength="80" placeholder="America/Regina or UTC">
+                <div class="button-row"><button type="submit" id="save-site">Save new site</button><button type="button" id="new-site">New site</button></div>
+              </form>
+              <div class="unavailable-note"><strong>Calculated geometry is not observing safety</strong><p>Calculate altitude and direction intervals using the observing-window controls. Solar boundaries are calculated separately. Moon separation, weather and obstructions remain unavailable. Catalogue centres may be approximate.</p></div>
+            </section>
+            <section class="panel" aria-labelledby="plan-title" data-frame="standard">
+              <div class="panel-heading"><div><p class="eyebrow">ORDERED INTENT, ON YOUR TERMS</p><h2 id="plan-title" data-guide-id="plan.heading" tabindex="-1">Observing list</h2></div><span id="plan-total" class="tag"></span></div>
+              <form id="rename-plan-form"><label for="plan-name">Plan name</label><div class="inline-fields"><input id="plan-name" required maxlength="100"><button type="submit">Rename</button></div></form>
+              <p class="small muted plan-disclaimer">Durations are your requested time allocations, not predicted observing windows. No plan will run. Do not enter credentials in notes.</p>
+              <button type="button" data-calculate-visibility data-plan-visibility>Check this plan</button><p class="small">Calculated geometry only. No horizon profile means obstruction clearance is unknown.</p><ol id="plan-items" data-guide-id="plan.entries" class="plan-items"></ol><p id="plan-empty" class="empty-state">Start with a target from the library. Your list stays here when you return.</p>
+            </section>
+            <section class="panel" aria-labelledby="transfer-title" data-frame="standard">
+              <div class="panel-heading"><div><p class="eyebrow">KEEP YOUR PLANS YOURS</p><h2 id="transfer-title" tabindex="-1">Import &amp; export</h2></div></div>
+              <label class="check-label"><input id="export-sites" type="checkbox"> Include observing sites and precise coordinates in export</label>
+              <p class="small muted">Exports include plans, notes, favourites and portable simulator labels. Site locations are omitted unless selected.</p>
+              <div class="button-row"><button id="export-plans" type="button">Export JSON</button><button id="recover-storage" type="button" hidden>Download original saved data</button></div>
+              <label for="import-file">Review an Asterielle JSON export (up to 256 KiB)</label><input id="import-file" type="file" accept="application/json,.json">
+              <p id="import-summary" class="small muted"></p><button id="apply-import" type="button" hidden>Add reviewed plans</button>
+              <p class="small muted">Imports add copies with new local IDs; existing sites and plans are retained.</p>
+            </section>
+          </div>
+        </div>
+      </div>
+      <noscript><p class="banner">JavaScript is required for local planning. No hardware is connected.</p></noscript>
+      <footer>Asterielle · Plan locally. Explore thoughtfully.<span>Offline geometric visibility · no execution.</span></footer>
+    </main>
+  </div>
+</body>
+</html>

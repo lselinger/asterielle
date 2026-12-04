@@ -1,0 +1,211 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Lonny Selinger -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Observe · Asterielle</title>
+<script src="/theme-boot.js"></script>
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/themes.css">
+<link rel="stylesheet" href="/rapier.css">
+<link rel="stylesheet" href="/theme-environments.css">
+<link rel="stylesheet" href="/application-shell.css">
+<link rel="stylesheet" href="/immediate-observing.css">
+<link rel="stylesheet" href="/pulse.css">
+<script type="module" src="/preferences.js"></script>
+<script type="module" src="/application-shell.js"></script>
+<script type="module" src="/immediate-observing.js"></script>
+<link rel="icon" href="/branding/favicon.png" type="image/png"><link rel="stylesheet" href="/branding/starlight.css"><link rel="stylesheet" href="/picture-frame.css">
+</head>
+<body class="app-shell observe-page">
+<div class="imaging-shell">
+<header class="imaging-header">
+  <a href="/">Asterielle</a>
+  <div class="theme-control">
+    <label for="theme-select">Theme</label><select id="theme-select"></select>
+    <span id="theme-status" role="status"></span>
+  </div>
+</header>
+<main id="main" class="observe">
+  <div class="observe-heading"><h1>Observe</h1><p id="observe-source-note" class="tag" hidden></p></div>
+  <section class="observe-connection panel" aria-labelledby="equipment-heading">
+    <div><h2 id="equipment-heading">Telescope</h2><p id="observe-connection" role="status">Checking connection…</p></div>
+    <div class="observe-actions">
+      <label>Source <select id="observe-source" disabled><option value="alpaca">Telescope</option><option value="telescope">Native equipment mode</option><option value="simulator">Simulator</option></select></label>
+      <label id="observe-device-label">Equipment <select id="observe-device"><option value="">Select a telescope</option></select></label>
+      <button type="button" id="observe-connect" disabled>Connect</button>
+      <a id="observe-add-equipment" href="/welcome?connect=1" hidden>Find my telescope</a>
+    </div>
+    <div id="observe-recovery" class="observe-actions" hidden>
+      <p>A previous Asterielle connection needs recovery.</p>
+      <label class="check-label"><input type="checkbox" id="observe-recovery-confirm"> Other controllers are closed and the arm has room to stow.</label>
+      <button type="button" id="observe-recover">Recover Control</button>
+    </div>
+    <details id="observe-setup" hidden>
+      <summary>Physical setup</summary>
+      <p>Level and orient the base to north in Alt/Az. Check the arm and the entire movement path for clearance. Close any other telescope controller.</p>
+      <div class="observe-level">
+        <div id="observe-level-dial" class="observe-level-dial" aria-hidden="true" hidden><span id="observe-level-bubble"></span></div>
+        <p id="observe-level-reading" role="status">Use the telescope’s level to adjust the tripod.</p>
+        <button type="button" id="observe-level">Check level</button>
+      </div>
+      <label class="check-label"><input type="checkbox" id="observe-attended"> Setup and clearance checked. I will monitor the telescope.</label>
+    </details>
+    <details id="observe-alignment-setup" hidden>
+      <summary>Mount &amp; polar alignment</summary>
+      <p id="observe-mount-mode" role="status"></p>
+      <p id="observe-eq-guide">On a level tripod, secure an EQ wedge, tilt the mount axis to your site latitude, and aim it toward the celestial pole. Confirm clearance for the alignment sweep.</p>
+      <div class="observe-actions">
+        <button type="button" id="observe-use-eq">Use EQ</button>
+        <button type="button" id="observe-use-altaz">Use Alt/Az</button>
+        <button type="button" id="observe-measure-alignment">Measure alignment</button>
+        <button type="button" id="observe-recheck-alignment">Recheck alignment</button>
+      </div>
+      <p id="observe-alignment-result" role="status" hidden></p>
+    </details>
+  </section>
+  <div class="observe-layout">
+    <section id="observe-field" class="observe-target panel" aria-labelledby="field-heading" hidden>
+      <h2 id="field-heading">Camera</h2>
+      <div class="observe-actions">
+        <button type="button" id="observe-field-check" hidden>Refresh equipment</button>
+        <button type="button" id="observe-field-stow" disabled>Stow &amp; disconnect</button>
+        <button type="button" id="observe-field-abort" hidden>Abort active exposure</button>
+      </div>
+      <p class="small" id="observe-encoder" hidden></p>
+      <details id="observe-field-current"><summary>Capture without moving</summary>
+        <div id="observe-field-current-settings" class="observe-actions">
+          <div id="observe-field-exposure-options" class="observe-actions">
+            <label>Exposure <select id="observe-field-seconds"><option value="0.05">0.05 s</option><option value="0.2" selected>0.2 s</option><option value="1">1 s</option><option value="5">5 s</option><option value="10">10 s</option></select></label>
+            <label>Exposures <input id="observe-field-count" type="number" min="1" max="12" value="1"></label>
+          </div>
+          <button type="button" id="observe-field-start" disabled>Capture current field</button>
+        </div>
+      </details>
+      <details><summary>Filter and manual focus</summary><div class="observe-actions">
+        <button type="button" id="observe-read-wheel">Read filters</button>
+        <label>Filter <select id="observe-wheel"></select></label><button type="button" id="observe-apply-wheel">Set filter</button>
+        <button type="button" id="observe-read-focus">Read focus</button><output id="observe-focus-position"></output>
+        <button type="button" id="observe-focus-minus">Focus −10</button><button type="button" id="observe-focus-plus">Focus +10</button>
+      </div></details>
+    </section>
+    <section id="observe-recorded" class="observe-target panel" aria-labelledby="recorded-heading" hidden>
+      <h2 id="recorded-heading"><span id="observe-recorded-title">Recorded Sky</span></h2><p id="observe-recorded-next" role="status"></p>
+      <p>Replay real astronomical exposures into a new stack. No telescope connection is needed.</p>
+      <div class="observe-fields">
+        <label>Dataset <select id="observe-dataset"></select></label>
+        <label>Replay speed <select id="observe-speed"><option value="1">1× · acquisition cadence</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30" selected>30×</option></select></label>
+      </div>
+      <label class="check-label"><input id="observe-reject-trails" type="checkbox" checked> Reject exposures with significant trails</label>
+      <label class="check-label"><input id="observe-reject-clouds" type="checkbox"> Reject exposures consistent with heavy cloud</label>
+      <p class="small">These checks apply to Asterielle’s independent stack.</p>
+      <div class="observe-actions"><button type="button" id="observe-start-recorded" class="primary-button" disabled>Start Replay</button><a class="button" href="/imaging#images">Back to Image Library</a><button type="button" id="observe-recorded-cancel">Clear selection</button></div>
+      <details id="observe-recorded-archive" hidden><summary>Previous Recorded Sky sessions</summary><ul id="observe-recorded-history"></ul></details>
+    </section>
+    <section id="observe-celestial" class="observe-target panel" aria-labelledby="target-heading">
+      <h2 id="target-heading">Target</h2>
+      <label>Search the offline catalogue <input type="search" id="observe-search" placeholder="Name or catalogue number" maxlength="100" autocomplete="off"></label>
+      <ul id="observe-results" class="observe-results"></ul>
+      <p id="observe-search-note" role="status"></p>
+      <div id="observe-selection" hidden>
+        <h3 id="observe-target-name"></h3><details><summary>Reference imagery</summary><div id="observe-target-picture"></div></details>
+        <p id="observe-visibility" class="small" hidden></p>
+        <div id="observe-native-capture" class="observe-fields">
+          <label>Subexposure <select id="observe-exposure"><option value="10">10 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds · EQ</option></select></label>
+          <label>Filter <select id="observe-filter"><option value="ircut">IR/CUT</option><option value="lp">LP</option></select></label>
+          <label>Integration <select id="observe-goal"><option value="">Until stopped</option><option value="1">1 minute</option><option value="5">5 minutes</option><option value="30">30 minutes</option><option value="custom">Custom minutes</option></select></label>
+          <label id="observe-minutes-label" hidden>Minutes <input type="number" id="observe-minutes" value="10" min="1" max="1440"></label>
+        </div>
+        <details id="observe-native-preferences"><summary>Capture preferences</summary>
+          <label class="check-label"><input type="checkbox" id="observe-focus" checked> Automatic focus</label>
+          <label class="check-label"><input type="checkbox" id="observe-subs" checked> Keep accepted subframes</label>
+        </details>
+        <div id="observe-field-point-controls" hidden>
+          <div id="observe-field-location" hidden>
+            <p>Choose the location of your telescope before it moves.</p>
+            <div class="observe-actions"><button type="button" id="observe-field-use-location">Use telescope’s saved location</button><a href="/settings">Set location in Settings</a></div>
+          </div>
+          <p id="observe-field-location-status" class="small" role="status"></p>
+          <label class="check-label"><input type="checkbox" id="observe-field-clearance"> The telescope is outdoors, level, facing north and clear to move at this location.</label>
+          <details id="observe-field-target-settings"><summary>Capture settings</summary>
+            <div class="observe-actions">
+              <label>Exposure <select id="observe-target-seconds"><option value="1">1 s</option><option value="5">5 s</option><option value="10" selected>10 s</option></select></label>
+              <label>Exposures <input id="observe-target-count" type="number" min="1" max="12" value="6"></label>
+            </div>
+            <label class="check-label"><input type="checkbox" id="observe-field-autofocus" checked> Automatic focus</label>
+          </details>
+          <div class="observe-actions">
+            <button type="button" class="primary-button" id="observe-field-image" disabled>Image Now</button>
+            <button type="button" id="observe-field-goto" disabled>Point at target</button>
+          </div>
+          <p id="observe-field-pointing" role="status" hidden></p>
+        </div>
+        <div class="observe-actions">
+          <button type="button" id="observe-goto">GoTo</button>
+          <button type="button" id="observe-image" class="primary-button">Image Now</button>
+          <button type="button" id="observe-plan">Add to Plan</button>
+        </div>
+        <p id="observe-action-hint" class="small"></p>
+      </div>
+    </section>
+    <section class="observe-monitor panel" aria-labelledby="monitor-heading">
+      <div class="observe-monitor-heading"><h2 id="monitor-heading">Session</h2><div class="observe-session-actions">
+        <button type="button" id="observe-pulse" aria-expanded="false" aria-controls="observe-pulse-panel">Pulse</button>
+        <button type="button" id="observe-stop" class="observe-stop" hidden>Stop</button>
+      </div></div>
+      <details id="observe-astrometry" hidden><summary>Verify sky pointing</summary>
+        <p>Match the first accepted sky exposure against the offline star catalogue. The telescope stays stationary.</p>
+        <div class="observe-actions"><label>Expected catalogue ID <input id="observe-expected-target" maxlength="100" placeholder="NGC6543"></label>
+        <button type="button" id="observe-field-verify">Check saved exposure</button></div>
+        <p class="small">For native Seestar FITS you may leave the ID blank to search near the recorded pointing.</p>
+        <p id="observe-field-solution" role="status"></p>
+      </details>
+      <p id="observe-phase" role="status">Connect and choose a target.</p>
+      <p id="observe-session-identity" class="picture-session-identity" hidden></p>
+      <p id="observe-session-settings" class="small" hidden></p>
+      <p id="observe-evidence" class="small" hidden></p>
+      <p id="observe-error" role="alert" hidden></p>
+      <dl class="observe-stats" id="observe-stats" hidden></dl>
+      <p id="observe-picture-hint" class="small" hidden>Hover over the image, then click <strong>⋯</strong> for image options. On touchscreens, tap <strong>⋯</strong>.</p>
+      <div id="observe-picture" hidden></div>
+
+      <section id="observe-recorded-products" hidden>
+        <h3>Recorded Sky results</h3>
+        <ul id="observe-recorded-downloads"></ul>
+      </section>
+      <details id="observe-recorded-details" hidden>
+        <summary>Acquisition &amp; processing details</summary>
+        <p id="observe-recorded-queue"></p>
+        <p id="observe-recorded-frame"></p>
+        <p id="observe-recorded-integration"></p>
+        <ul id="observe-recorded-rejections"></ul>
+      </details>
+      <section id="observe-originals" aria-labelledby="originals-heading" hidden>
+        <h3 id="originals-heading">Images</h3>
+        <ul id="observe-captures"></ul>
+        <p id="observe-archive-note" class="small" hidden></p>
+        <button id="observe-verify-stack" type="button" hidden>Confirm preview and onboard FITS checked</button>
+        <a href="/imaging#images">Open Saved Images</a>
+      </section>
+      <details id="observe-diagnostics">
+        <summary>Technical diagnostics</summary>
+        <a href="/imaging?source=hardware#control">Attended pointing diagnostics</a>
+        <a href="/?view=stargazing&amp;standalone=1">Stargazing diagnostics</a>
+        <a href="/?classic=1#equipment">Equipment and recovery</a>
+      </details>
+    </section>
+  </div>
+</main>
+</div>
+<aside id="observe-pulse-panel" class="observe-pulse-panel" aria-label="Floating Pulse" hidden>
+  <div class="observe-pulse-tools">
+    <button type="button" id="observe-pulse-move" aria-label="Move Pulse with arrow keys or drag">⠿ Move</button>
+    <button type="button" id="observe-pulse-close">Close</button>
+  </div>
+  <div id="observe-pulse-content" class="pulse-instrument"></div>
+  <button type="button" id="observe-pulse-resize" aria-label="Resize Pulse with arrow keys or drag">◢</button>
+</aside>
+</body>
+</html>

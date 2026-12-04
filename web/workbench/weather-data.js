@@ -1,0 +1,35 @@
+// SPDX-FileCopyrightText: 2026 Lonny Selinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+/* Presentation adapter for Environment.weather() responses. No IO or device code. */
+const FIELDS={temperature_2m:['°C',-100,70],cloud_cover:['%',0,100],wind_speed_10m:['km/h',0,500],wind_gusts_10m:['km/h',0,500],relative_humidity_2m:['%',0,100],dew_point_2m:['°C',-100,70],surface_pressure:['hPa',300,1200]};
+const numeric=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
+const date=v=>typeof v==='string'&&v.length<45&&Number.isFinite(Date.parse(v))?v:null;
+export function weatherModel(input,{demo=false,site='Observatory',zone='UTC',now=Date.now()}={}){
+ const raw=input?.weather??input;if(!raw||typeof raw!=='object'||!['available','stale','checking','unavailable'].includes(raw.state))throw Error('Choose an Asterielle weather response JSON file.');
+ try{new Intl.DateTimeFormat('en',{timeZone:zone}).format();}catch{throw Error('Snapshot time zone is invalid.');}
+ const at=date(raw.forecast_at),age=at?(now-Date.parse(at))/1000:null;
+ const stale=raw.state==='stale'||!demo&&raw.state==='available'&&(age===null||age>=3600||age< -900)||Object.values(raw.values||{}).some(p=>p?.availability==='stale');
+ const values={};for(const [key,[unit,lo,hi]] of Object.entries(FIELDS)){
+  const p=raw.values?.[key];if(!['checking','unavailable'].includes(raw.state)&&p&&['available','stale'].includes(p.availability)&&p.unit===unit&&numeric(p.value,lo,hi))values[key]={value:p.value,unit,stale:stale||p.availability==='stale'};
+ }
+ const hours=[];let previous=-Infinity;
+ for(const h of (!['checking','unavailable'].includes(raw.state)&&Array.isArray(raw.series)?raw.series:[]).slice(0,12)){
+  const stamp=date(h?.at),ms=Date.parse(stamp);if(!stamp||ms<=previous||at&&Math.abs(ms-Date.parse(at))>=86400000)continue;
+  const row={at:stamp};for(const [key,[,lo,hi]]of Object.entries({...FIELDS,precipitation_probability:['%',0,100]})){
+   const field=key==='temperature_2m'?'temperature':key;if(numeric(h[field],lo,hi))row[field]=h[field];
+  }
+  hours.push(row);previous=ms;
+ }
+ return {providerUnavailable:raw.provider_unavailable===true,state:stale?'stale':raw.state,values,hours,at,receivedAt:date(raw.received_at),demo,site:String(site).slice(0,80),zone,source:typeof raw.source==='string'?raw.source.slice(0,96):'Source unspecified',licence:typeof raw.licence==='string'?raw.licence.slice(0,64):'Licence unspecified'};
+}
+export function demoWeather(kind='night'){
+ const current={temperature_2m:-6.2,cloud_cover:27,wind_speed_10m:9,wind_gusts_10m:14,relative_humidity_2m:68,dew_point_2m:-11.2,surface_pressure:1018};
+ const values=Object.fromEntries(Object.entries(current).map(([key,value])=>[key,{value,unit:FIELDS[key][0],availability:'available'}]));
+ const clouds=[27,24,18,16,20,35,47,38,30,24,22,18];
+ const raw={state:'available',source:'Synthetic Open-Meteo-shaped fixture',licence:'Demonstration data',forecast_at:'2026-11-19T03:00:00Z',received_at:'2026-11-19T03:02:00Z',values,series:clouds.map((cloud_cover,i)=>({at:new Date(Date.parse('2026-11-19T03:00:00Z')+i*3600000).toISOString(),cloud_cover,temperature:-6.2-i*.5,wind_speed_10m:9+i%4,wind_gusts_10m:14+i%4,relative_humidity_2m:68+i,dew_point_2m:-11.2-i*.3,precipitation_probability:i<5?5:15}))};
+ if(kind==='missing'){delete values.relative_humidity_2m;delete values.dew_point_2m;delete raw.series[3].cloud_cover;delete raw.series[6].temperature;}
+ if(kind==='loading'){raw.state='checking';raw.values={};raw.series=[];}
+ if(kind==='unavailable'){raw.state='unavailable';raw.values={};raw.series=[];raw.forecast_at=null;raw.received_at=null;}
+ if(kind==='offline'){raw.state='stale';for(const p of Object.values(values))p.availability='stale';}
+ return weatherModel(raw,{demo:true,site:'Prairie observatory · demo',zone:'America/Regina'});
+}

@@ -1,0 +1,52 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Full-page instruments share Workbench materials, not its draggable layout. */
+body.cosmic-page.cosmic-lab{display:block;height:auto;min-height:100vh;overflow:auto;background:var(--bg);font-family:system-ui,sans-serif}
+body.cosmic-page::before{content:'';position:fixed;inset:0;background:var(--shade),var(--art) var(--art-position)/cover;z-index:-1;pointer-events:none}
+.cosmic-page .app-environment{display:none}
+body.cosmic-page :is(.workspace,.imaging-shell){background:none}
+.cosmic-page .shell-header.topbar{display:flex;flex-wrap:wrap;min-height:88px;height:auto;gap:16px;padding:12px 24px;position:relative;align-items:center}
+.cosmic-page .shell-wordmark{flex-shrink:0}.cosmic-page .shell-wordmark svg{width:46px;height:46px}.cosmic-page .shell-page{font-size:12px;color:var(--muted)}
+.cosmic-page .identity-header-settings{margin-left:auto}.cosmic-page .theme-picker{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}
+.cosmic-page .identity-status{flex:1;min-width:140px}.cosmic-page .rail.tool-rail{display:flex;flex-direction:column;overflow:auto}
+.cosmic-page .rail a{display:flex;align-items:center;gap:10px}.cosmic-page .rail .instrument-glyph{width:26px;height:26px;flex-shrink:0}
+.cosmic-page .shell-appearance,.cosmic-page .identity-brand-review{display:none}
+:root[data-theme] body.cosmic-page :is(.panel,.eq-frame,.equipment-tile,.setup-panel,.settings-section,.welcome-card,dialog){background:color-mix(in srgb,var(--surface) var(--instrument-opacity,90%),transparent);color:var(--text);border-color:color-mix(in srgb,var(--border) 65%,transparent);box-shadow:0 8px 24px #0002}
+:root[data-theme] body.cosmic-page :is(.catalogue-panel,.capture-intent,.target-identity-card){background:color-mix(in srgb,var(--surface) var(--instrument-opacity,90%),transparent);color:var(--text)}
+.cosmic-page :is(input,select,textarea,button,.button){color:var(--text);background-color:var(--surface);border-color:var(--border)}
+.cosmic-page :is(.primary-button,button.primary){background:color-mix(in srgb,var(--accent) 15%,var(--surface));color:var(--text);border-color:var(--accent)}
+.cosmic-page :focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.cosmic-page .identity-environment{position:fixed}
+@media(max-width:1100px){.cosmic-page .shell-header.topbar{gap:10px;padding:12px 16px}.cosmic-page .identity-status{display:none}}
+@media(max-width:700px){.cosmic-page .shell-header.topbar{padding:10px 12px;gap:8px}.cosmic-page .shell-wordmark svg{width:32px;height:32px}.cosmic-page .shell-page{display:none}.cosmic-page .identity-wordmark{font-size:16px}.cosmic-page .identity-wordmark small{display:none}.cosmic-page .identity-header-settings{max-width:100%;flex-wrap:wrap}.cosmic-page .theme-picker{font-size:0}.cosmic-page .theme-picker select{font-size:12px;max-width:130px}.cosmic-page .shell-context{margin-left:auto}.cosmic-page .rail.tool-rail{display:none}}
+/* Legacy pseudo-surfaces must not cover glass or the shared corner painting. */
+:root[data-theme] body.cosmic-page :is(.panel,.eq-frame,.equipment-tile,.setup-panel)::after{content:none}
+body.cosmic-page .shell-header.topbar{display:flex;flex-wrap:wrap;grid-template-columns:none}
+body.cosmic-page .shell-header>.shell-context{position:relative;grid-column:auto;grid-row:auto;margin:0}
+body.cosmic-page .shell-header>.lab-status{overflow:hidden;max-width:300px}
+body.cosmic-page .shell-header .identity-coordinates,body.cosmic-page .shell-header .identity-readouts,body.cosmic-page .shell-header .header-projection{display:none}
+body.cosmic-page .shell-header .identity-wordmark small{display:block;font-size:6px;letter-spacing:.14em}
+body.cosmic-page .shell-header>.shell-source{display:none}
+@media(max-width:1100px){body.cosmic-page .shell-header>.lab-status{display:none}}
+@media(max-width:700px){body.cosmic-page .shell-header>.lab-brand{display:flex}body.cosmic-page .shell-header .identity-wordmark small{display:none}}
+:root[data-theme] body.cosmic-page :is(.panel,.eq-frame,.equipment-tile,.setup-panel):not([data-frame])::before{content:none}
+body.cosmic-page[data-standalone-environment]{--app-rail:0px}
+body.cosmic-page[data-standalone-environment] .welcome-brand>span{display:none}
+body.cosmic-page[data-standalone-environment] .welcome-shell{background:color-mix(in srgb,var(--surface) var(--instrument-opacity,90%),transparent);padding:24px;border:1px solid var(--border);border-radius:var(--radius)}
+body.cosmic-page .theme-control label.theme-picker{position:static;width:auto;height:auto;overflow:visible;clip-path:none}
+@media(max-width:700px){body.cosmic-page .identity-header-settings{order:3;flex-basis:100%;margin:0;justify-content:space-between}body.cosmic-page .theme-picker{font-size:11px}body.cosmic-page .theme-picker select{width:150px;max-width:150px}body.cosmic-page .shell-header>.shell-context{margin-left:auto}}
+
+/* Equipment is grouped by observing task; existing controls and authority are retained. */
+.cosmic-page .equipment-task-actions{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 24px}
+body.cosmic-page .equipment-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:18px}
+.equipment-instrument{min-width:0;padding:20px;border:1px solid var(--border);border-radius:var(--radius);background:color-mix(in srgb,var(--surface) var(--instrument-opacity,90%),transparent)}
+.equipment-instrument>h3{font-size:15px;font-weight:500;color:var(--accent);margin:0 0 16px}
+.equipment-instrument-cards{display:grid;gap:14px}
+:root[data-theme] body.cosmic-page .equipment-instrument .equipment-tile{display:grid;grid-template-columns:30px minmax(0,1fr);gap:5px 12px;background:none;border:0;border-bottom:1px solid color-mix(in srgb,var(--border) 35%,transparent);padding:0 0 14px;box-shadow:none;border-radius:0}
+.equipment-instrument .equipment-tile>svg{grid-row:1/4;width:24px;height:24px;color:var(--accent)}
+.equipment-instrument .equipment-tile h4{margin:0;font-size:12px;color:var(--muted);font-weight:400}.equipment-instrument .equipment-tile strong{font-size:18px;font-weight:500}.equipment-instrument .equipment-tile p{grid-column:2;margin:0;font-size:11px}
+.cosmic-page .camera-specification-details{margin-block:12px}.cosmic-page .camera-specification-details>summary{min-height:40px;cursor:pointer;font-size:12px;color:var(--accent)}
+:root[data-theme] body.cosmic-page .shell-header.topbar{height:auto;min-height:88px}
+body.cosmic-page.observatory-app .shell-header>.lab-status{display:none}
+.equipment-instrument{align-self:start}
+:root[data-theme] body.cosmic-page .equipment-instrument .equipment-tile{min-height:0;height:auto;align-content:start}

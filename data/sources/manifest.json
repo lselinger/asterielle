@@ -1,0 +1,116 @@
+{
+  "openngc": [
+    {
+      "file": "openngc-database_files-NGC.csv.gz",
+      "url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/database_files/NGC.csv",
+      "sha256": "54abea0b57b0a103831bfc7a8e3a99a23acfbf4bb581fcf3d8af539cbb826c84",
+      "licence": "CC-BY-SA-4.0",
+      "version": "be3cd6c5498806a2fbb2f7e0452ef802dbb02be0"
+    },
+    {
+      "file": "openngc-database_files-addendum.csv.gz",
+      "url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/database_files/addendum.csv",
+      "sha256": "c93f983dda6780b76b7b2e9271a856a892627710148a982ee98101a54c642fdd",
+      "licence": "CC-BY-SA-4.0",
+      "version": "be3cd6c5498806a2fbb2f7e0452ef802dbb02be0"
+    },
+    {
+      "file": "openngc-NGC_guide.txt.gz",
+      "url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/NGC_guide.txt",
+      "sha256": "b7fca022985daa0f41a8bc8dd7028513e4db9ca96a2cfc380b68ff4c2e812810",
+      "licence": "CC-BY-SA-4.0",
+      "version": "be3cd6c5498806a2fbb2f7e0452ef802dbb02be0"
+    },
+    {
+      "file": "openngc-.reuse-dep5.gz",
+      "url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/be3cd6c5498806a2fbb2f7e0452ef802dbb02be0/.reuse/dep5",
+      "sha256": "5c0d58af7da9f6f1dd20e99ed55b5dbb4c09d035f9721cad80b2eecb81097672",
+      "licence": "CC-BY-SA-4.0",
+      "version": "be3cd6c5498806a2fbb2f7e0452ef802dbb02be0"
+    }
+  ],
+  "astronexus": {
+    "file": "astronexus-selected.csv.gz",
+    "url": "https://raw.githubusercontent.com/astronexus/HYG-Database/c7f7f883fe678cc7680169a50ccd7dcc49b060ce/misc/dso.csv",
+    "sha256": "e07da10509390c46fe69b782cf5399fc00d2968bd70b9d6f0ce6a27727e97cd4",
+    "upstream_sha256": "ab03052639e6607a080e27089c8c8c9dd7acb626d4dd26c6f8a3a46e29fb14c3",
+    "version": "c7f7f883fe678cc7680169a50ccd7dcc49b060ce",
+    "licence": "CC-BY-SA-2.5",
+    "selection": "cat1 or cat2 is M, C, Col or Mel",
+    "rows": 327
+  },
+  "wikidata": [
+    {
+      "file": "wikidata-Q1148673.json.gz",
+      "sha256": "c2ec2c84bcc92264f79cc32ccfb15be391b8f319660043c78a55d3f6526ccb9b",
+      "url": "https://www.wikidata.org/wiki/Special:EntityData/Q1148673.json",
+      "version": "2554030062",
+      "licence": "CC0-1.0"
+    },
+    {
+      "file": "wikidata-Q870674.json.gz",
+      "sha256": "53739e42667f56ee92e2139485220fafdf7c1403ea1ef37fcea3526eaea65f10",
+      "url": "https://www.wikidata.org/wiki/Special:EntityData/Q870674.json",
+      "version": "2384254505",
+      "licence": "CC0-1.0"
+    },
+    {
+      "file": "wikidata-Q79182222.json.gz",
+      "sha256": "13ebfc687aa87dfbfcd7ebb257bc1128e014de2475e4035496cf5f3b817377a6",
+      "url": "https://www.wikidata.org/wiki/Special:EntityData/Q79182222.json",
+      "version": "2483196364",
+      "licence": "CC0-1.0"
+    },
+    {
+      "file": "wikidata-Q9185498.json.gz",
+      "sha256": "8ed0e7723ffea599ecc3f00607db58ea9777a43ad05692e13e19405b678bdf94",
+      "url": "https://www.wikidata.org/wiki/Special:EntityData/Q9185498.json",
+      "version": "2520165502",
+      "licence": "CC0-1.0"
+    }
+  ],
+  "identity": {
+    "review": {
+      "file": "identity-review.json.gz",
+      "sha256": "4164dfe743dc67ec956927de3429315c4533fee1f44c9ecdf097f1c579ef4ce3",
+      "version": "2026-11-13",
+      "licence": "Per-assertion source terms; reviewed factual relationships"
+    },
+    "entities": [
+      {
+        "entity": "Q16605469",
+        "file": "identity-Q16605469.json.gz",
+        "sha256": "c031d56e3888863325fb3dcdc2627cb612125d6cfdfd15ee843db805f4cff92a",
+        "url": "https://www.wikidata.org/wiki/Special:EntityData/Q16605469.json",
+        "version": "2545347765",
+        "licence": "CC0-1.0"
+      },
+      {
+        "entity": "Q932017",
+        "file": "identity-Q932017.json.gz",
+        "sha256": "565d964e40f2a8095bedb47ff1465120b14439402c93b65853044478419c77e7",
+        "url": "https://www.wikidata.org/wiki/Special:EntityData/Q932017.json",
+        "version": "2486278411",
+        "licence": "CC0-1.0"
+      },
+      {
+        "entity": "Q108041",
+        "file": "identity-Q108041.json.gz",
+        "sha256": "a636dd1552f0e9521ecd3475657addcec28a3d02565c119205f354ad33a23064",
+        "url": "https://www.wikidata.org/wiki/Special:EntityData/Q108041.json",
+        "version": "2561667268",
+        "licence": "CC0-1.0"
+      }
+    ]
+  },
+  "hyg": {
+    "file": "hyg-v41.csv.gz",
+    "version": "4.1",
+    "revision": "c7f7f883fe678cc7680169a50ccd7dcc49b060ce",
+    "sha256": "d9f69fd86bbf90a4e4d52b4c5c53eacfa6dfc0bfdef85bfd94f095e0bebe4ebd",
+    "url": "https://github.com/astronexus/HYG-Database/tree/c7f7f883fe678cc7680169a50ccd7dcc49b060ce/hyg",
+    "licence": "CC-BY-SA-4.0",
+    "attribution": "David Nash / AstroNexus",
+    "transform": "Index stellar IDs and identifiers, retain J2000 positions, exclude the Sun. Independently sourced records remain distinct."
+  }
+}

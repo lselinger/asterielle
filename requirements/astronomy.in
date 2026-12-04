@@ -1,0 +1,9 @@
+# Approved and locally verified development pins.
+# Install the hash-locked astronomy.lock, not this input file.
+# Do not add extras or relax pins automatically. See docs/dependencies.md.
+astropy==8.0.2
+pyerfa==2.0.1.5
+astropy-iers-data==0.2026.11.2.0.34.55
+numpy==2.3.5
+PyYAML==6.0.3
+packaging==26.0

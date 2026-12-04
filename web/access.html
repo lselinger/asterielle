@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Lonny Selinger -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asterielle · Private observatory</title>
+<script src="/theme-boot.js"></script><script src="/access.js" defer></script>
+<link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/themes.css">
+<link rel="stylesheet" href="/branding/starlight.css"><link rel="icon" href="/branding/favicon.png" type="image/png">
+</head><body class="starlight-access">
+<main class="setup-shell"><section class="access-card">
+<img class="starlight-hero" src="/branding/banner.webp" width="1600" height="533" alt="Asterielle · Beyond Light &amp; Sky">
+<div class="access-content">
+<h1>Open your observatory</h1>
+<p>Enter the access code shown on your observatory computer.</p>
+<div id="access-http-warning" hidden>
+<p>HTTP LAN is unencrypted. Your access code, session and telescope requests can be observed or altered on this network.</p>
+<label><input id="access-http-ack" type="checkbox"> I understand and am using a trusted private network.</label>
+</div>
+<section id="phone-confirm" hidden><h2>Pair this phone?</h2>
+<p>This browser will have access to this observatory, including telescope controls. Continue if you requested pairing from your desktop.</p>
+<label id="phone-remember-option" hidden><input id="phone-remember" type="checkbox"> Remember this private phone for 30 days</label>
+<button type="button" id="phone-accept">Pair and open Pocket Observatory</button>
+<button type="button" id="phone-decline">Use normal sign-in</button></section>
+<form id="access-form"><label for="access-code">Access code</label>
+<input id="access-code" type="password" autocomplete="off" maxlength="128" required>
+<label id="access-remember-option" hidden><input id="access-remember" type="checkbox"> Remember this private browser for 30 days</label>
+<button type="submit" disabled>Sign in</button></form>
+<p id="access-status" role="status"></p>
+<details><summary>Access and security help</summary>
+<p>The access code changes when the server restarts. Share it only with people you trust to operate the telescope. Ordinary sign-ins expire after eight hours. A remembered browser stays signed in for up to 30 days. Use Sign out in Settings to remove its access.</p>
+<p>For HTTPS, trust the observatory’s public CA on this device. HTTP is available only if explicitly enabled on the observatory computer.</p></details>
+</div></section></main></body></html>

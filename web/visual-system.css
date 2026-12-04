@@ -1,0 +1,424 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Observatory visual system. Presentation only; no device or data-state rules. */
+:root {
+  --console-cyan: #60ddff;
+  --console-violet: #b887ff;
+  --console-amber: #e5bd82;
+  --console-ink: #030a14;
+  --console-surface: linear-gradient(125deg, #06121ff5, #020914ed);
+  --console-frame: linear-gradient(120deg, #b2e8ff, #00b8e7 35%, #3671ab 68%, #d897ff);
+  --console-halo: drop-shadow(0 0 3px #35bdff66);
+  --console-scene: url('/visual/observatory-sky.webp');
+  --console-header: linear-gradient(90deg, #020b16e8, #04112038 50%, #020b16ce), url('/visual/observatory-sky.webp');
+  --console-grid: #5595bd14;
+  --console-radius: 0;
+}
+
+:root[data-theme=starship] {
+  --console-cyan: #89e5cc;
+  --console-violet: #e5bb80;
+  --console-frame: linear-gradient(120deg, #8dedd7, #336a65 55%, #cda165);
+  --console-surface: linear-gradient(135deg, #152a2af8, #071310f5);
+  --console-halo: none;
+  --console-scene: none;
+  --console-header: repeating-linear-gradient(130deg, #163b3638 0 1px, transparent 1px 20px), linear-gradient(100deg, #081b1e, #20463f);
+  --console-grid: #91eacb12;
+}
+:root[data-theme=mission-control] {
+  --console-cyan: #c4deef;
+  --console-violet: #879aaa;
+  --console-frame: #708597;
+  --console-surface: linear-gradient(#1c2935, #17222d);
+  --console-halo: none;
+  --console-scene: none;
+  --console-header: linear-gradient(90deg, #1d2d3d, #17232e);
+  --console-grid: #93b3ce15;
+}
+:root[data-theme=red-night-vision] {
+  --console-cyan: #cb7f7f;
+  --console-violet: #a75b5b;
+  --console-amber: #c17a7a;
+  --console-frame: #743f44;
+  --console-surface: #100506;
+  --console-halo: none;
+  --console-scene: none;
+  --console-header: #0e0405;
+  --console-grid: #70363d18;
+}
+
+/* Shared chrome and icon language, including Planner and setup pages. */
+.instrument-app { background: var(--bg); }
+.instrument-app .brand-mark .instrument-icon { width: 52px; height: 52px; }
+.instrument-app .brand-mark { display: flex; color: var(--console-cyan); }
+.instrument-app .brand { letter-spacing: -.035em; }
+.instrument-app .application-header {
+  background: var(--console-header);
+  background-size: cover;
+  background-position: center 83%;
+  border-block: 1px solid var(--border);
+  min-height: 110px;
+  padding: 20px;
+  isolation: isolate;
+}
+.instrument-app .application-header::before { content: none; }
+.instrument-app .application-header::after {
+  content: ''; position: absolute; inset: auto 16px -2px 16px; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--console-cyan), var(--console-violet), transparent);
+  opacity: .75; pointer-events: none;
+}
+.instrument-app .identity-details summary strong { font-size: 19px; text-shadow: 0 2px 8px #000; }
+.instrument-app .application-nav a { background: var(--surface); }
+.instrument-app .nav-item { gap: 13px; }
+.instrument-app .nav-item .instrument-icon { width: 25px; height: 25px; stroke-width: 2.5; }
+.instrument-app .nav-item.selected {
+  border-radius: 0; border: 1px solid var(--console-cyan);
+  background: linear-gradient(95deg, #12689550, #071a2de8);
+  box-shadow: inset 3px 0 var(--console-cyan), inset 0 0 18px #239dd527, 0 0 12px #1f8bc32b;
+}
+.instrument-app .rail { background: linear-gradient(#030b16f5 40%, #030b1666), var(--console-scene) center bottom / auto 100%; }
+.instrument-app :is(.panel, .equipment-tile, .setup-panel) {
+  border-radius: 0; background: var(--console-surface);
+  border-color: color-mix(in srgb, var(--console-cyan) 40%, var(--border));
+}
+.instrument-app :is(button, .button, select, input:not([type=checkbox]), textarea) {
+  border-radius: 3px; min-height: 44px;
+}
+.instrument-app :is(button, a.button):not(:disabled):hover {
+  border-color: var(--console-cyan); box-shadow: inset 0 0 14px #55cfff15;
+}
+.instrument-app button:not(:disabled), .instrument-app a.button, .instrument-app .nav-item {
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+.instrument-app :is(button, a.button):focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
+.instrument-app .visual-filters { position: absolute; width: 0; height: 0; pointer-events: none; }
+
+/* One masthead, compact session row, then the actual equipment. */
+@media(min-width: 901px) {
+  .observatory-app { --rail-width: 218px; }
+  .observatory-app .rail { top: 106px; padding: 20px 14px; }
+  .observatory-app .rail .brand {
+    position: fixed; top: 0; left: 0; width: var(--rail-width); height: 106px;
+    padding: 12px 16px; font-size: 21px; gap: 9px; z-index: 5;
+    background: linear-gradient(120deg, #030b18ed, #071525ee);
+    border-bottom: 1px solid var(--console-cyan);
+  }
+  .observatory-app .rail .brand small { font-size: 10px; line-height: 1.5; }
+  .observatory-app .workspace { padding-top: 106px; }
+  .observatory-app .application-header {
+    position: absolute; top: 0; left: 0; right: 0; height: 106px;
+    margin: 0; padding: 15px 26px; min-height: 0;
+  }
+  .observatory-app .identity-details > summary strong { font-size: 22px; }
+  .observatory-app .theme-control label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .observatory-app #active-site-display { font-size: 12px; }
+  .observatory-app .topbar { height: 27px; min-height: 27px; padding: 0 22px; background: #030a14bb; }
+  .observatory-app .source-chip { font-size: 9px; }
+  .observatory-app .local-label { font-size: 9px; }
+  .observatory-app main { padding-inline: 20px; max-width: 1800px; }
+  .contact-experience main { display: grid; grid-template-columns: 166px minmax(0,1fr); gap: 0 12px; }
+  .contact-experience main > * { grid-column: 1/-1; min-width: 0; }
+  .contact-experience .page-heading { position: absolute; top: 106px; right: 20px; margin: 0; z-index: 2; }
+  .contact-experience #live-controls { position: absolute; top: 23px; right: 177px; width: min(465px,46%); margin: 0; z-index: 3; }
+  .contact-experience:has(.eq-status[data-state=responding]) #live-controls .connection-summary { display: none; }
+  .contact-experience #live-controls .profile-choice label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .contact-experience #live-controls .profile-choice { flex: 1; max-width: none; }
+  .contact-experience #live-controls .connection-summary { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .contact-experience #workspace-eyebrow { display: none; }
+  .contact-experience #workspace-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .contact-experience .operating-field { margin: 0; }
+  .contact-experience .operating-field select { min-height: 32px; padding-block: 4px; }
+  .contact-experience .observatory-heading { display: block; }
+  .contact-experience .profile-choice { min-width: 125px; max-width: 205px; }
+  .contact-experience .connection-summary { min-width: 130px; }
+  .contact-experience .connection-strip { padding: 8px 12px; gap: 10px; border-radius: 0; box-shadow: none; }
+  .contact-experience .connection-strip .profile-choice label { font-size: 8px; }
+  .contact-experience .connection-strip select { padding: 5px 8px; min-height: 36px; }
+  .contact-experience .connection-setup-link { font-size: 9px; }
+  .contact-experience .application-identity { max-width: 40%; padding-bottom: 16px; }
+  .contact-experience .application-header .theme-control { margin-left: auto; }
+  .contact-experience .eq-context { padding: 0; height: 0; }
+  .contact-experience #eq-site-context { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .contact-experience #eq-local-time { position: absolute; top: 81px; left: 26px; font-size: 9px; }
+  .contact-experience #eq-sky-context { position: absolute; top: 81px; left: 245px; font-size: 9px; }
+  .contact-experience .topbar { height: 36px; min-height: 36px; }
+  .contact-experience .topbar .local-label { display: none; }
+}
+
+.contact-experience .workspace {
+  background: linear-gradient(90deg, #020611a0, #02061128 48%, #02061170), linear-gradient(180deg, #02061170, #02061118 45%, #020611e8 92%), var(--console-scene);
+  background-size: cover; background-position: center top; background-attachment: fixed;
+}
+#contact-equipment {
+  --eq-cyan: var(--console-cyan); --eq-violet: var(--console-violet);
+  --eq-line: var(--border); --eq-amber: var(--console-amber);
+}
+.eq-context { padding: 6px 2px 10px; font-size: 10px; color: var(--muted); }
+.eq-heading { margin: 12px 0; gap: 16px; }
+.eq-heading h2 {
+  font-size: clamp(34px,3.3vw,52px); font-weight: 730; line-height: 1.03;
+  letter-spacing: -.04em; color: var(--text); text-shadow: 0 0 18px #9ccaff27;
+}
+.eq-heading .eyebrow { font-size: 10px; letter-spacing: .24em; }
+.eq-heading p { font-size: 12px; }
+.eq-status {
+  min-width: 270px; padding: 13px 18px; border-radius: 18px 4px;
+  border-color: var(--console-cyan); background: linear-gradient(110deg, #042430e8, #020b16ed);
+  box-shadow: inset 0 0 20px #4accff12, 0 0 16px #0bbcf329;
+}
+.eq-status strong { font-size: 20px; font-weight: 650; }
+.eq-status > span { width: 32px; height: 32px; font-size: 0; color: inherit; }
+.eq-status > span .instrument-icon { width: 32px; height: 32px; color: var(--muted); }
+.eq-status small { font-size: 10px; max-width: 260px; }
+.eq-status[data-state=responding] { background: linear-gradient(115deg, #063d32db, #031819e8); border-color: var(--good); }
+.eq-status[data-state=responding] .instrument-icon { color: var(--good); filter: drop-shadow(0 0 5px #6decaa55); }
+.eq-resource-strip { margin-bottom: 12px; border-radius: 0; background: #2c608666; border-color: #3c6e93; }
+.eq-resource-strip > span { padding: 8px 12px; background: #030c18e8; font-size: 12px; }
+.eq-resource-strip small { font-size: 9px; }
+.eq-main-grid { grid-template-columns: minmax(0,1fr) minmax(280px,1.3fr) minmax(0,1.04fr); gap: 15px; align-items: stretch; }
+
+/* Masked frames keep focus outlines and real content unclipped. */
+.eq-frame, .instrument-app .panel, .instrument-app .equipment-tile, .instrument-app .setup-panel {
+  isolation: isolate; position: relative; padding: 19px 18px; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none; min-width: 0;
+}
+.eq-frame::before, .instrument-app .panel::before, .instrument-app .equipment-tile::before, .instrument-app .setup-panel::before {
+  content: ''; position: absolute; inset: 0; width: auto; height: auto;
+  border: 0; border-radius: 0; opacity: 1; pointer-events: none; z-index: -1;
+  background: var(--console-frame); mask: url('/visual/console-frame.svg') center/100% 100% no-repeat;
+  filter: var(--console-halo);
+}
+.eq-frame::after, .instrument-app .panel::after, .instrument-app .equipment-tile::after, .instrument-app .setup-panel::after {
+  content: ''; position: absolute; inset: 2px; width: auto; height: auto; z-index: -2;
+  border: 0; background: var(--console-surface); opacity: 1; pointer-events: none;
+  clip-path: polygon(14px 0,calc(100% - 14px) 0,100% 14px,100% calc(100% - 14px),calc(100% - 14px) 100%,14px 100%,0 calc(100% - 14px),0 14px);
+}
+.eq-frame h3 { font-size: 18px; font-weight: 650; margin-bottom: 11px; letter-spacing: -.025em; color: var(--console-cyan); }
+.eq-frame h3 > span { display: inline-flex; }
+.eq-frame h3 .instrument-icon { width: 24px; height: 24px; color: inherit; stroke-width: 2.5; }
+.eq-frame dl > div { padding: 5px 0; font-size: 12px; border-color: color-mix(in srgb,var(--console-cyan) 22%,transparent); line-height: 1.6; }
+.eq-frame dl > div:nth-child(even) { background: linear-gradient(90deg, transparent, color-mix(in srgb,var(--console-cyan) 5%,transparent)); }
+.eq-frame dt { color: var(--muted); max-width: 43%; }
+.eq-frame dd { font-variant-numeric: tabular-nums; }
+.eq-frame dd > small { font-size: 8px; letter-spacing: .03em; }
+.eq-frame details { font-size: 11px; margin-top: 7px; }
+.eq-frame summary { min-height: 36px; }
+.eq-footnote { font-size: 10px; line-height: 1.5; margin-top: 8px; }
+
+/* Real model render above decorative optical assembly rings. No attitude scale. */
+.eq-telescope { min-height: 445px; margin: -16px -18px -7px; align-self: stretch; overflow: hidden; }
+.eq-telescope::before {
+  content: ''; position: absolute; inset: -10px -60px;
+  background: var(--console-scene) center 33%/auto 750px no-repeat;
+  mask-image: radial-gradient(ellipse closest-side, #000 20%, transparent 100%); opacity: .95; z-index: -2;
+}
+.eq-telescope .eq-orbit { display: none; }
+.eq-telescope > .eq-hud { position: absolute; inset: 5% 0 auto; width: 100%; max-width: none; height: 90%; color: var(--console-cyan); opacity: .9; z-index: 0; filter: none; }
+.eq-model-render { position: relative; width: 92%; height: 435px; object-fit: contain; z-index: 1; filter: drop-shadow(0 20px 13px #000b); }
+.eq-telescope #eq-model-art { width: 100%; height: 435px; max-width: none; }
+.eq-telescope:not(.model-ready) .eq-model-render { display: none; }
+.eq-telescope.model-ready #eq-model-art { display: none; }
+.eq-telescope figcaption { bottom: 3px; font-size: 9px; color: var(--muted); z-index: 2; }
+.eq-lower-grid { grid-template-columns: minmax(0,1fr) minmax(0,1.12fr) minmax(0,1.04fr); gap: 15px; margin-top: 15px; align-items: stretch; }
+.eq-health-body { gap: 14px; min-height: 170px; }
+.eq-health-dial {
+  position: relative; width: 112px; height: 112px; border: 0; isolation: isolate;
+  background: radial-gradient(circle, #082631 20%, #020a14 65%); box-shadow: inset 0 0 0 1px var(--border);
+}
+.eq-health-dial::before {
+  content: ''; position: absolute; inset: -3px; border-radius: 50%; z-index: -1;
+  background: conic-gradient(from 225deg, var(--good) var(--response-arc,0deg), var(--border) 0 270deg, transparent 270deg);
+  mask: radial-gradient(circle, transparent 60%, #000 61% 69%, transparent 70%);
+  filter: drop-shadow(0 0 4px #39e8b03b);
+}
+.eq-health-dial strong { font-size: 29px; font-weight: 600; letter-spacing: -.05em; }
+.eq-health li { font-size: 11px; line-height: 1.5; padding: 5px 0; }
+.eq-weather-values { grid-template-columns: repeat(4,minmax(0,1fr)); gap: 8px; }
+.eq-weather-values > div strong { font-size: 20px; letter-spacing: -.035em; }
+.eq-weather-values small { font-size: 10px; }
+.eq-weather-values > svg { height: 51px; margin-top: 0; background: repeating-linear-gradient(0deg, transparent 0 16px, var(--console-grid) 16px 17px); }
+.eq-weather-values polyline { stroke-width: 1.7; filter: drop-shadow(0 0 3px #31ceff50); }
+.eq-weather-actions { display: inline-flex; gap: 8px; margin-right: 10px; vertical-align: middle; }
+.eq-environment #eq-weather-consent:not([open]) { display: inline-block; margin-top: 0; vertical-align: middle; }
+.eq-weather-actions button { min-height: 36px; padding: 6px 9px; font-size: 10px; }
+.eq-capabilities li { padding: 6px 0; gap: 8px; font-size: 11px; line-height: 1.4; border-color: var(--border); }
+.eq-capabilities li > small { font-size: 9px; }
+.eq-actions { margin: 15px 0; padding: 17px 19px; gap: 9px; }
+.eq-actions::before, .eq-inspection::before { mask-image: url('/visual/console-rail-frame.svg'); }
+.eq-actions h3 { font-size: 15px; }
+.eq-actions :is(button, .button) { min-height: 46px; border-radius: 8px 3px; background: linear-gradient(140deg, #11273e, #07101f); font-size: 11px; padding: 10px 13px; }
+.eq-actions .primary-button { color: #021018; background: linear-gradient(120deg, #8fe9ff, #49bfe9); box-shadow: 0 0 15px #17bdff22; }
+.eq-action-icon { width: 20px; height: 20px; margin-right: 7px; color: currentColor; }
+.eq-inspection { margin: 15px 0; }
+.eq-inspection > summary { display: flex; align-items: center; min-height: 36px; cursor: pointer; }
+.eq-inspection > summary::before { content: '▸'; color: var(--console-cyan); margin-right: 10px; }
+.eq-inspection[open] > summary::before { content: '▾'; }
+.eq-inspection > summary h3 { margin: 0; flex: 1; font-size: 14px; }
+.eq-inspection > summary h3 small { font-size: 10px; }
+.eq-inspection #eq-capability-groups { margin-top: 12px; }
+
+/* Professional: a quiet scientific instrument, not a tinted space illustration. */
+:root[data-theme=mission-control] .contact-experience .workspace {
+  background: repeating-linear-gradient(0deg, transparent 0 79px, #90b8d609 79px 80px), var(--bg);
+}
+:root[data-theme=mission-control] :is(.eq-frame,.instrument-app .panel,.instrument-app .equipment-tile,.instrument-app .setup-panel)::before { mask: none; inset: 0; background: none; border: 1px solid #6f8595; }
+:root[data-theme=mission-control] :is(.eq-frame,.instrument-app .panel,.instrument-app .equipment-tile,.instrument-app .setup-panel)::after { clip-path: none; inset: 1px; }
+:root[data-theme=mission-control] .eq-frame h3 { padding-bottom: 9px; border-bottom: 1px solid #657c8d; font-size: 16px; }
+:root[data-theme=mission-control] .eq-status { border-radius: 2px; background: #162b32; box-shadow: none; }
+:root[data-theme=mission-control] .eq-heading h2 { font-weight: 550; text-shadow: none; letter-spacing: -.025em; }
+:root[data-theme=mission-control] .eq-resource-strip > span { background: #17232d; }
+:root[data-theme=mission-control] .eq-telescope::before { background: repeating-linear-gradient(0deg, transparent 0 39px, #a3c1d414 39px 40px), repeating-linear-gradient(90deg, transparent 0 39px, #a3c1d414 39px 40px); mask-image: radial-gradient(ellipse, #000, transparent 68%); }
+:root[data-theme=mission-control] .eq-model-render { filter: saturate(.25) drop-shadow(0 10px 10px #0006); }
+:root[data-theme=mission-control] .eq-hud { opacity: .22; }
+:root[data-theme=mission-control] .eq-hud .hud-detail { display: none; }
+:root[data-theme=mission-control] .eq-health-dial { background: var(--surface); }
+:root[data-theme=mission-control] .eq-actions :is(button, .button) { background: var(--elevated); border-radius: 2px; }
+:root[data-theme=mission-control] .eq-actions .primary-button { background: var(--accent); color: var(--bg); box-shadow: none; }
+:root[data-theme=mission-control] .instrument-app .nav-item.selected { background: #283d4d; box-shadow: inset 3px 0 var(--accent); border-color: var(--border); }
+
+/* Starship: warmer machined deck plates, teal instruments, no galactic panorama. */
+:root[data-theme=starship] .contact-experience .workspace { background: repeating-linear-gradient(130deg, transparent 0 59px, #61e1b809 59px 60px), var(--bg); }
+:root[data-theme=starship] .eq-frame h3 { border-left: 4px solid var(--console-violet); padding-left: 10px; }
+:root[data-theme=starship] .eq-model-render { filter: sepia(.15) saturate(.65) drop-shadow(0 14px 12px #000a); }
+:root[data-theme=starship] .eq-hud { color: #b9dbb4; }
+:root[data-theme=starship] .eq-status { background: #102a26; box-shadow: none; }
+:root[data-theme=starship] .eq-actions :is(button, .button) { background: var(--elevated); border-bottom: 3px solid #92794f; }
+:root[data-theme=starship] .eq-actions .primary-button { color: var(--bg); background: var(--accent); }
+
+/* Night mode: no photographs, no white product render, no glowing HUD. */
+:root[data-theme=red-night-vision] .instrument-app :is(.rail, .application-header, .topbar) { background: #090304; }
+:root[data-theme=red-night-vision] .instrument-app .rail .brand { background: #090304; }
+:root[data-theme=red-night-vision] .instrument-app .nav-item.selected { background: #20090c; box-shadow: inset 2px 0 var(--accent); border-color: #87474e; }
+:root[data-theme=red-night-vision] .contact-experience .workspace { background: var(--bg); }
+:root[data-theme=red-night-vision] :is(.eq-frame,.instrument-app .panel,.instrument-app .equipment-tile,.instrument-app .setup-panel)::before { mask: none; background: none; border: 1px solid #613439; }
+:root[data-theme=red-night-vision] :is(.eq-frame,.instrument-app .panel,.instrument-app .equipment-tile,.instrument-app .setup-panel)::after { inset: 1px; clip-path: none; background: #100506; }
+:root[data-theme=red-night-vision] .eq-frame h3 { border-bottom: 1px solid #4a2529; padding-bottom: 10px; font: 13px var(--instrument-font); text-transform: uppercase; letter-spacing: .08em; }
+:root[data-theme=red-night-vision] .eq-heading h2 { font-weight: 500; font-size: 36px; text-shadow: none; }
+:root[data-theme=red-night-vision] .eq-telescope { min-height: 350px; }
+:root[data-theme=red-night-vision] .eq-telescope::before, :root[data-theme=red-night-vision] .eq-hud, :root[data-theme=red-night-vision] .eq-model-render { display: none; }
+:root[data-theme=red-night-vision] .eq-telescope.model-ready #eq-model-art { display: block; height: 340px; filter: url('#night-technical-ink'); }
+:root[data-theme=red-night-vision] .eq-telescope #eq-model-art { filter: url('#night-technical-ink'); }
+:root[data-theme=red-night-vision] .eq-status, :root[data-theme=red-night-vision] .eq-status[data-state=responding] { background: #130708; border: 1px solid #87474e; border-radius: 2px; box-shadow: none; }
+:root[data-theme=red-night-vision] .eq-status[data-state=responding] :is(strong, .instrument-icon) { color: var(--good); filter: none; }
+:root[data-theme=red-night-vision] .eq-resource-strip { border-color: #613439; background: #613439; }
+:root[data-theme=red-night-vision] .eq-resource-strip > span { background: #100506; }
+:root[data-theme=red-night-vision] .eq-health-dial { background: #100506; }
+:root[data-theme=red-night-vision] .eq-health-dial::before, :root[data-theme=red-night-vision] .eq-weather-values polyline { filter: none; }
+:root[data-theme=red-night-vision] .eq-actions :is(button, .button) { background: #1b090b; border-color: #87474e; border-radius: 2px; box-shadow: none; }
+:root[data-theme=red-night-vision] .eq-actions .primary-button { background: #bb7373; color: #0b0304; }
+:root[data-theme=red-night-vision] .instrument-app .primary-button { background: #291014; color: var(--text); border-color: #9b565b; box-shadow: none; }
+:root[data-theme=red-night-vision] .eq-actions .primary-button { background: #291014; color: var(--text); }
+
+@media(min-width: 901px) and (max-width: 1190px) {
+  .observatory-app { --rail-width: 180px; }
+  .observatory-app .rail .brand { padding: 12px; font-size: 17px; }
+  .observatory-app .brand-mark .instrument-icon { width: 36px; height: 36px; }
+  .eq-main-grid { grid-template-columns: minmax(0,1fr) minmax(230px,1.1fr); }
+  .eq-telescope { grid-column: 2; grid-row: 1/3; margin-top: 0; }
+  .eq-live { grid-column: 1; }
+  .eq-lower-grid { grid-template-columns: 1fr 1fr; }
+  .eq-capabilities { grid-column: 1/-1; }
+  .eq-status { min-width: 230px; }
+  .contact-experience .connection-setup-link { display: none; }
+  .contact-experience #live-controls { width: 40%; right: 168px; top: 18px; }
+  .contact-experience #live-controls .connection-summary { display: none; }
+}
+@media(max-width: 900px) {
+  :root { scroll-padding-bottom: 80px; scroll-padding-top: 12px; }
+  .observatory-app .rail { width: auto; position: relative; padding: 10px 16px; border: 0; background: var(--surface); }
+  .observatory-app .rail .brand { font-size: 21px; }
+  .observatory-app .rail .brand small { display: none; }
+  .observatory-app .brand-mark .instrument-icon { width: 33px; height: 33px; }
+  .observatory-app .workspace { margin-left: 0; padding-top: 0; }
+  .observatory-app .rail nav {
+    position: fixed; z-index: 20; bottom: 0; inset-inline: 0; margin: 0; padding: 5px 4px max(5px,env(safe-area-inset-bottom));
+    width: auto; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); grid-template-columns: none;
+    background: var(--surface); border-top: 1px solid var(--control); gap: 2px;
+  }
+  .observatory-app .rail nav .nav-item { display: flex; flex-direction: column; justify-content: center; font-size: 9px; line-height: 1.2; gap: 4px; min-height: 48px; padding: 5px 2px; margin: 0; border: 0; }
+  .observatory-app .rail nav .nav-item span { display: inline-flex; }
+  .observatory-app .rail nav .instrument-icon { width: 20px; height: 20px; }
+  .observatory-app .rail-note { display: none; }
+  .observatory-app .topbar { height: 25px; min-height: 25px; padding-inline: 16px; }
+  .observatory-app .topbar .source-chip { font-size: 8px; }
+  .observatory-app .application-header { margin: 0 -16px 12px; padding: 18px 16px; min-height: 104px; align-items: center; }
+  .observatory-app #active-site-display { font-size: 10px; }
+  .observatory-app .identity-details > summary strong { font-size: 16px; }
+  .contact-experience main, .observatory-app main { padding: 0 16px 85px; }
+  .observatory-app .page-heading { margin: 14px 0; }
+  .observatory-app .page-heading h1 { font-size: 24px; }
+  .contact-experience .page-heading #workspace-eyebrow { display: none; }
+  .contact-experience .rail .brand { font-size: 17px; gap: 7px; }
+  .contact-experience .rail .brand-mark .instrument-icon { width: 29px; height: 29px; }
+  .contact-experience .page-heading { height: 0; margin: 0; }
+  .contact-experience #workspace-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .contact-experience .operating-field { position: absolute; top: -46px; right: 16px; margin: 0; }
+  .contact-experience .operating-field select { min-height: 44px; max-width: 125px; font-size: 11px; }
+  .contact-experience .connection-strip { padding: 10px; gap: 8px; border-radius: 2px; }
+  .contact-experience .profile-choice { flex: 1; flex-basis: auto; min-width: 0; max-width: none; }
+  .contact-experience .profile-choice label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .contact-experience .connection-strip .connection-summary { order: 3; flex-basis: 100%; font-size: 11px; }
+  .contact-experience .connection-strip #session-toggle { flex: 0 0 auto; min-height: 44px; max-width: 117px; }
+  .contact-experience .connection-setup-link { display: none!important; }
+  .contact-experience:has(.eq-status[data-state=responding]) .connection-summary { display: none; }
+  .eq-heading { flex-direction: column; gap: 12px; margin: 10px 0 13px; }
+  .eq-heading h2 { font-size: 32px; }
+  #contact-equipment { display: flex; flex-direction: column; }
+  .eq-context { order: 0; }
+  .eq-context #eq-site-context { display: none; }
+  .eq-heading { order: 1; margin-top: 5px; }
+  .eq-heading .eyebrow { display: none; }
+  .eq-heading #eq-model-line { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .eq-main-grid { order: 2; }
+  .eq-resource-strip { order: 3; margin-top: 10px; }
+  .eq-lower-grid { order: 4; }
+  .eq-actions { order: 5; }
+  .eq-inspection { order: 6; }
+  .eq-status { width: 100%; min-width: 0; }
+  .eq-context { font-size: 9px; line-height: 1.6; padding-bottom: 5px; gap: 4px 14px; }
+  .eq-status small { max-width: none; }
+  .eq-status strong { font-size: 17px; }
+  .eq-status { padding: 11px 13px; gap: 10px; }
+  .eq-status > span, .eq-status > span .instrument-icon { width: 26px; height: 26px; flex-shrink: 0; }
+  .eq-main-grid, .eq-lower-grid { display: flex; flex-direction: column; gap: 15px; }
+  .eq-telescope { order: -1; margin: -8px -10px 4px; width: calc(100% + 20px); min-height: 350px; max-height: none; }
+  .eq-model-render, .eq-telescope #eq-model-art { height: 335px; max-height: none; width: 90%; }
+  .eq-telescope > .eq-hud { height: 330px; top: 10px; width: 100%; }
+  .eq-telescope figcaption { font-size: 8px; }
+  .eq-resource-strip { grid-template-columns: 1fr 1fr; }
+  .eq-resource-strip > span:first-child { grid-column: 1/-1; }
+  .eq-resource-strip > span { padding: 9px; font-size: 11px; }
+  .eq-frame { width: 100%; padding: 20px; }
+  .eq-frame h3 { font-size: 19px; }
+  .eq-frame dl > div { padding: 7px 0; font-size: 12px; }
+  .eq-health-body { min-height: 145px; justify-content: space-around; }
+  .eq-health-dial { width: 105px; height: 105px; }
+  .eq-health li { font-size: 11px; }
+  .eq-weather-values { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .eq-weather-values > div strong { font-size: 27px; }
+  .eq-capabilities ul { display: block; }
+  .eq-capabilities li { font-size: 12px; padding: 9px 0; }
+  .eq-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .eq-actions h3 { grid-column: 1/-1; }
+  .eq-actions :is(button,.button) { justify-content: center; padding: 10px 8px; min-height: 48px; }
+  .eq-actions .primary-button { grid-column: 1/-1; }
+  .eq-actions .eq-action-icon { width: 17px; height: 17px; margin-right: 5px; }
+  #eq-capability-groups { grid-template-columns: 1fr; }
+  .eq-inspection > summary h3 small { display: none; }
+  .observatory-app .identity-details > summary, .eq-frame details > summary, .eq-inspection > summary { min-height: 44px; }
+  :root[data-theme=red-night-vision] .eq-telescope { min-height: 300px; }
+  :root[data-theme=red-night-vision] .eq-telescope.model-ready #eq-model-art { height: 290px; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .instrument-app *, .instrument-app *::before, .instrument-app *::after { animation: none!important; transition: none!important; scroll-behavior: auto!important; }
+  .contact-experience .workspace { background-attachment: scroll; }
+}
+@media(forced-colors:active) {
+  .instrument-app .application-header, .contact-experience .workspace { background: Canvas; }
+  .eq-frame, .instrument-app .panel, .instrument-app .equipment-tile, .instrument-app .setup-panel { border: 1px solid CanvasText; background: Canvas; }
+  .eq-frame::before, .eq-frame::after, .eq-hud, .eq-telescope::before,
+  .instrument-app .panel::before, .instrument-app .panel::after,
+  .instrument-app .equipment-tile::before, .instrument-app .equipment-tile::after,
+  .instrument-app .setup-panel::before, .instrument-app .setup-panel::after { display: none; }
+  .eq-status, .eq-resource-strip { border: 1px solid CanvasText; }
+}

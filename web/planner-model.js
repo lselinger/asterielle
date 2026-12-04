@@ -1,0 +1,276 @@
+// SPDX-FileCopyrightText: 2026 Lonny Selinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+import {newBrowserId} from '/browser-id.js';
+// Plan intent, storage and reviewed UI handoff. Catalogue/geometry requests only; no device adapters or execution methods.
+export const STORAGE_KEY = 'openseestar.planner';
+export const BACKUP_KEY = `${STORAGE_KEY}.backup`;
+export const FORMAT = 'openseestar-night-planner';
+export const ASSIGNMENTS = Object.freeze({
+  'demo-s30-pro': {label: 'Demo Observatory · S30 Pro', cameras: {tele: 'Synthetic telephoto'}},
+  'demo-s50': {label: 'Garden Observatory · S50', cameras: {tele: 'Synthetic telephoto'}},
+});
+const fail = message => { throw new Error(message); };
+const object = v => v && typeof v === 'object' && !Array.isArray(v);
+const exact = (v, keys) => object(v) && Object.keys(v).length === keys.length && keys.every(k => Object.hasOwn(v, k));
+const string = (v, max, required = false) => typeof v === 'string' && v.length <= max && (!required || v.trim().length > 0);
+const uuid = v => typeof v === 'string' && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
+const list = (v, max) => Array.isArray(v) && v.length <= max;
+const uniqueIds = rows => rows.every(r => uuid(r.id)) && new Set(rows.map(r => r.id)).size === rows.length;
+export const newId = () => newBrowserId();
+export const emptyState = () => ({schema_version: 1, revision: 0, sites: [], plans: [], favourites: [], selected_plan_id: null});
+
+export function appendTarget(state,target){
+ let plan=state.plans.find(p=>p.id===state.selected_plan_id);
+ if(!plan&&!state.plans.length){plan={id:newId(),name:'My first night',site_id:null,items:[]};state.plans.push(plan);state.selected_plan_id=plan.id;}
+ if(!plan)throw Error('Choose which existing plan should receive this target.');
+ plan.items.push({id:newId(),target_id:target.id,duration_minutes:30,notes:'',assignment:null});
+}
+
+export function validateCatalogue(data) {
+  if (data?.schema_version !== 1 || data.provenance?.licence !== 'CC-BY-SA-4.0'
+      || !list(data.targets, 100) || data.targets.length === 0) fail('Invalid local catalogue.');
+  const ids = new Set();
+  for (const t of data.targets) {
+    if (!/^NGC\d{4}$/.test(t.id) || ids.has(t.id) || !string(t.name, 100, true)
+        || !Array.isArray(t.identifiers) || !t.identifiers.length || !t.identifiers.every(v => string(v, 40, true))
+        || !Array.isArray(t.aliases) || !t.aliases.every(v => string(v, 100, true))
+        || !string(t.type, 20, true) || t.frame !== 'J2000'
+        || !Number.isFinite(t.ra_hours) || t.ra_hours < 0 || t.ra_hours >= 24
+        || !Number.isFinite(t.dec_degrees) || Math.abs(t.dec_degrees) > 90
+        || !string(t.ra_sexagesimal, 20, true) || !string(t.dec_sexagesimal, 20, true)) fail('Invalid target record in local catalogue.');
+    ids.add(t.id);
+  }
+  return data.targets;
+}
+
+export function validateSite(site) {
+  if (!(exact(site, ['id', 'name', 'latitude', 'longitude', 'timezone']) || exact(site, ['id', 'name', 'latitude', 'longitude', 'timezone', 'elevation_m'])) || !uuid(site.id)
+      || (Object.hasOwn(site,'elevation_m') && (!Number.isFinite(site.elevation_m)||site.elevation_m < -500||site.elevation_m > 9000))
+      || !string(site.name, 80, true) || !Number.isFinite(site.latitude) || Math.abs(site.latitude) > 90
+      || !Number.isFinite(site.longitude) || Math.abs(site.longitude) > 180
+      || !string(site.timezone, 80, true)) fail('Site needs a name, latitude −90…90, longitude −180…180 and a valid timezone.');
+  try { new Intl.DateTimeFormat('en', {timeZone: site.timezone}); }
+  catch { fail('Timezone is not recognized. Use an IANA name such as America/Regina or UTC.'); }
+  return site;
+}
+
+export function validateAssignment(value) {
+  if (value === null) return value;
+  if (!exact(value, ['device_ref', 'camera_ref']) || !Object.hasOwn(ASSIGNMENTS, value.device_ref)
+      || !Object.hasOwn(ASSIGNMENTS[value.device_ref].cameras, value.camera_ref)) {
+    fail('Assignment must reference a known simulated device and available camera.');
+  }
+  return value;
+}
+
+export function validateState(state, catalogue) {
+  if (!exact(state, ['schema_version', 'revision', 'sites', 'plans', 'favourites', 'selected_plan_id'])
+      || state.schema_version !== 1 || !Number.isSafeInteger(state.revision) || state.revision < 0
+      || !list(state.sites, 30) || !list(state.plans, 30) || !uniqueIds(state.sites) || !uniqueIds(state.plans)
+      || !list(state.favourites, catalogue.length)) fail('Unsupported or invalid planner schema. Existing saved data has not been replaced.');
+  const targetIds = new Set(catalogue.map(t => t.id));
+  const hasTarget = id => targetIds.has(id) || !!catalogue.hasPackedTarget?.(id);
+  state.sites.forEach(validateSite);
+  const siteIds = new Set(state.sites.map(s => s.id));
+  const itemIds = [];
+  for (const plan of state.plans) {
+    if (!(exact(plan, ['id', 'name', 'site_id', 'items']) || exact(plan, ['id', 'name', 'site_id', 'items', 'schedule'])) || !string(plan.name, 100, true)
+        || !(plan.site_id === null || siteIds.has(plan.site_id)) || !list(plan.items, 100) || !uniqueIds(plan.items)) fail('Invalid plan or site reference.');
+    if(Object.hasOwn(plan,'schedule'))validateSchedule(plan.schedule,plan.items);
+    for (const item of plan.items) {
+      if (!exact(item, ['id', 'target_id', 'duration_minutes', 'notes', 'assignment']) || !hasTarget(item.target_id)
+          || !Number.isInteger(item.duration_minutes) || item.duration_minutes < 1 || item.duration_minutes > 720
+          || !string(item.notes, 2000)) fail('Plan items need a catalogue target, 1–720 whole minutes and notes up to 2000 characters.');
+      validateAssignment(item.assignment);
+      itemIds.push(item.id);
+    }
+  }
+  if (new Set(itemIds).size !== itemIds.length || new Set(state.favourites).size !== state.favourites.length
+      || !state.favourites.every(hasTarget)
+      || !(state.selected_plan_id === null || state.plans.some(p => p.id === state.selected_plan_id))) fail('Invalid or duplicate planner references.');
+  if (new TextEncoder().encode(JSON.stringify(state)).length > 200000) fail('Planner workspace exceeds the 200 kB local limit.');
+  return state;
+}
+
+export function migrateState(input, catalogue) {
+  if (input?.schema_version === 0) {
+    // Only this explicit legacy shape is understood; migration is in memory first.
+    if (!exact(input, ['schema_version', 'sites', 'plans', 'favourites', 'selected_plan_id'])) fail('Unrecognized legacy planner schema.');
+    input = {...input, schema_version: 1, revision: 0};
+  }
+  return validateState(input, catalogue);
+}
+
+export function exportJSON(state, catalogue, includeSites = false) {
+  const copy = structuredClone(validateState(state, catalogue));
+  if (!includeSites) {
+    copy.sites = [];
+    copy.plans.forEach(plan => { plan.site_id = null;if(plan.schedule)plan.schedule.context.site=null; });
+  }
+  copy.revision = 0;
+  return JSON.stringify({format: FORMAT, schema_version: 1, data: copy});
+}
+
+export function importJSON(text, catalogue) {
+  if (typeof text !== 'string' || new TextEncoder().encode(text).length > 262144) fail('Import is limited to 256 KiB.');
+  let parsed;
+  try { parsed = JSON.parse(text); } catch { fail('The file is not valid JSON.'); }
+  if (!exact(parsed, ['format', 'schema_version', 'data']) || parsed.format !== FORMAT || parsed.schema_version !== 1) fail('This is not a supported Asterielle planner export.');
+  return structuredClone(validateState(parsed.data, catalogue));
+}
+
+export function mergeImport(current, imported, catalogue) {
+  const next = structuredClone(validateState(current, catalogue));
+  const incoming = structuredClone(validateState(imported, catalogue));
+  const sites = new Map();
+  for (const site of incoming.sites) {
+    const id = newId(); sites.set(site.id, id); next.sites.push({...site, id});
+  }
+  for (const plan of incoming.plans) {
+    const id = newId();
+    const entries=new Map(plan.items.map(item=>[item.id,newId()]));
+    next.plans.push({...plan, id, site_id: sites.get(plan.site_id) ?? null,
+      items: plan.items.map(item => ({...item, id: entries.get(item.id)})),
+      ...(plan.schedule?{schedule:{...plan.schedule,blocks:plan.schedule.blocks.map(block=>({...block,entry_id:entries.get(block.entry_id)}))}}:{})});
+    next.selected_plan_id = id;
+  }
+  next.favourites = [...new Set([...next.favourites, ...incoming.favourites])];
+  return validateState(next, catalogue);
+}
+
+export function createStore(storage, catalogue) {
+  let raw, state, writable = true, problem = '';
+  try {
+    raw = storage.getItem(STORAGE_KEY);
+    state = raw === null ? emptyState() : migrateState(JSON.parse(raw), catalogue);
+    if (raw !== null && JSON.parse(raw).schema_version === 0) {
+      storage.setItem(BACKUP_KEY, raw); // Retain original before any migration write.
+      const migrated = JSON.stringify(state);
+      storage.setItem(STORAGE_KEY, migrated);
+      raw = migrated;
+    }
+  } catch (error) {
+    state = emptyState(); writable = false;
+    problem = `Saved planner data could not be opened safely: ${error.message}. Storage is read-only; export/recover the original data before continuing.`;
+  }
+  return {
+    get state() { return structuredClone(state); },
+    get writable() { return writable; },
+    get problem() { return problem; },
+    original() { return raw; },
+    save(next) {
+      if (!writable) fail(problem);
+      const candidate = structuredClone(validateState(next, catalogue));
+      if (state.revision >= Number.MAX_SAFE_INTEGER) fail('Planner revision limit reached. Export before continuing.');
+      candidate.revision = state.revision + 1;
+      const encoded = JSON.stringify(candidate);
+      try {
+        if (storage.getItem(STORAGE_KEY) !== raw) fail('Planner changed in another tab. Reload before editing; no data was overwritten.');
+        // Individual localStorage writes are atomic. Backup failure prevents replacement.
+        if (raw !== null) storage.setItem(BACKUP_KEY, raw);
+        storage.setItem(STORAGE_KEY, encoded);
+      } catch (error) {
+        writable = false; problem = `Local save failed: ${error.message}. Previous saved state retained.`; fail(problem);
+      }
+      state = candidate; raw = encoded;
+      return structuredClone(state);
+    },
+  };
+}
+
+// Compact library identity manifest; planner schema and old target IDs are unchanged.
+export function validateLibraryManifest(data) {
+  if (data?.schema_version !== 1 || !list(data.target_ids, 50000) || !data.target_ids.length
+      || !data.target_ids.every(id => string(id, 100, true))
+      || new Set(data.target_ids).size !== data.target_ids.length) fail('Invalid library identity manifest.');
+  const ranges = data.hyg_id_ranges ?? [];
+  if (!Array.isArray(ranges) || ranges.length > 10000 || ranges.some((r, i) =>
+      !Array.isArray(r) || r.length !== 2 || !r.every(Number.isSafeInteger) ||
+      r[0] <= (ranges[i-1]?.[1] ?? 0) || r[1] < r[0])) fail('Invalid stellar identity ranges.');
+  const targets = data.target_ids.map(id => ({id}));
+  targets.total = Number.isSafeInteger(data.total) ? data.total : targets.length;
+  targets.hasPackedTarget = id => {
+    const match = typeof id === 'string' && /^HYG:([1-9][0-9]*)$/.exec(id);
+    return !!match && ranges.some(([start, end]) => Number(match[1]) >= start && Number(match[1]) <= end);
+  };
+  return targets;
+}
+
+// Presentation only. Stored durations and exposure precision are unchanged.
+export function formatDuration(seconds){
+ if(!Number.isFinite(seconds)||seconds<0)return 'Unavailable';
+ const raw=String(seconds);if(seconds<60||raw.includes('e'))return `${raw} s`;
+ const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,fraction=raw.split('.')[1],s=String(Math.floor(seconds)%60)+(fraction?'.'+fraction:'');
+ return [h?`${h} h`:'',m?`${m} min`:'',Number(s)?`${s} s`:''].filter(Boolean).join(' ');
+}
+
+// Browser-local planning context only. Never execution permission or device state.
+const WINDOW_KEY='openseestar.observing-windows.v1';
+const signature=site=>JSON.stringify(site??null);
+function windows(){try{const raw=localStorage.getItem(WINDOW_KEY);if(raw?.length>200000)return {};const v=JSON.parse(raw);return v?.version===1&&v.plans&&typeof v.plans==='object'?v.plans:{};}catch{return {};}}
+export function readWindowIntent(planId,site){const v=windows()[planId];return v&&v.site===signature(site)&&v.intent&&typeof v.intent==='object'?v.intent:null;}
+export function saveWindowIntent(planId,site,intent){if(!planId)return false;try{const plans=windows();plans[planId]={site:signature(site),intent};localStorage.setItem(WINDOW_KEY,JSON.stringify({version:1,plans:Object.fromEntries(Object.entries(plans).slice(-30))}));return true;}catch{/* Existing plans are never modified by optional window preferences. */return false;}}
+export function captureHref(plan,item){return '/imaging?plan='+encodeURIComponent(plan.id)+'&entry='+encodeURIComponent(item.id)+'&target='+encodeURIComponent(item.target_id)+'#capture';}
+export function windowSummary(window,minutes){
+ if(!window||!Number.isFinite(window.duration_minutes))return 'Observing window unavailable. Set a site and window in the originating plan; no target time was shortened.';
+ return `${formatDuration(window.duration_minutes*60)} elapsed observing window · ${window.timezone}. ${minutes>window.duration_minutes?'Advisory: target integration exceeds this window. Your goal is unchanged.':'Integration is exposure-only; settling, downloads, darkness and obstruction constraints need separate review.'}`;
+}
+export async function loadPlanContext(api,params){
+ const store=createStore(localStorage,validateLibraryManifest(await api('/api/catalogue/v1/manifest')));
+ const state=store.state,plan=state.plans.find(p=>p.id===params.get('plan')),item=plan?.items.find(i=>i.id===params.get('entry'));
+ if(!item||params.get('target')&&params.get('target')!==item.target_id)throw Error('The exact plan entry is missing or changed. Return to the plan and choose it again');
+ let site=state.sites.find(s=>s.id===plan.site_id)||null;
+ if(!site)try{const data=await api('/api/settings/v1');site=data.config?.sites?.find(s=>s.id===data.config.active_site_id)||null;}catch{}
+ const intent=readWindowIntent(plan.id,site);let window=null;
+ if(intent&&site)try{
+  const response=await fetch('/api/visibility/v1/window',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({site:{latitude:site.latitude,longitude:site.longitude,timezone:site.timezone,...(site.elevation_m===undefined?{}:{elevation_m:site.elevation_m})},window:intent}),signal:AbortSignal.timeout(10000)});
+  const data=await response.json();if(response.ok&&data.source==='calculated'&&data.physical_control===false)window=data;
+ }catch{/* Missing calculation never implies a usable observing window. */}
+ return {plan,item,window,allocation:plan.schedule?.blocks.find(b=>b.entry_id===item.id)||null};
+}
+
+
+// Explicit proposed occupancy; never telescope execution or inferred Phase 1 intent.
+export function validateSchedule(schedule,items){
+ const iso=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(value)&&Number.isFinite(Date.parse(value));
+ const c=schedule?.context;
+ if(!exact(schedule,['version','context','blocks'])||schedule.version!==1||!exact(c,['site','start_utc','end_utc','minimum_altitude','sectors'])||!iso(c.start_utc)||!iso(c.end_utc)||Date.parse(c.end_utc)<=Date.parse(c.start_utc)||Date.parse(c.end_utc)-Date.parse(c.start_utc)>2880*60000||!Number.isFinite(c.minimum_altitude)||c.minimum_altitude<0||c.minimum_altitude>90||!list(c.sectors,8)||new Set(c.sectors).size!==c.sectors.length||c.sectors.some(s=>!['N','NE','E','SE','S','SW','W','NW'].includes(s))||!list(schedule.blocks,100))fail('Invalid proposed schedule context.');
+ if(c.site!==null){if(!object(c.site)||Object.keys(c.site).some(k=>!['latitude','longitude','timezone','elevation_m'].includes(k))||!Number.isFinite(c.site.latitude)||Math.abs(c.site.latitude)>90||!Number.isFinite(c.site.longitude)||Math.abs(c.site.longitude)>180||!string(c.site.timezone,80,true)||('elevation_m'in c.site&&(!Number.isFinite(c.site.elevation_m)||c.site.elevation_m< -500||c.site.elevation_m>9000)))fail('Invalid schedule site binding.');try{new Intl.DateTimeFormat('en',{timeZone:c.site.timezone});}catch{fail('Invalid schedule timezone.');}}
+ const ids=new Set(items.map(i=>i.id)),used=new Set();
+ for(const b of schedule.blocks){if(!exact(b,['entry_id','start_utc','end_utc'])||!ids.has(b.entry_id)||used.has(b.entry_id)||!iso(b.start_utc)||!iso(b.end_utc)||Date.parse(b.end_utc)-Date.parse(b.start_utc)<60000||Date.parse(b.end_utc)-Date.parse(b.start_utc)>2880*60000)fail('Invalid schedule block or plan-entry reference.');used.add(b.entry_id);}
+ const problems=scheduleConflicts(schedule);
+ if(problems.length)fail('Proposed schedule has overlapping or out-of-window blocks.');
+ return schedule;
+}
+export function scheduleConflicts(schedule){
+ const blocks=[...schedule.blocks].sort((a,b)=>Date.parse(a.start_utc)-Date.parse(b.start_utc)),errors=[];
+ for(let i=0;i<blocks.length;i++){const a=blocks[i],start=Date.parse(a.start_utc),end=Date.parse(a.end_utc);
+  if(start<Date.parse(schedule.context.start_utc)||end>Date.parse(schedule.context.end_utc))errors.push({kind:'outside_window',entries:[a.entry_id]});
+  for(let j=i+1;j<blocks.length&&Date.parse(blocks[j].start_utc)<end;j++)errors.push({kind:'overlap',entries:[a.entry_id,blocks[j].entry_id]});
+ }return errors;
+}
+export function scheduleGaps(schedule){
+ const start=Date.parse(schedule.context.start_utc),end=Date.parse(schedule.context.end_utc),gaps=[];let cursor=start;
+ for(const b of [...schedule.blocks].sort((a,b)=>Date.parse(a.start_utc)-Date.parse(b.start_utc))){const a=Math.max(start,Date.parse(b.start_utc)),z=Math.min(end,Date.parse(b.end_utc));if(z<=a)continue;if(a>cursor)gaps.push([cursor,a]);cursor=Math.max(cursor,z);}
+ if(cursor<end)gaps.push([cursor,end]);return gaps;
+}
+export function intersectIntervals(a,b){const out=[];for(const x of a)for(const y of b){const start=Math.max(x[0],y[0]),end=Math.min(x[1],y[1]);if(end>start)out.push([start,end]);}return out;}
+export function longestClearDarkSeconds(visibility, observing) {
+ const {resolved,solar}=observing;
+ if(visibility?.obstruction?.profile_state!=='measured'||!resolved||solar?.status!=='calculated')return null;
+ const start=Date.parse(resolved.start.utc),end=Date.parse(resolved.end.utc);
+ if(start<Date.parse(solar.range_start.utc)||end>Date.parse(solar.range_end.utc))return null;
+ const intervals=rows=>rows.map(i=>[Date.parse(i.start.utc),Date.parse(i.end.utc)]);
+ const clear=intervals(visibility.obstruction.intervals.filter(i=>i.state==='clear'));
+ const dark=intervals(solar.thresholds.astronomical.below_intervals);
+ const opportunities=intersectIntervals(intersectIntervals(clear,dark),[[start,end]]);
+ return Math.max(0,...opportunities.map(([a,b])=>(b-a)/1000));
+}
+export function suggestScheduleSlot(schedule,visibility,darkness,minutes){
+ const candidates=intersectIntervals(intersectIntervals(scheduleGaps(schedule),visibility),darkness),duration=minutes*60000;
+ for(const [a,b]of candidates){const start=Math.ceil(a/60000)*60000;if(start+duration<=b)return [start,start+duration];}return null;
+}
+export function repackSchedule(schedule,order){
+ const copy=structuredClone(schedule),map=new Map(copy.blocks.map(b=>[b.entry_id,b]));let cursor=Math.min(...copy.blocks.map(b=>Date.parse(b.start_utc)));
+ for(const id of order){const b=map.get(id);if(!b)continue;const duration=Date.parse(b.end_utc)-Date.parse(b.start_utc);b.start_utc=new Date(cursor).toISOString();cursor+=duration;b.end_utc=new Date(cursor).toISOString();}return copy;
+}

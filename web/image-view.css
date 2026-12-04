@@ -1,0 +1,12 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* A landscape presentation window; source pixels/coordinates are never rewritten. */
+body.app-shell .image-view-viewport{position:relative;isolation:isolate;overflow:hidden;background:#000;aspect-ratio:16/10;width:100%;max-height:70vh;min-height:160px}
+body.app-shell .image-view-viewport img.scientific-media,body.app-shell .image-view-viewport>img{position:absolute;top:50%;left:50%;max-width:none;max-height:none;object-fit:contain;margin:0;border:0;border-radius:0;transform-origin:center}
+body.app-shell .image-view-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0;color:var(--muted)}
+body.app-shell .image-view-tools button{min-height:44px;font:inherit;padding:8px 12px;cursor:pointer;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px}
+body.app-shell .image-view-tools output{font-size:12px}body.app-shell :is(.image-view-viewport,.image-view-tools)[hidden]{display:none}
+body.app-shell .image-view-shell[hidden]{display:none}.image-view-caption{display:none}.image-view-viewport:focus-visible{outline:2px solid var(--accent);outline-offset:3px}.image-view-viewport img{user-select:none}
+body.app-shell .image-view-shell:fullscreen{display:flex;flex-direction:column;background:#000;color:var(--text);padding:8px;box-sizing:border-box;width:100%;height:100%}
+body.app-shell .image-view-shell:fullscreen .image-view-viewport{flex:1;min-height:0;max-height:none;aspect-ratio:auto}
+body.app-shell .image-view-shell:fullscreen .image-view-caption{display:block;margin:0 0 6px;font-size:13px;max-height:18vh;overflow:auto}

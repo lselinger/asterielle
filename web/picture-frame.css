@@ -1,0 +1,58 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.picture-frame{position:relative;box-sizing:content-box;display:block;width:min(calc(100% - 10px),calc((100dvh - 6rem)*var(--picture-ratio, .5625)));padding:4px;border:1px solid var(--line,#496377);border-radius:3px;background:var(--panel,#101a24);margin-inline:auto;overflow-anchor:none}
+.picture-stage{position:relative;overflow:hidden;background:#101a24;touch-action:pan-y}
+.picture-stage.picture-zoomed{touch-action:none;cursor:grab}
+.picture-stage canvas{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:contain}
+.picture-frame [hidden]{display:none!important}
+.picture-placeholder{position:absolute;inset:0;display:grid;place-items:center;padding:1rem;text-align:center;color:#b9c8d1}
+.picture-trigger{position:absolute;inset:9px 9px auto auto;min-width:2rem;min-height:2rem;opacity:0;background:#172836;color:#e9f7ff;border:1px solid #547384;border-radius:4px}
+.picture-frame:hover .picture-trigger,.picture-frame:focus-within .picture-trigger,.picture-trigger[aria-expanded=true]{opacity:1}
+@media (hover:none){.picture-trigger{opacity:.8}}
+.picture-menu{position:absolute;z-index:4;inset:42px 9px auto auto;width:min(16rem,calc(100% - 18px));max-height:calc(100% - 50px);overflow:auto;display:grid;gap:.3rem;padding:.45rem;box-sizing:border-box;background:#172633;color:#f1f6fa;border:1px solid #547384;border-radius:5px;box-shadow:0 8px 28px #0008}
+.picture-menu :is(button,select){min-height:1.8rem;color:inherit;background:#253b4b;border:1px solid #547384;border-radius:3px}
+.picture-menu input{width:100%;margin:0}
+.picture-menu-top,.picture-tools{display:flex;align-items:center;gap:.25rem;flex-wrap:wrap}
+.picture-menu-top select{flex:1;min-width:0}
+.picture-tools button{padding:.2rem .44rem}
+.picture-tools [aria-label^="Rotate"],.picture-tools [aria-label^="Zoom"]{min-width:1.8rem}
+.picture-menu .popover-pin{padding:.12rem .35rem}
+.picture-menu .popover-pin svg{display:block;width:1rem;height:1rem;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.picture-popout{margin:0;min-height:100dvh;display:grid;place-items:center;background:#0a1016;color:#e9f7ff;font:14px system-ui}
+.picture-popout .picture-frame{width:min(calc(100vw - 10px),calc((100dvh - 10px)*var(--picture-ratio, .5625)))}
+
+.picture-popout .popover-pin[aria-pressed=true]{border-color:#45e0ef;background:#123d4a}
+
+.picture-source-picker{display:grid;gap:.3rem;min-width:0}
+.picture-source-picker [hidden]{display:none!important}
+.picture-source-picker :is(input,select){box-sizing:border-box;width:100%;min-width:0}
+.picture-source-picker small{display:block}
+.picture-share summary,.picture-menu .wb-image-picker summary{cursor:pointer;padding:.2rem}
+.picture-exports,.picture-file-exports{display:grid;gap:.25rem}
+.picture-exports a{
+ display:block;padding:.3rem .4rem;border:1px solid var(--border,#547384);border-radius:4px;
+ color:inherit;background:var(--surface,#253b4b);text-decoration:none;
+}
+.picture-exports a:hover,.picture-exports a:focus-visible{outline:1px solid var(--focus,#83dbed)}
+.picture-menu .wb-image-picker>a{display:block;margin-top:.25rem;text-decoration:none}
+:root[data-theme=red-night-vision] :is(.picture-menu,.picture-trigger,.picture-placeholder){
+ color:var(--text,#e09689);background:var(--surface,#250b0b);border-color:var(--border,#80403a);
+}
+:root[data-theme=red-night-vision] .picture-menu :is(button,select,input){
+ color:var(--text,#e09689);background:var(--elevated,#3b1010);border-color:var(--border,#80403a);
+}
+
+.picture-identity{
+ position:absolute;inset:auto 5px 5px;background:var(--bg,#101a24);color:var(--text,#e8eef6);
+ width:fit-content;max-width:calc(100% - 10px);box-sizing:border-box;padding:.2rem .4rem;
+ border-radius:0 4px 0 0;font: .75rem/1.35 system-ui;overflow-wrap:anywhere;pointer-events:none
+}
+.picture-session-identity{font-weight:650;color:var(--text);overflow-wrap:anywhere}
+:root[data-theme=red-night-vision] .picture-popout,
+:root[data-theme=red-night-vision] .picture-frame :is(.picture-stage,.picture-menu,.picture-trigger,.picture-menu button,.picture-menu select){
+ background:var(--surface,#191615);color:var(--text,#d4bfb0);border-color:var(--border,#5c3d3a)
+}
+.picture-frame[data-full-colour]::after{
+ content:"Full colour on";position:absolute;inset:5px auto auto 5px;pointer-events:none;
+ background:var(--bg,#191615);color:var(--warn,#e6b296);padding:.2rem .4rem;font:.75rem system-ui
+}

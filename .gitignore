@@ -1,0 +1,35 @@
+__pycache__/
+*.py[cod]
+.venv/
+.wheelhouse/
+
+.openseestar/
+.asterielle/
+.venv-build-*/
+/.venv
+/.openseestar
+/.acceptance-profiles/
+
+# Local review/configuration and generated packaging output.
+/crypto-artifacts.review.json
+/.env
+/.env.*
+/.aws/
+/.codex/
+/.agents/
+/build/
+/dist/
+/docs/design/open-seestar-visual-target.png
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+
+# Original local hardware ledgers. Publication copies live under docs/evidence/.
+/docs/alpaca-discovery-attempts.jsonl
+/docs/phase-1ab-live-attempt.jsonl
+/docs/phase-1ac-stage-al-attempt.jsonl
+/docs/phase-1v-attempts.jsonl
+/docs/phase-1w-live-attempt.jsonl
+/docs/phase-1z-alpaca-attempts.jsonl
+/docs/phase-1z-alpaca-enabled-attempts.jsonl

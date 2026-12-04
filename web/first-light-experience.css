@@ -1,0 +1,165 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* M007 Stage B: atmosphere stays in the shell; these are task surfaces only. */
+body.app-shell .journey-details{min-width:0;margin-block:12px;border-top:1px solid var(--border)}
+.journey-details>summary{padding:12px 0;min-height:44px;color:var(--accent);cursor:pointer;font-size:14px}
+.journey-details>div{min-width:0}
+body.app-shell .home-overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,1fr);gap:20px;margin-bottom:24px}
+body.app-shell .home-overview .observatory-now{margin:0;height:100%}
+body.app-shell .home-overview #environment-standalone{margin:0}
+body.app-shell .home-overview #environment-standalone>.eq-environment{height:100%;margin:0}
+body.app-shell .home-overview .observatory-now h2{font-size:clamp(24px,2.4vw,34px);line-height:1.18;max-width:20ch}
+body.app-shell .home-overview .observatory-now p{font-size:14px}
+body.app-shell .home-overview .task-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+body.app-shell .home-overview .task-actions .button{font-size:13px;justify-content:flex-start;padding:10px}
+body.app-shell .home-overview .weather-clear{gap:4px 14px}
+body.app-shell .home-overview .weather-clear span{font-size:13px;max-width:21ch}
+body.app-shell .home-overview .weather-hourly svg{max-height:145px;margin:8px 0}
+body.app-shell .home-overview .weather-source-details{margin-top:12px}
+body.app-shell .home-discovery{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(220px,1fr);gap:28px;padding:24px;margin-bottom:20px}
+body.app-shell .home-discovery h2{font-size:27px;margin:4px 0 8px}
+body.app-shell .home-discovery p{margin-block:8px;font-size:14px}
+.discovery-feature{display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,1fr);gap:20px;margin-top:22px;align-items:start}
+.discovery-feature h3{font-size:22px;margin:4px 0 14px}
+body.app-shell .discovery-art .target-picture{margin:0;display:block;width:100%}
+body.app-shell .discovery-art img{width:100%;height:150px;object-fit:contain;border-radius:5px;background:#050505}
+body.app-shell :is(.discovery-art,.capture-target-art) figcaption{font-size:10px;line-height:1.5;overflow-wrap:anywhere;color:var(--muted);margin-top:8px}
+body.app-shell :is(.discovery-art,.capture-target-art) figcaption summary{font-size:11px;min-height:32px;padding-block:8px;cursor:pointer}
+.discovery-tasks{display:flex;flex-direction:column;justify-content:center;gap:8px}
+body.app-shell .discovery-task{display:grid;grid-template-columns:1fr auto;gap:6px 10px;padding:18px 0;border-bottom:1px solid var(--border);text-decoration:none;color:var(--text);min-height:76px}
+.discovery-task strong{font-size:16px;font-weight:600}
+.discovery-task .muted{font-size:13px;grid-column:1}
+.discovery-task .task-arrow{grid-column:2;grid-row:1/3;align-self:center;color:var(--accent);font-size:20px}
+.discovery-task:hover strong{text-decoration:underline;text-underline-offset:4px}
+body.app-shell .home-preview-state{display:flex;align-items:center;flex-wrap:wrap;gap:8px 24px;padding:12px 0 24px;margin-bottom:12px;border-bottom:1px solid var(--border)}
+.home-preview-state h2{font-size:17px;margin:0}
+.home-preview-state p{flex:1 1 280px;margin:0;font-size:13px}
+.home-preview-state .button{font-size:13px}
+.target-no-photo{display:grid;place-content:center;min-height:100px;text-align:center;padding:16px;color:var(--muted);font-size:12px;background:radial-gradient(ellipse at 50% 65%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 65%)}
+.target-no-photo:before{content:'✧';font-size:36px;color:var(--accent);line-height:1.4}
+/* Explore cards retain the established image/identity/actions geometry. */
+body.app-shell[data-task=explore] .catalogue-panel{padding:24px}
+body.app-shell[data-task=explore] .task-intro{margin-top:0;max-width:60ch}
+body.app-shell[data-task=explore] .target-card{grid-template-columns:156px minmax(0,1fr);column-gap:20px;align-content:start;padding-block:22px;border-color:color-mix(in srgb,var(--border) 60%,transparent)}
+body.app-shell[data-task=explore] .target-card:not(.has-picture){grid-template-columns:minmax(0,1fr)}
+body.app-shell[data-task=explore] .target-card h3{font-size:23px;line-height:1.2;letter-spacing:-.02em;margin-top:2px}
+body.app-shell[data-task=explore] .target-info>.small{font-size:12px}
+body.app-shell[data-task=explore] .target-card .object-type{font-size:14px;color:var(--muted)}
+body.app-shell[data-task=explore] .target-card .target-picture{width:156px;max-width:100%;margin:0}
+body.app-shell[data-task=explore] .target-card .target-picture img{width:156px;height:156px;object-fit:contain}
+body.app-shell[data-task=explore] .target-card figcaption{font-size:10px;line-height:1.5}
+body.app-shell[data-task=explore] .target-card details>summary{min-height:36px;padding-block:8px;font-size:12px;cursor:pointer}
+body.app-shell[data-task=explore] .target-card .target-actions{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+body.app-shell[data-task=explore] .target-actions :is(button,.button){font-size:12px;min-height:44px}
+body.app-shell[data-task=explore] .target-actions a{background:var(--elevated);color:var(--text)}
+/* Capture is a planning canvas first; existing execution tools stay contextual. */
+body.app-shell[data-task=capture] .imaging-grid{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:start}
+body.app-shell[data-task=capture] .imaging-settings{padding:24px}
+body.app-shell[data-task=capture] .imaging-settings>h2{font-size:23px;margin-bottom:20px}
+.capture-target-context{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:20px;align-items:start;margin-bottom:12px}
+.capture-target-art:empty{display:none}
+.capture-target-context:has(.capture-target-art:empty){grid-template-columns:minmax(0,1fr)}
+body.app-shell .capture-target-art .target-picture{margin:0;width:100%}
+body.app-shell .capture-target-art img{display:block;width:100%;max-height:180px;object-fit:contain;border-radius:5px;background:#050505}
+body.app-shell .capture-target-copy .tag{display:inline-block;font-size:9px;text-align:left;white-space:normal}
+.capture-target-copy h3{font-size:26px;line-height:1.15;margin:12px 0 8px;letter-spacing:-.02em}
+body.app-shell .capture-target-copy button{font-size:12px;min-height:36px;padding:8px 0;background:none;border:0;margin-right:16px;color:var(--accent);text-decoration:underline;text-underline-offset:4px}
+body.app-shell .capture-camera-brief{color:var(--muted);font-size:12px;padding-block:10px;border-bottom:1px solid var(--border)}
+body.app-shell .duration-intent{margin:20px 0 12px;gap:12px}
+.time-presets{display:flex;gap:8px;flex-wrap:wrap}
+body.app-shell .time-presets button{flex:1 1 70px;min-height:44px;padding:10px;color:var(--text);background:var(--surface);border:1px solid var(--border)}
+body.app-shell .time-presets button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 15%,var(--surface));color:var(--accent)}
+body.app-shell .duration-intent>label{font-size:13px;max-width:340px}
+body.app-shell .duration-intent input[type=number]{font-size:24px;margin-top:6px}
+body.app-shell .duration-intent output{font-size:15px;line-height:1.5}
+body.app-shell .duration-intent .small{font-size:12px}
+body.app-shell .plan-time-save{padding-bottom:8px}
+body.app-shell .plan-time-save .primary-button{width:auto;min-height:44px;margin:8px 12px 8px 0}
+body.app-shell .plan-time-save>a{font-size:13px}
+body.app-shell .plan-time-save>p{font-size:13px;margin:8px 0}
+body.app-shell[data-task=capture] .imaging-title{margin-bottom:12px}
+body.app-shell[data-task=capture] .imaging-title>div>p:not(.eyebrow){font-size:14px}
+body.app-shell[data-task=capture] .task-subnav{margin-block:12px}
+body.app-shell[data-task=capture] .task-source{margin-bottom:18px;gap:8px 18px;align-items:center}
+body.app-shell[data-task=capture] .task-source .journey-details{border:0;margin:0;flex:1 1 230px}
+body.app-shell[data-task=capture] .task-source label{max-width:360px;flex:1 1 220px}
+body.app-shell[data-task=capture] .scientific-viewer:has(#display-content[hidden]) #display-follow{margin-top:12px}
+body.app-shell[data-task=capture] .scientific-viewer:has(#display-content[hidden])>label{font-size:12px}
+body.app-shell[data-task=capture] .scientific-viewer:has(#display-content[hidden]) #display-intro{font-size:13px}
+body.app-shell[data-task=capture] .imaging-grid:has(#display-content:not([hidden])){grid-template-columns:minmax(310px,.85fr) minmax(0,1.4fr)}
+@media(min-width:1700px){body.app-shell .home-discovery{grid-template-columns:minmax(0,2fr) minmax(260px,1fr)}body.app-shell .discovery-art img{height:210px}body.app-shell[data-task=explore] .catalogue-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1100px){body.app-shell .home-overview{grid-template-columns:minmax(0,1fr)}body.app-shell .home-discovery{grid-template-columns:minmax(0,1fr)}.discovery-tasks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}body.app-shell .discovery-task{padding:14px 8px}body.app-shell[data-task=explore] .target-card{grid-template-columns:110px minmax(0,1fr);column-gap:14px}body.app-shell[data-task=explore] .target-card .target-picture,body.app-shell[data-task=explore] .target-card .target-picture img{width:110px}body.app-shell[data-task=explore] .target-card .target-picture img{height:110px}}
+@media(max-width:850px){body.app-shell[data-task=capture] .imaging-grid,body.app-shell[data-task=capture] .imaging-grid:has(#display-content:not([hidden])){grid-template-columns:minmax(0,1fr)}body.app-shell[data-task=explore] .catalogue-list{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:500px){body.app-shell .home-overview{gap:14px;margin-bottom:16px}body.app-shell .home-overview .task-actions{grid-template-columns:minmax(0,1fr)}body.app-shell .home-discovery,body.app-shell[data-task=explore] .catalogue-panel,body.app-shell[data-task=capture] .imaging-settings{padding:18px}.discovery-feature{grid-template-columns:minmax(0,1fr);gap:14px}.discovery-tasks{display:flex}.discovery-feature h3{font-size:22px}body.app-shell .discovery-art img{height:160px}body.app-shell .home-discovery{gap:14px}body.app-shell .home-discovery h2{font-size:25px}.capture-target-context{grid-template-columns:minmax(0,1fr);gap:12px}.capture-target-copy h3{font-size:25px}body.app-shell .capture-target-art img{max-height:145px}body.app-shell .capture-target-art figcaption{font-size:10px}body.app-shell[data-task=explore] .target-card{grid-template-columns:84px minmax(0,1fr);gap:12px}body.app-shell[data-task=explore] .target-card h3{font-size:20px}body.app-shell[data-task=explore] .target-card .target-picture,body.app-shell[data-task=explore] .target-card .target-picture img{width:84px}body.app-shell[data-task=explore] .target-card .target-picture img{height:84px}}
+body.app-shell[data-task=capture] .capture-target-context{grid-template-columns:minmax(0,.7fr) minmax(0,1.5fr);gap:18px}
+body.app-shell[data-task=capture] .capture-target-context:has(.capture-target-art:empty){grid-template-columns:minmax(0,1fr)}
+body.app-shell[data-task=capture] .capture-target-art img{height:118px;object-fit:contain}
+body.app-shell[data-task=capture] .capture-target-art figcaption summary{min-height:28px;padding-block:5px}
+body.app-shell[data-task=capture] .capture-camera-brief{margin-block:6px;padding-block:8px}
+@media(max-width:500px){body.app-shell[data-task=capture] .capture-target-context{grid-template-columns:minmax(0,1fr)}body.app-shell[data-task=capture] .capture-target-art img{height:125px}}
+/* Forecast depth is contextual; current source/freshness and weather stay visible. */
+body.app-shell .home-overview{align-items:start}
+body.app-shell .home-overview .observatory-now,body.app-shell .home-overview #environment-standalone>.eq-environment{height:auto}
+body.app-shell .home-overview .eq-weather-values{gap:14px;grid-template-columns:repeat(3,minmax(0,1fr))}
+body.app-shell .home-overview .weather-clear strong{font-size:32px;font-family:inherit}
+body.app-shell .home-overview .eq-weather-values .weather-clear{gap:4px 12px}
+body.app-shell .weather-forecast-disclosure{grid-column:1/-1;min-width:0}
+.weather-forecast-disclosure>summary{font-size:13px;color:var(--accent);min-height:44px;padding-block:12px;cursor:pointer}
+body.app-shell[data-task=explore] #planner-status:not(.warning){padding:8px 0;background:none;border:0;font-size:12px;line-height:1.5;margin-block:0 16px}
+body.app-shell[data-task=explore] .catalogue-panel>.panel-heading .eyebrow{display:none}
+body.app-shell[data-task=explore] .catalogue-panel>.panel-heading h2{font-size:20px}
+body.app-shell[data-task=explore] .task-intro{font-size:14px;margin-bottom:16px;color:var(--muted)}
+body.app-shell[data-task=explore] #identity-message{font-size:12px;margin-block:8px}
+body.app-shell[data-task=explore] .task-shortcuts{margin-block:12px;gap:8px}
+body.app-shell[data-task=explore] .task-shortcuts button{min-height:40px;font-size:13px}
+body.app-shell[data-task=explore] .explore-tools{margin-block:8px 0;font-size:13px;grid-column:1/-1}
+.explore-tools>summary{min-height:44px;padding-block:12px;cursor:pointer;color:var(--accent)}
+@media(max-width:500px){body.app-shell .home-overview .eq-weather-values{grid-template-columns:repeat(2,minmax(0,1fr))}}
+body.app-shell[data-task=explore] .catalogue-list:has(>.target-card:only-child){grid-template-columns:minmax(0,1fr)}
+body.app-shell .capture-target-copy button{min-height:44px}
+body.app-shell :is(.journey-details,.explore-tools,.weather-forecast-disclosure)>summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+.discovery-art:empty{display:none}
+.discovery-feature:has(.discovery-art:empty){grid-template-columns:minmax(0,1fr)}
+/* Stage C: telescope identity leads; conditions support discovery below it. */
+body.app-shell .home-overview{grid-template-columns:minmax(0,1fr)}
+body.app-shell .instrument-hero{display:grid;grid-template-columns:minmax(140px,.6fr) minmax(0,1.7fr);gap:28px;align-items:center}
+body.app-shell .instrument-figure{margin:0;min-width:0;text-align:center;align-self:center}
+body.app-shell .instrument-figure :is(img,svg){display:block;width:100%;height:230px;object-fit:contain;max-width:100%;color:var(--muted)}
+body.app-shell .instrument-figure img[hidden],body.app-shell .instrument-figure.model-ready>svg{display:none}
+body.app-shell .instrument-figure figcaption{font-size:10px;color:var(--muted);margin-top:6px;overflow-wrap:anywhere}
+body.app-shell .instrument-status{min-width:0}
+body.app-shell .instrument-status #now-telescope-name{font-size:30px;max-width:none;overflow-wrap:anywhere;margin:4px 0}
+body.app-shell .instrument-status #now-telescope-model{margin:4px 0 12px}
+body.app-shell .instrument-status #now-state{font-size:20px;max-width:none;margin:12px 0}
+body.app-shell .instrument-status #now-source{font-size:10px;max-width:100%;white-space:normal}
+body.app-shell .instrument-status #now-detail{font-size:13px}
+body.app-shell .instrument-status .task-actions{display:flex;gap:8px;margin-top:16px}
+body.app-shell .home-support{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(280px,.8fr);gap:20px;align-items:start;margin-bottom:20px}
+body.app-shell .home-support .home-discovery{grid-template-columns:minmax(0,1fr);margin-bottom:0;gap:12px}
+body.app-shell .home-support .discovery-tasks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+body.app-shell .home-support .discovery-task{padding:12px 0}
+body.app-shell .home-support .discovery-task strong{font-size:14px}
+body.app-shell .home-support .eq-weather-values{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+body.app-shell .home-support .weather-clear{gap:6px}
+body.app-shell .home-support .weather-clear strong{font-size:28px;font-family:inherit}
+body.app-shell .home-support .weather-clear span{font-size:12px}
+body.app-shell .home-support #environment-standalone>.eq-environment{padding:20px}
+body.app-shell .plan-destination{margin-top:10px}
+.plan-destination>summary{font-size:13px;min-height:44px;padding-block:12px;color:var(--accent);cursor:pointer}
+body.app-shell .plan-time-save button{white-space:normal;max-width:100%}
+@media(max-width:1100px){body.app-shell .home-support{grid-template-columns:minmax(0,1fr)}body.app-shell .home-support .eq-weather-values{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){body.app-shell .instrument-hero{grid-template-columns:100px minmax(0,1fr);gap:14px;align-items:start}body.app-shell .instrument-figure :is(img,svg){height:150px}body.app-shell .instrument-status #now-telescope-name{font-size:23px}body.app-shell .instrument-status .task-actions{display:grid;grid-template-columns:minmax(0,1fr)}}
+@media(max-width:500px){body.app-shell .instrument-hero{grid-template-columns:72px minmax(0,1fr);gap:12px}body.app-shell .instrument-figure :is(img,svg){height:120px}body.app-shell .instrument-figure figcaption{font-size:9px}body.app-shell .instrument-status #now-telescope-name{font-size:21px}body.app-shell .instrument-status #now-state{font-size:17px}body.app-shell .instrument-status #now-detail{font-size:12px}body.app-shell .home-support .discovery-tasks{grid-template-columns:minmax(0,1fr)}body.app-shell .home-support .eq-weather-values{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:500px){
+ body.app-shell .instrument-status{display:contents}
+ body.app-shell .instrument-hero{gap:8px 12px}
+ body.app-shell .instrument-figure{grid-column:1;grid-row:1/4;align-self:start}
+ body.app-shell .instrument-status>:is(.eyebrow,#now-telescope-name,#now-telescope-model){grid-column:2}
+ body.app-shell .instrument-status>:is(#now-state,#now-source,#now-detail,.task-actions){grid-column:1/-1}
+ body.app-shell .instrument-status .task-actions{margin-left:0;margin-top:12px}
+}
+body.app-shell .plan-destination>summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+/* A visible next step, with the existing acquisition gates unchanged. */
+#capture-readiness{margin-top:18px;padding-top:14px;border-top:1px solid var(--border)}#capture-readiness h3{margin-bottom:12px;font-size:16px}#capture-origin{margin-block:12px;font-size:13px;overflow-wrap:anywhere}#capture-origin p{margin-block:8px}.source-context{font-size:11px;color:var(--muted);max-width:250px;overflow-wrap:anywhere}.shell-header .source-context{margin:0}.item-controls{flex-wrap:wrap}
+@media(max-width:700px){.shell-header .source-context{flex-basis:100%;max-width:100%;font-size:10px}.wb-destinations{gap:4px}.wb-first-run{align-items:flex-start;gap:8px}.item-heading{flex-wrap:wrap}}
+.workspace>.source-context,.imaging-shell>.source-context{margin:8px 32px;max-width:none}@media(max-width:700px){.workspace>.source-context,.imaging-shell>.source-context{margin:8px 16px}}
