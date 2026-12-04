@@ -9,6 +9,8 @@ The native applications that accompany many of today's smart telescopes are genu
 
 What began as a personal experiment grew into something I felt was worth sharing.
 
+Originally developed under the working name OpenSeestar, the project evolved into Asterielle as its vision expanded beyond telescope control into a complete observatory experience. The original `openseestar` name remains in parts of the internal software architecture as a reflection of the project's beginnings.
+
 From a desktop workstation to a Raspberry Pi, the philosophy remains simple:
 
 **Unpack. Launch. Observe.**
