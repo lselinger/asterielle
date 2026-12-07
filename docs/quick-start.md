@@ -1,6 +1,6 @@
 # Quick Start
 
-Asterielle v0.1.0-alpha.1 runs locally on Linux. The independently qualified telescope is the Seestar S30 Pro in Alt/Az with firmware 9.75 (2975) and onboard driver 1.3.1-1. Read the [Alpha limits](alpha-release.md) before moving equipment.
+Asterielle v0.1.0-alpha.1.1 runs locally on Linux. The independently qualified telescope is the Seestar S30 Pro in Alt/Az with firmware 9.75 (2975) and onboard driver 1.3.1-1. Read the [Alpha limits](alpha-release.md) before moving equipment.
 
 ## Start Asterielle
 

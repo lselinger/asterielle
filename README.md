@@ -47,13 +47,18 @@ Choose **Find my telescope**, then **Connect**, or choose **Try Simulator** to e
 
 ## An early release, an open invitation
 
-**v0.1.0-alpha.1.1** improves connection handover, live equipment status, stopping and capture recovery. It supports standard local operation on the Seestar S30 Pro in Alt/Az mode with firmware 9.75 (2975) and onboard driver 1.3.1-1. Asterielle checks current equipment state before restoring controls and preserves completed exposures when a session is interrupted.
+**v0.1.0-alpha.1.1** improves connection handover, live equipment status, stopping and capture recovery. The physically tested instrument is the Seestar S30 Pro with firmware 9.75 (2975), onboard driver 1.3.1-1, in Alt/Az mode. Earlier development builds successfully completed real-sky observations, including plate solving, target centring, tracking, autofocus and acquisition of genuine astronomical exposures of the Cat's Eye Nebula.
 
-Timed native steering and native battery and charging readings require separate compatible authorization. The standard workflow works without it. Outdoor optical GoTo accuracy, stellar centring, stellar autofocus and astronomical tracking accuracy remain unqualified. Independent EQ imaging is also unqualified. Attend Alpha motion and verify clearance and closure.
+The current independent workflow has verified indoor movement, tracking initiation, acquisition, Abort and return home. Guided observing was also exercised with simulated motion and genuine archived exposures. Asterielle checks current equipment state before restoring controls and preserves completed exposures when a session is interrupted. Timed native steering and native battery and charging readings require separate compatible authorization.
+
+Full real-sky qualification of the current release remains ongoing, including optical GoTo accuracy, stellar centring, stellar autofocus and sustained astronomical tracking. Independent EQ imaging is unqualified; existing EQ alignment is preserved and guided polar alignment is deferred.
+
+Attend outdoor Alpha sessions and verify equipment clearance and closure.
 
 See [release requirements and limitations](docs/alpha-release.md) before observing. Other telescope models are not qualified by this release.
 
 Asterielle is independent and not affiliated with the telescope manufacturer. If you enjoy exploring new possibilities with your telescope, feedback, reproducible issue reports and contributions are welcome.
+Asterielle began development under the original working name OpenSeestar. The `openseestar` package retained within the source code is Asterielle's own original backend, not a separate upstream project.
 
 ## Learn more
 
