@@ -41,13 +41,15 @@ Asterielle works with measured astronomical pixels. It registers and integrates 
 
 ## Unpack. Launch. Observe.
 
-Download the archive for Linux x86-64 or Linux ARM64 (64-bit Raspberry Pi OS), extract it and open **launch** as your normal user. Open the local address it displays in your browser. No separate Python installation, developer key or cloud account is required.
+Download the archive for Linux x86-64 or Linux ARM64 (64-bit Raspberry Pi OS), extract it and open **launch** as your normal user. Open the local address it displays in your browser. The bundle supplies Python. Standard local observing uses the telescope’s onboard Alpaca service and needs no native authorization or Asterielle cloud account.
 
 Choose **Find my telescope**, then **Connect**, or choose **Try Simulator** to explore without hardware. Follow the [illustrated Quick Start](docs/quick-start.md) for first-time telescope preparation and your first session.
 
 ## An early release, an open invitation
 
-This is **v0.1.0-alpha.1**. The physically tested instrument is the Seestar S30 Pro with firmware 9.75 (2975), onboard driver 1.3.1-1, in Alt/Az mode. Indoor movement, tracking initiation, acquisition, Abort and return home were verified. Guided observing was exercised with simulated motion and genuine archived exposures. Optical GoTo accuracy, stellar centring, stellar autofocus and astronomical tracking accuracy still need real-sky qualification. Independent EQ imaging is unqualified; existing EQ alignment is preserved and guided polar alignment is deferred. Attend outdoor Alpha sessions and verify equipment clearance and closure.
+**v0.1.0-alpha.1.1** improves connection handover, live equipment status, stopping and capture recovery. It supports standard local operation on the Seestar S30 Pro in Alt/Az mode with firmware 9.75 (2975) and onboard driver 1.3.1-1. Asterielle checks current equipment state before restoring controls and preserves completed exposures when a session is interrupted.
+
+Timed native steering and native battery and charging readings require separate compatible authorization. The standard workflow works without it. Outdoor optical GoTo accuracy, stellar centring, stellar autofocus and astronomical tracking accuracy remain unqualified. Independent EQ imaging is also unqualified. Attend Alpha motion and verify clearance and closure.
 
 See [release requirements and limitations](docs/alpha-release.md) before observing. Other telescope models are not qualified by this release.
 

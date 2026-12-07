@@ -16,7 +16,7 @@ const cameraStates = ['Idle','Waiting','Exposing','Reading','Downloading','Error
 const $ = id => document.getElementById(id);
 const write = (id,value) => {if($(id).textContent!==value)$(id).textContent=value;};
 export function createLiveDashboard(modeChanged) {
-  let mode='simulator', data=null, selected=null, token=null, pending=false, poll=null,polling=false, request=0,actionError='',uncertainAction=false,fetchedAt=performance.now(),optionsSignature='';
+  let mode='simulator', data=null, selected=null, token=null, pending=false, poll=null,polling=false, request=0,actionError='',uncertainAction=false,fetchedAt=performance.now(),optionsSignature='',readError='';
   const profile=()=>data?.devices.find(d=>d.id===selected&&d.source==='alpaca');
   const active=()=>mode==='live';
   let userConfig=window.OpenSeestarConfig,availabilityStarted=false;
@@ -45,7 +45,7 @@ export function createLiveDashboard(modeChanged) {
   }
   document.addEventListener('openseestar:settings',event=>{userConfig=event.detail;restoreExperience();});
   const profileLocked=()=>data?.devices.some(d=>d.observatory?.owned_interfaces?.length||d.observatory?.safety_stop);
-  const busy=()=>document.body.dataset.versionMismatch==='true'||pending||data?.observatory_operation?.state==='running'||data?.live_operation?.state==='running'||['running','cancelling'].includes(data?.alpaca_setup?.state);
+  const busy=()=>document.body.dataset.versionMismatch==='true'||pending||data?.observe_control?.busy||data?.observatory_operation?.state==='running'||data?.live_operation?.state==='running'||['running','cancelling'].includes(data?.alpaca_setup?.state);
   function readingText(p) {
     if(!p)return 'Unavailable · not read';
     if(p.state!=='available')return ({stale:'Stale · refresh required',unsupported:'Unsupported by this interface',connection_required:'Unavailable · interface not connected',unverified:'Unverified · reverify profile'})[p.state]||'Unavailable · not read';
@@ -127,14 +127,15 @@ export function createLiveDashboard(modeChanged) {
     }));
     document.querySelector('.activity-panel .tag').textContent='APPLICATION LINK LOG';document.querySelector('.fixture-clock span').textContent='Latest link observation';write('clock',link.observed_at||'Not observed');
     write('live-diagnostics',JSON.stringify(p.preview?{...b,preview:p.preview}:b,null,2));$('dashboard').dataset.deviceId=p.id;$('dashboard').hidden=false;
-    renderLive(p,data,busy(),uncertainAction,actionError);paintExistingPreview(p,busy(),elapsed);paintJourney(data,p,busy(),true);paintConsumer(p);paintConsole(p,data,busy(),elapsed,sendAction,true);
+    renderLive(p,data,busy(),uncertainAction,actionError);paintExistingPreview(p,busy(),elapsed);paintJourney(data,p,busy(),true);paintConsumer(p);paintConsole(p,data,busy(),elapsed,sendAction,true,readError);
   }
   async function sendAction(value){
     if(busy()&&!['motion_cancel','session_stop','session_disconnect','cancel_observatory_search'].includes(value.action))return;
     if(['session_acquire','session_preview_existing'].includes(value.action))leaveSavedCapture();
     if(value.action==='session_acquire')$('preview-camera-select').value=String(value.selection.camera);
-    pending=true;actionError='';paint();
-    try{return await load(value);}catch(error){actionError=error.message;if(value.action.includes('connect')||value.action==='motion_execute')uncertainAction=true;}
+    const stateRead=value.action==='session_read_state';
+    pending=true;actionError='';if(stateRead)readError='';paint();
+    try{return await load(value);}catch(error){actionError=error.message;if(stateRead)readError=error.message;if(value.action.includes('connect')||value.action==='motion_execute')uncertainAction=true;}
     finally{pending=false;paint();if(busy()&&!poll)load().catch(()=>{});}
   }
   async function load(value) {
@@ -146,8 +147,9 @@ export function createLiveDashboard(modeChanged) {
     if(!Array.isArray(result.devices))throw new Error('Invalid local inventory');data=result;fetchedAt=performance.now();uncertainAction=false;
     if(['connect_discovered','observe_discovered'].includes(value?.action)&&result.devices.some(d=>d.source==='alpaca'&&d.id===result.selected_id))selected=result.selected_id;
     if(!profile())selected=result.devices.find(d=>d.source==='alpaca'&&d.observatory?.active)?.id||result.devices.find(d=>d.source==='alpaca'&&d.id===result.selected_id)?.id||result.devices.find(d=>d.source==='alpaca'&&d.id===result.live_operation?.record_id)?.id||result.devices.find(d=>d.source==='alpaca')?.id||null;
+    if(selected&&data.observe_control?.profile_id===selected)enterLive();
     paint();
-    if(active()&&busy()&&!poll){const until=performance.now()+(data?.observatory_operation?.action==='session_acquire'?245000:100000);poll=setInterval(async()=>{if(polling)return;if(performance.now()>until){clearInterval(poll);poll=null;write('live-action-status','Local operation outcome unavailable. Reload/check explicitly; no hardware retry.');return;}polling=true;try{await load();}catch{clearInterval(poll);poll=null;}finally{polling=false;}},400);}
+    if(active()&&busy()&&!poll){const until=performance.now()+(data?.observatory_operation?.action==='session_acquire'?245000:160000);poll=setInterval(async()=>{if(polling)return;if(performance.now()>until){clearInterval(poll);poll=null;write('live-action-status','Local operation outcome unavailable. Reload/check explicitly; no hardware retry.');return;}polling=true;try{await load();}catch{clearInterval(poll);poll=null;}finally{polling=false;}},400);}
     if(!busy()&&poll){clearInterval(poll);poll=null;}
     return result;
   }
@@ -185,6 +187,7 @@ export function createLiveDashboard(modeChanged) {
   async function primary(){
     if(pending)return;
     const action=$('session-toggle').dataset.action;
+    if(action==='open_observe'){location.assign('/observe');return;}
     if(action==='guided_help'){location.assign('/welcome');return;}
     if(action==='review_equipment'){location.hash='equipment';document.querySelector('.interface-details').open=true;return;}
     if(action==='open_connection_diagnostics'){location.hash='diagnostics';$('connection-expert').open=true;return;}
@@ -253,7 +256,7 @@ export function createLiveDashboard(modeChanged) {
     polling=true;try{await load();}catch{actionError='Local service unavailable. Readings keep aging; no reconnect attempted.';paint();}finally{polling=false;}
   },2000);
   // Cached-state GET only. This also reveals unresolved server ownership after a page reload.
-  load().then(()=>{if(preferredMode()==='live')enterLive();restoreExperience();if(data?.live_reset_blocked&&!active())write('connection-banner','The local service has an active or uncertain live link. Select Live Telescope to inspect it; no hardware request has been sent.');}).catch(()=>{});
+  load().then(()=>{if(preferredMode(userConfig?.welcome_mode||'simulator')==='live')enterLive();restoreExperience();if(data?.live_reset_blocked&&!active())write('connection-banner','The local service has an active or uncertain live link. Select Live Telescope to inspect it; no hardware request has been sent.');}).catch(()=>{});
   setInterval(paint,1000);
   window.addEventListener('beforeunload',event=>{if(!sessionExpired()&&(uncertainAction||profile()?.observatory?.safety_stop||busy())){event.preventDefault();event.returnValue='';}});
   return {active,warning:()=>data?.live_reset_blocked?'The local service has an active or uncertain live link. Select Live Telescope to inspect it. This view remains simulated.':null};

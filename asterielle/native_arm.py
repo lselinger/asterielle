@@ -6,6 +6,7 @@ Temporary qualification, not a browser command route or generic native dispatche
 The approved invocation must hold the existing HardwareLease and first establish
 matching Alpaca identity/idle state. No credential discovery or key copying here.
 """
+from datetime import datetime, timezone
 import json
 import ipaddress
 from math import isfinite
@@ -18,7 +19,7 @@ from asterielle.native_authentication import (parse_reply, request, sign_challen
                                                _status_object)
 from asterielle.native_transport import NativeTarget
 from asterielle.seestar_protocol import (_check_depth, _object, _integer, _float,
-                                         _reject_constant)
+                                         _reject_constant, power_readings)
 
 AUTHORIZATION = 'ONE SUPERVISED S30 PRO NATIVE HORIZON OPEN'
 CONFIRMATION = 'ARM DEPLOYED STATIONARY NO WARNING'
@@ -384,6 +385,7 @@ class NativeArmOperation:
         report=dict(outcome='BLOCKED',arm_requests=0,source='native_authenticated_status',socket_closed=False)
         try:
             data=self.authenticate();self.phase='observation_validation'
+            power_observed_at=datetime.now(timezone.utc).isoformat()
             result=data['result'];mount=result.get('mount',{});device=result.get('device',{})
             values={key:mount[key] for key in ('close','tracking','equ_mode') if type(mount.get(key)) is bool}
             if len(values)!=3:raise ArmStop('invalid_native_mount_state')
@@ -392,9 +394,11 @@ class NativeArmOperation:
                           attitude=attitude_readings(result))
             if arm_recovery:
                 report['mount_stationary']=mount.get('move_type')=='none' and values['tracking'] is False
-            battery=result.get('pi_status',{}).get('battery_capacity') if type(result.get('pi_status')) is dict else None
-            if type(battery) in (int,float) and isfinite(battery) and 0<=battery<=100:
-                report['battery_percent']=battery
+            pi_status=result.get('pi_status')
+            report['power_observed_at']=power_observed_at
+            if type(pi_status) is dict:
+                report.update(power_readings(pi_status.get('battery_capacity'), pi_status.get('charge_online'),
+                                             pi_status.get('charger_status')))
             if arm_position and values['close'] is False:
                 end=self.now()+3
                 method='scope_get_horiz_coord'

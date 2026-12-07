@@ -202,6 +202,20 @@ def _status(data):
         battery_temperature=_numeric(data, 'battery_temp', -10000, 10000, unverified=True))
 
 
+def power_readings(battery_percent, charge_online, charger_status):
+    """Keep recognized, explicitly reported native power values only."""
+    readings = {}
+    if type(battery_percent) in (int, float) and 0 <= battery_percent <= 100:
+        readings['battery_percent'] = battery_percent
+    if type(charge_online) is bool:
+        readings['charge_online'] = charge_online
+    if type(charger_status) is str:
+        if charger_status == 'Discharging' or (
+                charger_status in ('Charging', 'Full') and charge_online is not False):
+            readings['charger_status'] = charger_status
+    return readings
+
+
 def _exposure(data):
     if 'Exposure' not in data:
         return Reading()

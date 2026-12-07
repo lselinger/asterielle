@@ -23,6 +23,7 @@ ERRORS = {
     'network_permission_denied': 'This environment does not permit the network connection. Review local network permissions.',
     'discovery_unavailable': 'UDP discovery is unavailable in this environment. Verify a numeric IP address manually instead.',
     'discovery_timeout': 'No Alpaca discovery replies arrived. Broadcasts may be blocked, or the service may be unavailable. Try manual IP verification.',
+    'identity_changed': 'The endpoint advertised different equipment. Check the telescope identity in Setup.',
     'unsupported_api_version': 'The service did not advertise Alpaca API version 1. This client cannot qualify it.',
     'alpaca_error': 'The service returned an Alpaca management error. HTTP success alone does not verify the API.',
     'not_connected': 'The management service reported a not-connected error. No connection setter was sent.',
@@ -83,12 +84,20 @@ class AlpacaSetup:
         with self.lock:
             return deepcopy(self.current.get((ip, port)))
 
+    def management_fresh(self, record):
+        current = self.current_for(record['ip'], record['port'])
+        age = (datetime.now(timezone.utc) -
+               datetime.fromisoformat(record['alpaca']['last_verified_at'])).total_seconds()
+        return bool(current and current['management_verified'] and 0 <= age < 300)
+
     def busy_for(self, key):
         with self.lock:
             return bool(self.job and self.job.get('record_id') == key and self.job['state'] in ('running', 'cancelling'))
 
-    def action(self, value):
+    def action(self, value, *, preserve_inventory=False):
         action = value['action']
+        if preserve_inventory and action != 'reverify_alpaca':
+            raise ValueError('Matching inventory requires a saved endpoint verification')
         if set(value) != ACTIONS[action]:
             raise ValueError('Invalid Alpaca setup fields')
         if action == 'remember_alpaca':
@@ -114,6 +123,7 @@ class AlpacaSetup:
             if self.service._resetting:raise RuntimeError('Configuration reset pending')
             if self.service._live.busy() or self.service._equipment.busy() or self.service._motion.unsafe():
                 raise RuntimeError('A live connection or dashboard read is already running')
+            expected = None
             if action == 'verify_alpaca':
                 endpoint = AlpacaEndpoint(value['ip'], value['port'])
             elif action in ('reverify_alpaca', 'refresh_telemetry'):
@@ -122,6 +132,8 @@ class AlpacaSetup:
                     raise ValueError('Alpaca profile required')
                 endpoint = AlpacaEndpoint(record['ip'], record['port'])
                 key = record['id']
+                if preserve_inventory:
+                    expected = deepcopy(record['alpaca']['interfaces'])
                 if action == 'refresh_telemetry':
                     current = self.current.get((endpoint.host, endpoint.port))
                     age = (datetime.now(timezone.utc) - datetime.fromisoformat(record['alpaca']['last_verified_at'])).total_seconds()
@@ -142,7 +154,7 @@ class AlpacaSetup:
                         'results': [], 'error': None, 'guidance': None, 'record_id': key,
                         'started_at': utc(), 'requests': 0}
             target = self._run_telemetry if telemetry else self._run
-            args = (self.job['id'], record, self.cancel) if telemetry else (self.job['id'], endpoint, key, self.cancel)
+            args = (self.job['id'], record, self.cancel) if telemetry else (self.job['id'], endpoint, key, self.cancel, expected)
             self.thread = Thread(target=target, args=args, daemon=True)
             try:self.thread.start()
             except Exception:
@@ -235,7 +247,7 @@ class AlpacaSetup:
             result['guidance'] = guidance(result['error'])
         return result
 
-    def _run(self, job_id, endpoint, key, cancel):
+    def _run(self, job_id, endpoint, key, cancel, expected=None):
         results = []
         error = None
         deadline = time.monotonic() + (20 if endpoint else 35)
@@ -251,6 +263,12 @@ class AlpacaSetup:
                 if cancel.is_set() or time.monotonic() >= deadline:
                     break
                 result=self._verify(candidate, cancel, deadline, job_id)
+                if expected is not None and result['management_verified']:
+                    def hardware_signature(items):
+                        return sorted((device['device_type'], device['number'], device['name']) for device in items)
+                    if hardware_signature(result['interfaces']) != hardware_signature(expected):
+                        result.update(management_verified=False, verified_at=None, error='identity_changed',
+                                      guidance=guidance('identity_changed'))
                 result['discovery_method']='manual_ip' if endpoint and not key else 'saved_endpoint' if endpoint else 'alpaca_udp'
                 results.append(result)
                 self._publish(job_id, results=deepcopy(results))

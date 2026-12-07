@@ -12,6 +12,7 @@ from time import monotonic
 from uuid import uuid4
 
 from .imaging import ACTIVE
+from .native_signer import credential_configured
 from .native_sky_session import ALT_AZ_EXPOSURES, EQ_EXPOSURES, sky_task
 from .personal_targets import LocalLibrary
 from .settings import SettingsStore
@@ -37,6 +38,7 @@ class ImmediateObserving:
         self.closed = False
         self.hardware_reserved = Event()
         self.adapter = None
+        self.steering_intent = None
         self.synthetic_preview = None
         self.field_reference = None
         self.recorded_datasets = recorded_datasets or {}
@@ -56,12 +58,17 @@ class ImmediateObserving:
             state['indoor_available'] = self.indoor
             state['can_verify_field'] = bool(self.field_reference and self.field_reference[0] == state.get('id')
                                              and state['phase'] == 'stopped' and state['source'] in ('alpaca','recorded'))
-            state['native_signer_configured'] = (self.telescope.directory/'native-signer.json').is_file()
+            record = getattr(self.adapter, 'record', None)
+            host = record.get('ip') if isinstance(record, dict) else None
+            state['native_signer_configured'] = credential_configured(self.telescope.directory, host=host)
             state['eq_qualification'] = self.eq_qualification
             state['recovery_profile'] = None if state['source'] in ('simulator','recorded') else self.residual_mount()
             if state.get('source') == 'alpaca' and self.adapter:
                 state['camera_link'] = self.adapter.link_state()
+                state['mount_link'] = self.adapter.link_state(mount=True)
                 state['independent_pointing_available'] = self.adapter.catalogue_pointing
+                state['motion_stop_check'] = (state['phase'] == 'action_required'
+                                              and self.telescope._motion.can_check_stop(self.adapter))
             if state.get('source') == 'telescope':
                 state['telescope_link'] = 'Checking connection'
                 if self.telescope.lock.acquire(blocking=False):
@@ -183,7 +190,18 @@ class ImmediateObserving:
                 raise PermissionError('That observing session is no longer active')
             self.action({'action':'stop'})
 
-    def action(self, value):
+    def equipment_auto(self, profile_id, enabled):
+        from .alpaca_observing import AlpacaCamera
+
+        with self.lock:
+            if (self.closed or not self.hardware_reserved.is_set() or not isinstance(self.adapter, AlpacaCamera)
+                    or self.adapter.key != profile_id or self.state['phase'] not in ('ready','stopped','failed')
+                    or self.worker and self.worker.is_alive()):
+                raise PermissionError('Finish the active Observe operation before changing automatic readings.')
+            return self.telescope._session.action(
+                dict(action='session_auto', id=profile_id, enabled=enabled), observing=True)
+
+    def action(self, value, *, equipment_profile=None):
         action = value.get('action')
         fields = {
             'connect': {'source', 'profile_id'},
@@ -206,6 +224,15 @@ class ImmediateObserving:
             'field_check': set(),
             'field_location': {'timezone'},
             'field_stow': {'attended'},
+            'field_close_arm': {'attended'},
+            'field_open_arm': {'attended'},
+            'field_stop_arm': set(),
+            'field_check_stop': set(),
+            'field_nudge': {'axis', 'degrees'},
+            'field_stop_nudge': set(),
+            'field_steering_start': {'gesture'},
+            'field_steering_update': {'gesture','sequence','x','y'},
+            'field_steering_stop': {'gesture'},
             'field_accessory': {'kind','selection'},
         }
         optional = {'reject_trails','reject_clouds'} if action == 'recorded_start' else {'source'} if action == 'recover' else set()
@@ -215,6 +242,33 @@ class ImmediateObserving:
             if self.closed:
                 raise RuntimeError('The observing service is shutting down.')
             busy = self.worker and self.worker.is_alive()
+            if action in ('field_steering_update', 'field_steering_stop'):
+                intent = self.steering_intent
+                if (not busy or not intent or self.state['phase'] != 'nudging'
+                        or self.state['source'] != 'alpaca' or intent.gesture != value['gesture']
+                        or equipment_profile != self.adapter.key):
+                    return {'active': False}
+                if action == 'field_steering_stop':
+                    intent.ended.set()
+                    self.stop.set()
+                    self.publish(status='Stopping · verifying mount position')
+                    return {'active': False}
+                return {'active': intent.update(value['sequence'], value['x'], value['y']),
+                        'position': self.state.get('steering_position')}
+            if action == 'field_stop_arm':
+                if (not busy or self.state['source']!='alpaca' or self.state['phase'] not in ('deploying','stopping_arm')
+                        or equipment_profile is not None and self.adapter.key != equipment_profile):
+                    raise PermissionError('There is no matching arm preparation to stop.')
+                self.stop.set()
+                self.publish(phase='stopping_arm',status='Stopping arm and verifying encoder position')
+                return self.snapshot()
+            if action == 'field_stop_nudge':
+                if (not busy or self.state['source'] != 'alpaca' or self.state['phase'] != 'nudging'
+                        or equipment_profile is not None and self.adapter.key != equipment_profile):
+                    raise PermissionError('There is no matching directional movement to stop.')
+                self.stop.set()
+                self.publish(status='Stopping · verifying mount position')
+                return self.snapshot()
             if action == 'field_abort':
                 if (not busy or self.state.get('source') != 'alpaca' or not self.state.get('independent_stack')
                         or self.state['phase'] not in ('preparing','imaging','stopping')):
@@ -251,17 +305,103 @@ class ImmediateObserving:
                     self.recorded_previews = {}
                     return self.snapshot()
                 raise PermissionError('Leave Recorded Sky before using telescope or target controls.')
-            if action == 'field_stow':
+            if action == 'field_check_stop':
                 from .alpaca_observing import AlpacaCamera
+
+                adapter = self.adapter
+                if (not isinstance(adapter, AlpacaCamera) or equipment_profile not in (None, adapter.key)
+                        or self.state['phase'] != 'action_required'
+                        or not self.telescope._motion.can_check_stop(adapter)):
+                    raise PermissionError('There is no matching movement to check on this observatory.')
+
+                def check_stop():
+                    pose = self.telescope._motion.check_stop(adapter)
+                    if -89 < pose['altitude'] < 0:
+                        adapter.stopped_arm_altitude = pose['altitude']
+                    self.hardware_reserved.set()
+                    adapter.connect()
+                    self.publish(phase='ready', status='Mount stationary', tracking=False,
+                                 arm_evidence='Arm stopped · position verified. Use Close Arm if partially open.')
+
+                self.publish(status='Checking the mount position', error=None)
+                self.start(check_stop)
+                return self.snapshot()
+            if action == 'field_steering_start':
+                from .alpaca_observing import AlpacaCamera
+                from .axis_steering import SteeringIntent
+
+                gesture = value['gesture']
+                if (not isinstance(self.adapter, AlpacaCamera) or self.state['phase'] not in ('ready', 'stopped')
+                        or equipment_profile != self.adapter.key
+                        or type(gesture) is not str or len(gesture) != 32
+                        or any(char not in '0123456789abcdef' for char in gesture)):
+                    raise PermissionError('Connect an idle Alt/Az telescope before steering.')
+                intent = SteeringIntent(gesture)
+                self.steering_intent = intent
+
+                def steer():
+                    try:
+                        self.adapter.steer(intent)
+                        self.publish(phase='ready', status='Mount stationary')
+                    finally:
+                        intent.ended.set()
+
+                self.publish(phase='nudging', status='Checking before moving', error=None,
+                             hardware_prepared=False, acquired_target=None, steering_position=None)
+                self.start(steer)
+                return {'active': True}
+            if action == 'field_nudge':
+                from .alpaca_observing import AlpacaCamera
+                axis, degrees = value['axis'], value['degrees']
+                if (not isinstance(self.adapter, AlpacaCamera) or self.state['phase'] not in ('ready', 'stopped')
+                        or equipment_profile is not None and self.adapter.key != equipment_profile
+                        or type(axis) is not int or axis not in (0, 1)
+                        or type(degrees) not in (int, float) or degrees not in (-.5, .5)):
+                    raise PermissionError('Connect an idle Alt/Az telescope and choose a half-degree direction.')
+                def nudge():
+                    self.adapter.nudge(axis, degrees)
+                    self.publish(phase='ready', status='Mount stationary')
+                self.publish(phase='nudging', status='Checking before moving', error=None,
+                             hardware_prepared=False, acquired_target=None)
+                self.start(nudge)
+                return self.snapshot()
+            if action == 'field_open_arm':
+                from .alpaca_observing import AlpacaCamera
+                if (not isinstance(self.adapter,AlpacaCamera) or value['attended'] is not True
+                        or self.state['phase'] not in ('ready','stopped','failed')
+                        or equipment_profile is not None and self.adapter.key != equipment_profile):
+                    raise PermissionError('Connect the telescope and confirm the arm path is clear.')
+                def open_field_arm():
+                    result = self.adapter.open_arm()
+                    evidence = {
+                        'open': 'Arm open · stationary encoder verified',
+                        'stopped': 'Arm stopped · position verified',
+                        'interrupted': 'Arm stopped after a connection interruption · position verified. Use Close Arm to fold.',
+                    }
+                    self.publish(phase='ready',status=None,arm='open' if result == 'open' else None,
+                                 tracking=False,arm_evidence=evidence[result])
+                self.publish(phase='deploying',status='Checking the folded arm',error=None,arm_evidence=None,stow_evidence=None)
+                self.start(open_field_arm)
+                return self.snapshot()
+            if action in ('field_stow', 'field_close_arm'):
+                from .alpaca_observing import AlpacaCamera
+                keep_connected = action == 'field_close_arm'
                 if (not isinstance(self.adapter, AlpacaCamera) or type(value['attended']) is not bool
-                        or self.state['phase'] not in ('ready','stopped','failed')):
+                        or self.state['phase'] not in ('ready','stopped','failed')
+                        or equipment_profile is not None and self.adapter.key != equipment_profile
+                        or keep_connected and value['attended'] is not True):
                     raise PermissionError('Finish the capture and confirm clearance before stowing.')
                 def stow_field():
-                    self.adapter.stow(clearance_confirmed=value['attended'])
+                    self.adapter.stow(clearance_confirmed=value['attended'], keep_connected=keep_connected)
+                    if keep_connected:
+                        self.publish(phase='ready', status=None, tracking=False, arm='stowed', arm_evidence=None, hardware_prepared=False,
+                                     acquired_target=None,
+                                     stow_evidence='Stationary home verified')
+                        return
                     self.adapter = None
                     self.hardware_reserved.clear()
                     self.publish(phase='disconnected',source=None,status=None,tracking=None,
-                                 arm=None,stow_evidence='Stationary home verified · interfaces released')
+                                 arm=None,arm_evidence=None,stow_evidence='Stationary home verified · interfaces released')
                 self.publish(phase='stowing',status='Checking mount before stow',error=None)
                 self.start(stow_field)
                 return self.snapshot()
@@ -269,6 +409,10 @@ class ImmediateObserving:
                 from .alpaca_observing import AlpacaCamera
                 if not isinstance(self.adapter, AlpacaCamera):
                     raise PermissionError('Connect the independent camera first.')
+                if equipment_profile is not None and (
+                        self.adapter.key != equipment_profile or not self.hardware_reserved.is_set()
+                        or self.state['phase'] not in ('ready', 'stopped', 'failed', 'action_required')):
+                    raise PermissionError('Read the idle telescope from its controlling Observe session.')
                 self.publish(error=None)
                 self.start(self.adapter.check_link)
                 return self.snapshot()
@@ -290,7 +434,8 @@ class ImmediateObserving:
             if action == 'field_accessory':
                 from .alpaca_observing import AlpacaCamera
                 from .onboard_accessories import Accessory
-                if not isinstance(self.adapter,AlpacaCamera) or self.state['phase'] not in ('ready','stopped'):
+                if (not isinstance(self.adapter, AlpacaCamera) or self.state['phase'] not in ('ready','stopped')
+                        or equipment_profile is not None and self.adapter.key != equipment_profile):
                     raise PermissionError('Connect the independent camera and finish acquisition first.')
                 kind=value['kind']
                 accessory=Accessory(self.adapter,kind)
@@ -335,7 +480,7 @@ class ImmediateObserving:
                 return self.snapshot()
             if action == 'field_capture':
                 return self.start_field(value['seconds'], value['count'])
-            if self.state['source']=='alpaca' and action not in ('disconnect','target'):
+            if self.state['source']=='alpaca' and action not in ('connect','disconnect','target'):
                 raise PermissionError('The independent camera images its current field. Guided pointing needs a qualified mount connection.')
             if action in ('mount_mode','polar_align'):
                 if not self.adapter or self.state['phase'] not in ('ready','stopped'):
@@ -389,6 +534,13 @@ class ImmediateObserving:
                 return self.snapshot()
             if action == 'connect':
                 if self.adapter:
+                    if (self.state['source'] == value['source'] == 'alpaca'
+                            and self.adapter.key == value['profile_id']
+                            and self.state['phase'] in ('failed', 'action_required')):
+                        self.hardware_reserved.set()
+                        self.publish(phase='connecting', error=None, status=None)
+                        self.start(self.connect)
+                        return self.snapshot()
                     raise RuntimeError('Disconnect the current telescope before changing source.')
                 source = value['source']
                 if source not in ('simulator', 'telescope', 'indoor', 'alpaca') or source == 'indoor' and not self.indoor:
@@ -415,7 +567,7 @@ class ImmediateObserving:
                             self.adapter = HardwareSky(self, key, emulate_sky=source == 'indoor')
                         self.hardware_reserved.set()
                 self.publish(source=source, phase='connecting', error=None, status=None, tracking=None,
-                             id=None, observing_target=None, commanded_target=None, pointing_evidence=None, field_simulated=False, stats=None, captures=[], preview_id=None, independent_stack=False, image_source=None, stow_evidence=None, recorded_outcome=None,
+                             id=None, observing_target=None, commanded_target=None, pointing_evidence=None, field_simulated=False, stats=None, captures=[], preview_id=None, independent_stack=False, image_source=None, stow_evidence=None, arm_evidence=None, recorded_outcome=None,
                              native_session=None, stack_revision=None, storage_free_mib=None, storage_total_mib=None,
                              stack_ready=False,imaging_unlocked=False,filterwheel=None,focuser=None,encoder_report=None,
                              mount_mode=None,native_mount_mode=None,alignment=None,level=None,
@@ -500,8 +652,6 @@ class ImmediateObserving:
         if not supported():
             raise RuntimeError('Install the portable Photon Engine before starting acquisition.')
         measured_target = self.state.get('verified_field_target') if self.adapter.tracked else None
-        if not target and not self.adapter.tracked and self.adapter.managing_mount:
-            raise PermissionError('Use Image selected target, or stow and reconnect for a stationary capture.')
         if target and self.adapter.tracked and (not measured_target or measured_target['id'] != target['id']):
             raise PermissionError('Stow and reconnect before imaging a different independent target.')
         identifier = uuid4().hex
@@ -622,6 +772,25 @@ class ImmediateObserving:
 
     def execute(self, task, args):
         try:
+            if self.state.get('source') == 'alpaca':
+                # The Alpaca poll may hand its lease to the optional native
+                # sampler. Let any already admitted read finish before use.
+                deadline = monotonic() + 12
+                with self.telescope.lock:
+                    session = self.telescope._session
+                    reading = session.thread if session.busy() and session.job['action'] in (
+                        'session_poll','session_observe_poll') else None
+                if reading:
+                    reading.join(max(0, deadline-monotonic()))
+                    if reading.is_alive():
+                        raise RuntimeError('The current equipment reading is still finishing. Try again shortly.')
+                with self.telescope.lock:
+                    native = self.telescope._native_arm.status_thread
+                if native and native.is_alive():
+                    native.join(max(0, deadline-monotonic()))
+                    if native.is_alive():
+                        raise RuntimeError('The current equipment reading is still finishing. Try again shortly.')
+                    self.check_stop()
             task(*args)
         except ObservingCancelled:
             self.publish(phase='stopped', status=None)
@@ -638,9 +807,13 @@ class ImmediateObserving:
                              **({'tracking':None} if unsafe else {}))
 
     def connect(self):
+        from .alpaca_observing import AlpacaCamera
+
         self.adapter.connect()
         waiting=self.state.get('source')=='telescope' and not self.state.get('mount_mode')
         self.publish(phase='setup_required' if waiting else 'ready')
+        if isinstance(self.adapter, AlpacaCamera):
+            self.adapter.sample_power()
 
     def change_mount_mode(self, mode):
         self.adapter.set_mount_mode(mode)
@@ -658,7 +831,7 @@ class ImmediateObserving:
         self.adapter.disconnect()
         self.adapter = None
         self.hardware_reserved.clear()
-        self.publish(source=None, phase='disconnected', status=None, tracking=None, arm=None, acquired_target=None,
+        self.publish(source=None, phase='disconnected', status=None, tracking=None, arm=None, arm_evidence=None, acquired_target=None,
                      stack_ready=False,imaging_unlocked=False,mount_mode=None,native_mount_mode=None,alignment=None,level=None)
 
     def run(self, image, target, settings):
@@ -959,7 +1132,7 @@ class HardwareSky:
         self.observation.publish(evidence=('Indoor rehearsal · physical equipment, emulated sky'
                                            if self.emulated else 'Telescope · outdoor acquisition'),
                                  **({'mount_mode':'Alt/Az'} if self.emulated and not self.observation.state.get('mount_mode') else {}))
-        if (self.service.directory/'native-signer.json').is_file():
+        if credential_configured(self.service.directory, host=self.record['ip']):
             try:
                 self.level(reuse_connection_read=True)
             except RuntimeError:

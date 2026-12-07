@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {installPlannerPresence} from '/session-presence.js';
 import {pictureFrame,temporaryImageColour} from '/picture-frame.js';
 const byId=id=>document.getElementById(id);
 const pictureHost=byId('recorded-picture');
@@ -20,12 +21,18 @@ night.addEventListener('click',()=>{
 new MutationObserver(showNightState).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 showNightState();
 const demo=new URLSearchParams(location.search).get('demo')==='1';
+if(!demo){
+  fetch('/api/settings/v1',{cache:'no-store',signal:AbortSignal.timeout(5000)})
+    .then(response=>response.ok?response.json():null)
+    .then(settings=>{if(settings)installPlannerPresence(settings.config,settings.csrf_token);})
+    .catch(()=>{});
+}
 const since=performance.now();
 let state=null, timer, request, frameRequest, frameKey=null, frameURL=null, pendingStop=null, demoStopped=false;
 if(demo){try{demoStopped=sessionStorage.getItem('pocket.demo-stopped')==='1';}catch{}}
 let tab='overview', generation=0, transport='connecting', stopMessage='';
 const names={disconnected:'Disconnected',idle:'Idle',imaging:'Imaging',reconnecting:'Reconnecting',
-  unavailable:'Unavailable',preparing:'Preparing',stopping:'Stopping',connecting:'Connecting'};
+  unavailable:'Unavailable',preparing:'Preparing',stopping:'Stopping',connecting:'Connecting',nudging:'Steering mount'};
 const actionLinks={remote:'/?view=remote',equipment:'/?classic=1#equipment',stargazing:'/?view=stargazing',observe:'/observe'};
 const number=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0;
 const time=value=>number(value)?[Math.floor(value/3600),Math.floor(value%3600/60),Math.floor(value%60)]

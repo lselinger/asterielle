@@ -20,9 +20,10 @@ def readiness(session):
                     observed_at=props.get('connected',{}).get('last_success',{}).get('received_at') if props.get('connected',{}).get('last_success') else None)
     mount,camera=interface('telescope'),interface('camera')
     ready=mount['responding'] and camera['responding'] and not session['safety_stop']
+    control_ready=ready and mount['owned'] and camera['owned'] and not session.get('control_blocked', False)
     partial_readings=any(p.get('outcome') in ('timeout','invalid_value','invalid_response','transport_error','alpaca_error')
                          for g in groups if (g['device_type'],g['number']) in (('telescope',0),('camera',0)) for p in g['properties'].values())
-    return dict(mount=mount,camera=camera,ready_for_sky=ready,imaging_ready=False,
+    return dict(mount=mount,camera=camera,ready_for_sky=ready,ready_for_control=control_ready,imaging_ready=False,
                 physical_preparation='unverified',alignment='unverified',partial_readings=partial_readings,
                 telemetry_health='needs_attention' if session['error'] else 'updating' if session['polling']=='watching' else 'paused',
                 message='Your sky is ready.' if ready else 'Your camera is responding, but the mount needs attention.' if camera['responding'] and not mount['responding'] else 'Your telescope is connected. Some equipment readings need attention.' if owned else 'Connect your telescope to begin.')

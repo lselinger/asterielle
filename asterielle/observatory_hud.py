@@ -72,12 +72,18 @@ class ObservatoryHUD:
                 activity = {'starting':'Starting Live View', 'reconnecting':'Reconnecting Live View',
                             'stopping':'Stopping Live View', 'capturing':'Capturing photograph'}[phase]
             else:
-                connected = {'connected':'Connected', 'partial':'Connected', 'connecting':'Connecting',
-                             'disconnecting':'Disconnecting', 'stale':'Checking connection'}.get(session['state'], 'Disconnected')
+                connected = {'connected':'Connected', 'partial':'Partial connection', 'connecting':'Connecting',
+                             'disconnecting':'Disconnecting', 'stale':'Checking connection',
+                             'attention':'Control needs attention'}.get(session.get('control_state',session['state']), 'Disconnected')
+                if session['state']=='partial':
+                    if fresh(fields.get('telescope:0/connected', {})) is True:
+                        connected = 'Mount only'
+                    elif fresh(fields.get('camera:0/connected', {})) is True:
+                        connected = 'Camera only'
                 camera = {0:'Camera idle', 1:'Camera preparing', 2:'Exposing',
                           3:'Reading image', 4:'Transferring image'}.get(camera_state) if type(camera_state) is int else None
-            # A recent signed native status can confirm the device is responding
-            # while the separately cached driver observation is being refreshed.
+            # A signed status confirms device reachability while Alpaca equipment
+            # readings refresh. It does not verify either Alpaca control link.
             signed = native.get('status_observation') or {}
             try:
                 signed_age=(now-datetime.fromisoformat(signed['observed_at'])).total_seconds()
@@ -87,7 +93,7 @@ class ObservatoryHUD:
                     and not native['unsafe'] and native.get('phase') != 'blocked'
                     and signed_age is not None and 0<=signed_age<25
                     and (signed.get('result') or {}).get('outcome')=='OBSERVED'):
-                connected='Connected'
+                connected='Telescope responding'
             job = session.get('job') or {}
             job_activity = {
                 'session_arm_open':'Opening arm', 'session_arm_close':'Closing arm',
@@ -102,6 +108,12 @@ class ObservatoryHUD:
                 activity = 'Connecting telescope' if session['state']=='connecting' else 'Disconnecting telescope'
             if live.get('operation'):
                 activity = live['operation']
+            observing = getattr(service, 'immediate_observing', None)
+            if (activity is None and observing is not None
+                    and getattr(observing.adapter, 'key', None) == key
+                    and observing.hardware_reserved.is_set()
+                    and observing.state.get('phase') == 'nudging'):
+                activity = observing.state.get('status') or 'Preparing to steer'
             if phase == 'reconnecting' or live.get('recovering'):
                 activity = 'Reconnecting Live View'
             if phase in ('uncertain', 'action_required'):

@@ -249,7 +249,7 @@ function healthPaint(session,measured){
  $('eq-health-list').replaceChildren(...notes.map(label=>node('li',label)));
  document.querySelector('.eq-health').hidden=!interfaces.length&&!session.safety_stop;
 }
-export function paintConsole(profile,data,busy,seconds,dispatch,active=true){
+export function paintConsole(profile,data,busy,seconds,dispatch,active=true,readError=''){
  current=profile;send=dispatch;elapsed=seconds;
  const equipment=document.body.dataset.workspace==='equipment';
  const visible=!!profile&&(equipment||active&&document.body.dataset.workspace==='observatory');
@@ -302,20 +302,23 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true){
  const updatesNotStarted=s.owned_interfaces.length>0&&!s.active&&!s.safety_stop;
  const expired=!responding&&[m.connected,c.connected].some(p=>p?.state==='stale');
  const armRecovery=profile.native_arm?.unsafe&&!profile.native_arm?.busy;
- const working=profile.native_arm?.busy||s.job?.state==='running';
- text('eq-status',armRecovery?'Recovery required':working?'Busy':s.safety_stop?'Observation paused':responding===2?(s.owned_interfaces.length?'Connected':'Responding · control not connected'):connected&&available(m.slewing)?'Mount responding':camConnected&&available(c.camerastate)?'Camera responding':expired?'Readings expired':updatesNotStarted?'Backend connected':profile.alpaca.service_reachable?'Service reachable':'Connect to your telescope');
- text('eq-status-note',armRecovery?'Check the arm before telescope control.':working?'Equipment operation in progress.':s.safety_stop?'Equipment safety check required · no physical command sent':expired?(s.polling==='paused'?'Automatic updates are paused · last readings are historical':'Last readings are historical · read device state to check again'):updatesNotStarted?'Observatory telemetry updates have not been started':s.observation_session&&!s.owned_interfaces.length?'Read-only session · existing connections unchanged':'Physical preparation and imaging are not verified');
+ const observe=data?.observe_control?.profile_id===profile.id?data.observe_control:null;
+ const working=profile.native_arm?.busy||s.job?.state==='running'||observe?.busy;
+ text('eq-status',armRecovery?'Recovery required':working?'Busy':s.safety_stop?'Observation paused':s.control_blocked?'Control needs attention':responding===2?(s.owned_interfaces.includes('telescope:0')&&s.owned_interfaces.includes('camera:0')?'Connected':'Responding · control not connected'):connected&&available(m.slewing)?'Mount responding':camConnected&&available(c.camerastate)?'Camera responding':expired?'Readings expired':updatesNotStarted?'Backend connected':profile.alpaca.service_reachable?'Service reachable':'Connect to your telescope');
+ text('eq-status-note',armRecovery?'Check the arm before telescope control.':s.control_blocked?'Open Observe and use Check equipment. If another observatory is connected, disconnect it there first.':working?'Equipment operation in progress.':s.safety_stop?'Equipment safety check required · no physical command sent':expired?(s.polling==='paused'?'Automatic updates are paused · last readings are historical':'Last readings are historical · read device state to check again'):updatesNotStarted?'Observatory telemetry updates have not been started':s.observation_session&&!s.owned_interfaces.length?'Read-only session · existing connections unchanged':'Physical preparation and imaging are not verified');
  const statusNote=$('eq-status-note');
- const controlLink=node('a',armRecovery?'Recover arm controls':working?'View telescope controls':'Open telescope controls');
- controlLink.href='/imaging?source=hardware#control';controlLink.className='button compact';
+ const controlLink=node('a',observe?'Manage connection in Observe':armRecovery?'Recover arm controls':working?'View telescope controls':'Open telescope controls');
+ controlLink.href=observe?'/observe':'/imaging?source=hardware#control';controlLink.className='button compact';
  statusNote.append(document.createTextNode(' '),controlLink);
- $('eq-status').parentElement.parentElement.dataset.state=armRecovery||s.safety_stop?'attention':responding===2?'responding':'waiting';
+ $('eq-status').parentElement.parentElement.dataset.state=armRecovery||s.safety_stop||s.control_blocked||s.control_state==='attention'?'attention':responding===2?'responding':'waiting';
  text('eq-link',responding||profile.alpaca.service_reachable?'◉ Native service reachable':'◌ Service not checked');text('eq-storage',spec?.storage?`Published capacity: ${spec.storage} · specification`:'Total capacity not verified');
  text('eq-battery',available(extra('battery'))?`Battery · ${extraValue('battery')}`:`Camera sensor · ${value(c.ccdtemperature,v=>v.toFixed(1)+' °C')}`);
- text('eq-charge',available(extra('charging'))?`Charging · ${extraValue('charging')}`:`Telephoto · ${value(c.camerastate,v=>['Idle','Waiting','Exposing','Reading','Downloading','Error'][v])}`);
+ const charge=extra('charging'),chargeInput=extra('external_power');
+ const powerReading=available(charge)?`Charge status · ${charge.value}`:available(chargeInput)?`Charge input · ${chargeInput.value?'Online':'Offline'}`:null;
+ text('eq-charge',powerReading??`Telephoto · ${value(c.camerastate,v=>['Idle','Waiting','Exposing','Reading','Downloading','Error'][v])}`);
  text('eq-free-storage',available(extra('storage_free'))?`Free storage · ${extraValue('storage_free')}`:available(c.cameraxsize)&&available(c.cameraysize)?`Sensor · ${c.cameraxsize.value} × ${c.cameraysize.value} px`:'Camera dimensions await a reading');
  $('eq-battery').title=available(extra('battery'))?extraSource('battery'):source(c.ccdtemperature);
- $('eq-charge').title=available(extra('charging'))?extraSource('charging'):source(c.camerastate);
+ $('eq-charge').title=available(charge)?extraSource('charging'):available(chargeInput)?extraSource('external_power'):source(c.camerastate);
  $('eq-free-storage').title=available(extra('storage_free'))?extraSource('storage_free'):source(c.cameraxsize);
  const optical=[['Aperture',available(m.aperturediameter)?`${m.aperturediameter.value*1000} mm`:spec?.aperture||'Unavailable',available(m.aperturediameter)?source(m.aperturediameter):'Manufacturer specification'],['Focal length',available(m.focallength)?`${m.focallength.value*1000} mm`:spec?.focal||'Unavailable',available(m.focallength)?source(m.focallength):'Manufacturer specification'],['Sensor',...specValue(c.sensorname,'sensor',spec)],['Resolution',available(c.cameraxsize)&&available(c.cameraysize)?`${c.cameraxsize.value} × ${c.cameraysize.value}`:spec?.resolution||'Unavailable',available(c.cameraxsize)&&available(c.cameraysize)?source(c.cameraxsize):'Manufacturer specification'],['Pixel size',available(c.pixelsizex)?`${c.pixelsizex.value} µm`:spec?.pixel||'Unavailable',available(c.pixelsizex)?source(c.pixelsizex):spec?.pixel?'Manufacturer specification':'Not yet exposed'],['Field of view',...specValue(null,'fov',spec)]];
  rows('eq-details',[['Model',profile.model_name,'Verified management identity'],...optical]);
@@ -342,16 +345,21 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true){
  text('eq-reading-age',updatesNotStarted&&!measured?'Observatory updates have not been started. Device readings are unavailable.':ages.length?`${Math.floor(Math.max(...ages))}s since connection readings · ${profile.alpaca.provenance==='synthetic_fixture'?'synthetic peer':'native device'} · camera sensor ≠ outdoor air`:last?`No current equipment readings. Last successful connection read ${Math.floor(last.age_seconds+elapsed)}s ago. Device state is not current.`:'No current equipment readings. Manufacturer specifications are not telemetry.');
  healthPaint(s,measured);
  text('eq-inspection-progress',profile.inspection?.state==='running'?`Reading equipment… ${profile.inspection.requests} responses published`:profile.inspection?.generation?`Latest inspection: ${profile.inspection.outcome}. Property details retain source, time and exact error status.`:'Connect or Inspect equipment to populate actual device properties.');
- $('eq-read-state').disabled=busy||s.safety_stop;
+ $('eq-read-state').disabled=busy||s.safety_stop||Boolean(observe&&observe.source!=='alpaca');
  const automatic=s.active&&s.automatic&&!s.paused,capped=s.supervised_poll_limit!=null&&s.automatic_cycles>=s.supervised_poll_limit;
- $('eq-auto-updates').disabled=busy||s.safety_stop||!s.active||capped;
+ $('eq-auto-updates').disabled=busy||s.safety_stop||!s.active||capped||Boolean(observe&&observe.source!=='alpaca');
  text('eq-auto-updates',capped?'Automatic updates capped':automatic?'Pause auto-refresh':'Start auto-refresh');
- text('eq-read-state-note',automatic?'Read-only auto-refresh is enabled while this view is visible. Read device state takes one sample and pauses automatic updates.':s.job?.action==='session_read_state'?s.job.state==='running'?'Reading available device properties…':s.job.error==='bounded_partial'?'Device state updated with partial results. Automatic updates are paused.':s.job.error?'Some readings could not be updated. Available results retain their source and age.':'Device state updated. Automatic updates are paused.':'Read once without reconnecting. Automatic updates will stay paused.');
- $('eq-inspect').disabled=busy;inventoryPaint();sourcePaint();cameraPaint(busy);networkPaint();pointingPaint(busy);
+ text('eq-read-state-note',readError||observe?.error||(observe?.busy?'Waiting for Observe to finish its equipment check…':observe&&observe.source!=='alpaca'?'Use Observe to check the telescope it controls.':automatic?'Read-only auto-refresh is enabled while this view is visible. Read device state takes one sample and pauses automatic updates.':s.job?.action==='session_read_state'?s.job.state==='running'?'Reading available device properties…':s.job.error==='bounded_partial'?'Device state updated with partial results. Automatic updates are paused.':s.job.error?'Some readings could not be updated. Available results retain their source and age.':'Device state updated. Automatic updates are paused.':'Read once without reconnecting. Automatic updates will stay paused.'));
+ $('eq-inspect').disabled=busy||Boolean(observe);inventoryPaint();sourcePaint();cameraPaint(busy);networkPaint();pointingPaint(busy);
  if(s.observation_session&&!s.safety_stop){
   $('connection-recovery').hidden=true;$('consumer-help').hidden=true;$('journey-panel').hidden=true;
   $('session-toggle').dataset.action=s.owned_interfaces.length?'session_disconnect':s.active?'session_end_observation':'connect_observatory';text('session-toggle',s.owned_interfaces.length?'Disconnect':s.active?'Stop observing':'Connect');$('session-toggle').disabled=busy;
   text('session-state',responding===2?'Equipment responding':connected&&available(m.slewing)?'Mount responding':camConnected&&available(c.camerastate)?'Camera responding':'Observing available interfaces');text('session-hint',s.owned_interfaces.length?'Opened connections and observed interfaces tracked separately.':'Read-only access. Other connections are unchanged.');
+ }
+ if(observe){
+  $('session-toggle').dataset.action='open_observe';
+  text('session-toggle','Manage in Observe');$('session-toggle').disabled=false;
+  text('session-hint','Observe owns this connection. Read device state uses the existing idle session.');
  }
 }
 export function installConsole(dispatch){

@@ -29,7 +29,7 @@ def emit(value):
 
 def main():
     parser=argparse.ArgumentParser(allow_abbrev=False)
-    operations=('inspect','arm-recovery-read','focus-read','focus-minus','focus-plus','open','open-altaz','altaz','close-altaz','recover-close','filter-read','filter-ircut','filter-lp','filter-eq-ircut','filter-eq-lp','initialize','initialize-cancel','initialize-eq','initialize-eq-cancel','autofocus','autofocus-check','autofocus-stop','scenery-probe','scenery-readback','scenery-idle-check','scenery-live','scenery-steering-probe','stargazing-check','sky-stage',*EQ_OPERATIONS)
+    operations=('inspect','arm-recovery-read','mount-readback','focus-read','focus-minus','focus-plus','open','open-altaz','altaz','close-altaz','recover-close','filter-read','filter-ircut','filter-lp','filter-eq-ircut','filter-eq-lp','initialize','initialize-cancel','initialize-eq','initialize-eq-cancel','autofocus','autofocus-check','autofocus-stop','scenery-probe','scenery-readback','scenery-idle-check','scenery-live','scenery-steering-probe','timed-steering','stargazing-check','sky-stage',*EQ_OPERATIONS)
     parser.add_argument('--operation',choices=operations)
     parser.add_argument('--host')
     parser.add_argument('--camera',type=int,choices=(0,1))
@@ -55,6 +55,9 @@ def main():
     if args.operation=='scenery-steering-probe':
         from .native_steering import NativeScenerySteeringProbe, SteeringIntent
         steering = SteeringIntent()
+    elif args.operation=='timed-steering':
+        from .native_joystick import JoystickInput
+        steering = JoystickInput()
     elif args.operation=='scenery-live':
         from .native_steering import NativeLiveSteering, SteeringSlot
         slot = SteeringSlot()
@@ -67,7 +70,7 @@ def main():
             if intent:intent.stop('pipe_lost')
             scenery_jog_stop.set()
             native_cancel.set();scenery_control_ready.set()
-        elif args.operation not in ('scenery-idle-check','scenery-readback'):
+        elif args.operation not in ('scenery-idle-check','scenery-readback','mount-readback'):
             stopped.set()
     def inputs():
         pending=bytearray();fd=sys.stdin.fileno()
@@ -107,7 +110,7 @@ def main():
                             intent=slot.current() if slot else None
                             if intent:intent.stop('controller_cancelled')
                             scenery_jog_stop.set();scenery_control_ready.set()
-                        if args.operation in ('initialize','initialize-cancel','initialize-eq','initialize-eq-cancel','autofocus','autofocus-check','autofocus-stop','scenery-probe','scenery-readback','scenery-idle-check','scenery-live','scenery-steering-probe','stargazing-check','sky-stage',*EQ_OPERATIONS):native_cancel.set();continue
+                        if args.operation in ('initialize','initialize-cancel','initialize-eq','initialize-eq-cancel','autofocus','autofocus-check','autofocus-stop','scenery-probe','scenery-readback','scenery-idle-check','scenery-live','scenery-steering-probe','timed-steering','stargazing-check','sky-stage',*EQ_OPERATIONS):native_cancel.set();continue
                         stopped.set();return
                     if args.operation=='scenery-live' and value=={'stop_jog':True}:
                         scenery_jog_stop.set()
@@ -172,9 +175,12 @@ def main():
             from .native_altaz import NativeAltAzDiagnostic,NativeAltAzCloseDiagnostic,NativeControlRecovery
             operation_type={'altaz':NativeAltAzDiagnostic,'close-altaz':NativeAltAzCloseDiagnostic,
                             'recover-close':NativeControlRecovery}[args.operation]
-        if steering is not None:operation_type=NativeScenerySteeringProbe
+        if args.operation=='timed-steering':
+            from .native_joystick import NativeJoystick
+            operation_type=NativeJoystick
+        elif steering is not None:operation_type=NativeScenerySteeringProbe
         if slot is not None:operation_type=NativeLiveSteering
-        options=dict(cancel_requested=native_cancel,progress=lambda value:emit(dict(type='progress',value=value))) if args.operation in ('initialize','initialize-cancel','initialize-eq','initialize-eq-cancel','autofocus','autofocus-check','autofocus-stop','scenery-probe','scenery-readback','scenery-idle-check','scenery-live','scenery-steering-probe','stargazing-check','sky-stage',*EQ_OPERATIONS) else {}
+        options=dict(cancel_requested=native_cancel,progress=lambda value:emit(dict(type='progress',value=value))) if args.operation in ('initialize','initialize-cancel','initialize-eq','initialize-eq-cancel','autofocus','autofocus-check','autofocus-stop','scenery-probe','scenery-readback','scenery-idle-check','scenery-live','scenery-steering-probe','timed-steering','stargazing-check','sky-stage',*EQ_OPERATIONS) else {}
         if args.operation=='scenery-live':
             options.update(jog_requests=scenery_jogs,jog_stop=scenery_jog_stop,focus_request=scenery_focus,control_ready=scenery_control_ready)
         if steering is not None:options.update(steering=steering)
@@ -182,7 +188,7 @@ def main():
         operation=operation_type(target,signer,socket_factory=socket.socket,stop=stopped,
             prompt=confirmation,announce=lambda text:emit(dict(type='dispatch_prepared')),
             event_recorder=evidence,
-            expected_equ_mode=args.operation in ('initialize-eq','initialize-eq-cancel') or args.operation not in ('open-altaz','close-altaz','recover-close','initialize','initialize-cancel','initialize-eq','initialize-eq-cancel','autofocus','autofocus-check','autofocus-stop','scenery-probe','scenery-readback','scenery-idle-check','scenery-live','scenery-steering-probe','stargazing-check'),**options)
+            expected_equ_mode=args.operation in ('initialize-eq','initialize-eq-cancel') or args.operation not in ('open-altaz','close-altaz','recover-close','initialize','initialize-cancel','initialize-eq','initialize-eq-cancel','autofocus','autofocus-check','autofocus-stop','scenery-probe','scenery-readback','scenery-idle-check','scenery-live','scenery-steering-probe','timed-steering','stargazing-check'),**options)
         if args.operation in ('initialize','initialize-cancel','initialize-eq','initialize-eq-cancel'):
             task=answers.get(timeout=5)
             result=(operation.run_initialization(task,approved=True) if args.operation in ('initialize','initialize-eq')
@@ -204,6 +210,8 @@ def main():
                 result = dict(outcome='BLOCKED', starts=0, error='sky_task_unavailable')
             else:
                 result = operation.run_stage(task)
+        elif args.operation=='timed-steering':
+            result=operation.run_joystick()
         elif steering is not None:
             result=operation.run_probe(approved=True,live=True,camera=1 if args.camera is None else args.camera)
         elif args.operation in ('scenery-probe','scenery-live'):
@@ -221,6 +229,8 @@ def main():
                 observer=NativeArmOperation(target,signer,socket_factory=socket.socket,stop=stopped,event_recorder=evidence)
                 return observer.observe(authorization=OBSERVATION_AUTHORIZATION,arm_recovery=True,arm_position=True)
             result=read_stationary_arm_recovery(read_pose,None,stopped.wait)
+        elif args.operation == 'mount-readback':
+            result = operation.observe(authorization=OBSERVATION_AUTHORIZATION, arm_recovery=True, arm_position=True)
         elif args.operation in ('inspect','focus-read'):
             result=operation.observe(authorization=OBSERVATION_AUTHORIZATION,**({'include_focus':True,'include_autofocus':True} if args.operation=='focus-read' else {}))
         elif args.operation in ('altaz','close-altaz','recover-close'):

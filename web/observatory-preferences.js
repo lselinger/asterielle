@@ -21,11 +21,13 @@ export function telescopeStatus(profile,view){
  if(profile.source!=='alpaca')return 'Telescope identity unavailable';
  const active=view?.profile_id===profile.id?view:null;
  const arm=profile.native_arm,session=profile.observatory;
- if(['uncertain','action_required'].includes(active?.phase)||arm?.unsafe&&!arm.busy||session?.safety_stop)return 'Action required';
+ if(['uncertain','action_required'].includes(active?.phase)||arm?.unsafe&&!arm.busy||session?.safety_stop||(session?.control_state||session?.state)==='attention')return 'Action required';
  if(active?.phase==='reconnecting')return 'Reconnecting';
  if(active?.phase==='live')return active.stargazing?'Imaging check active':'Live View active';
- if(arm?.busy||profile.native_filter?.busy||session?.job?.state==='running'||['starting','stopping','capturing'].includes(active?.phase))return 'Busy';
- if(active?.attached||session?.owned_interfaces?.length)return 'Connected';
+ if(arm?.busy||profile.native_filter?.busy||session?.job?.state==='running'&&!['session_poll','session_observe_poll','session_refresh','session_read_state'].includes(session.job.action)||['starting','stopping','capturing'].includes(active?.phase))return 'Busy';
+ if(active?.attached||session?.state==='connected')return 'Connected';
+ if(session?.state==='partial')return 'Partial connection';
+ if(session?.state==='stale'||session?.owned_interfaces?.length)return 'Check connection';
  return profile.alpaca?.service_reachable?'Available to connect':'Disconnected';
 }
 export function sourceSummary({simulation=preferredMode()==='simulator',name=null,state=null}={}){

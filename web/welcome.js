@@ -85,7 +85,7 @@ function paintResult(){
  const p=profile();renderReady($('welcome-ready-summary'),p,(performance.now()-fetchedAt)/1000);
  const g=p?.observatory?.guided||{},s=p?.observatory;
  const phase=g.phase||'unavailable';if(lastRecovery!==phase){lastRecovery=phase;$('welcome-restarted').checked=false;}
- const recovery=s?.recovery?.required||s?.error||!s?.readiness?.ready_for_sky;
+ const recovery=s?.recovery?.required||s?.error||!(s?.readiness?.ready_for_control??s?.readiness?.ready_for_sky);
  $('welcome-recovery').hidden=!recovery;$('welcome-restart-check').hidden=phase!=='restart';
  if(s?.observation_session&&!s.safety_stop&&s.telemetry?.groups.some(g=>g.device_connected===true))$('welcome-recovery').hidden=true;
  const resume=!!s?.owned_interfaces?.length&&s.error&&!s.safety_stop&&s.polling==='paused';

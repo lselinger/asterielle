@@ -794,7 +794,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404,{'error':'Preview frame unavailable'});return
         if url.path == '/api/onboarding/v1/readiness' and not url.query:
             from .onboarding import readiness
-            self.reply(200,dict(readiness(),csrf_token=self.settings().csrf));return
+            self.reply(200,dict(readiness(),csrf_token=self.settings().csrf,
+                                native_authorization=self.telescope_authorization_mode()));return
         if url.path == '/api/settings/v1' and not url.query:
             from .listener import snapshot,validate_listener
             data=self.settings().snapshot()
@@ -983,8 +984,58 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,UnicodeError,TypeError,KeyError,RecursionError):self.reply(400,{'error':'Local HTTPS could not be prepared. Check your selected address, private storage and complete application package. Existing certificates are preserved.' if action=='generate' else 'Certificate import was not accepted. Use valid, matching, unexpired server files covering the selected local IPs. Existing certificates are preserved.'})
         except OSError:self.reply(409,{'error':'Private certificate storage is unavailable or unsafe. Existing files are preserved; use a private directory outside the repository.'})
 
+    def telescope_authorization_mode(self):
+        if self.certificate_admin():
+            return 'local'
+        if (getattr(self.server, 'tls_enabled', False) and getattr(self.server, 'access', None)
+                and not any(self.headers.get(name) for name in ('Forwarded', 'X-Forwarded-For', 'X-Forwarded-Host'))):
+            return 'owner_code'
+        return 'unavailable'
+
+    def telescope_authorization(self):
+        mode = self.telescope_authorization_mode()
+        if mode == 'unavailable' or not self.post_authorized():
+            self.reply(403, {'error': 'Open Asterielle locally or sign in through trusted HTTPS.'})
+            return
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+            if self.headers.get('Content-Type') != 'application/json' or not 0 < size <= 140000:
+                raise ValueError()
+            from .device_registry import _unique
+            value = json.loads(self.rfile.read(size), object_pairs_hook=_unique)
+            fields = {'id', 'authorization'} | ({'code'} if mode == 'owner_code' else set())
+            if type(value) is not dict or set(value) != fields or type(value['authorization']) is not str:
+                raise ValueError()
+            if mode == 'owner_code':
+                error = self.server.access.confirm_owner(self.headers.get('Cookie'), value['code'])
+                if error:
+                    self.reply(429 if error == 'rate_limited' else 403,
+                               {'error': 'Check the observatory’s current access code or try again shortly.'})
+                    return
+            credential = value['authorization'].encode('ascii')
+            if not 0 < len(credential) <= 65536:
+                raise ValueError()
+        except (ValueError, TypeError, RecursionError):
+            self.reply(400, {'error': 'Choose a valid telescope authorization file.'})
+            return
+        from .native_grants import import_grant
+        try:
+            with self.local_imaging_lock():
+                if local_session_conflicts(self.server):
+                    raise RuntimeError('Finish any active imaging session first.')
+                import_grant(self.telescopes(), value['id'], credential)
+        except (ValueError, RuntimeError) as error:
+            self.reply(409, {'error': str(error)})
+            return
+        except (OSError, StopIteration):
+            self.reply(409, {'error': 'Equipment or private storage is unavailable. Existing authorization is preserved.'})
+            return
+        self.reply(200, {'verified': True})
+
     def do_POST(self):
         if not self.guard():return
+        if self.path == '/api/onboarding/v1/telescope-authorization':
+            return self.telescope_authorization()
         if self.path == '/api/preservation/v1':
             if not self.post_authorized():
                 self.reply(403,{'error':'Sign in before changing Storage settings.'})

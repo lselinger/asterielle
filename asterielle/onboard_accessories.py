@@ -41,11 +41,11 @@ class Accessory:
         prop = (COMMON|PROPERTIES[kind]).get(member)
         return _property(value['Value'],prop)
 
-    def stationary(self):
+    def stationary(self, mount_connected):
         tracked = getattr(self.camera, 'tracked', False)
         for kind, n, prop, expected in (
                 ('camera',0,'connected',True),('camera',0,'camerastate',0),('camera',1,'connected',False),
-                ('telescope',0,'connected',tracked),('telescope',0,'tracking',tracked),('telescope',0,'slewing',False),
+                ('telescope',0,'connected',mount_connected),('telescope',0,'tracking',tracked),('telescope',0,'slewing',False),
                 (self.kind,0,'connected',True)):
             if self.get(kind,n,prop)!=expected:
                 raise RuntimeError('Accessory operation requires an owned idle camera and stationary mount.')
@@ -103,21 +103,43 @@ class Accessory:
         if link.get('connected') is not (action=='live_connect'):
             raise RuntimeError('Accessory connection readback is unavailable.')
 
+    def refresh_management(self):
+        service = self.service
+        setup = service._setup
+        record = service._record(self.camera.key)
+        if setup.management_fresh(record):
+            return
+        # Extend an existing session with read-only revalidation of this
+        # saved endpoint. Ownership and actual idle state still gate the
+        # normal accessory link and any setter below.
+        setup.action({'action':'reverify_alpaca','id':self.camera.key}, preserve_inventory=True)
+        thread = setup.thread
+        thread.join(24)
+        if thread.is_alive():
+            setup.cancel.set()
+            raise RuntimeError('Telescope identity did not refresh within the operation deadline.')
+        if setup.job.get('error') or not setup.management_fresh(service._record(self.camera.key)):
+            raise RuntimeError(setup.job.get('guidance') or 'Telescope identity could not be reverified.')
+        if self.camera.observing.stop.is_set():
+            raise RuntimeError('Accessory operation stopped before connecting.')
+
     def run(self, requested=None, *, focus_scan=False):
         service=self.service
-        expected = {('camera', 0)}
+        owned = set(service._session.owned(self.camera.record))
+        core = {('camera', 0), ('telescope', 0)}
+        mount_connected = ('telescope', 0) in owned
         tracked = getattr(self.camera, 'tracked', False)
-        if tracked:
-            expected.add(('telescope', 0))
-        if (self.camera.unsafe() or set(service._session.owned(self.camera.record)) != expected
+        if (self.camera.unsafe() or owned not in ({('camera', 0)}, core)
+                or tracked and not mount_connected
                 or focus_scan and (self.kind != 'focuser' or not tracked)):
             raise PermissionError('Connect the independent camera and resolve equipment ownership first.')
+        self.refresh_management()
         self.link('live_connect')
         try:
             with service.lock:service._begin_hardware()
             try:
                 self.deadline=monotonic()+35
-                self.stationary()
+                self.stationary(mount_connected)
                 if self.get(self.kind,0,'driverversion')!='1.3.1-1':
                     raise RuntimeError('The accessory driver is outside the qualified version.')
                 before=self.read()

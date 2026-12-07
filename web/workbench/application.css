@@ -148,3 +148,5 @@ body.standalone-remote #rows{max-width:1440px}
 .freeform-workbench .picture-instrument:has(.picture-trigger[aria-expanded=true]) .canvas-resize{
  visibility:hidden
 }
+
+.operational-actions .wb-actions.operational-motion[hidden],.operational-actions>details[hidden]{display:none}

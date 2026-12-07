@@ -5,9 +5,9 @@
 .observatory-hud>summary{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 10px;list-style:none;cursor:pointer;white-space:nowrap;border:1px solid var(--hud-edge);border-radius:7px;background:linear-gradient(118deg,color-mix(in srgb,var(--accent) 9%,var(--surface)),var(--surface));font:600 .69rem/1.4 ui-monospace,monospace;color:var(--text)}
 .hud-strip::-webkit-details-marker{display:none}
 .hud-strip:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-.hud-connection{display:flex;align-items:center;gap:6px;min-width:0}
+.hud-connection{display:flex;align-items:center;gap:6px;flex:none}
 .hud-connection-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.shell-header>.observatory-hud{flex:0 1 clamp(9rem,24vw,20rem)}
+.shell-header>.observatory-hud{flex:0 0 auto;max-width:min(100%,22rem)}
 .shell-header .hud-strip{box-sizing:border-box;overflow:hidden}
 .shell-header .hud-activity-compact{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .shell-header .hud-expander{flex:none;margin-inline-start:auto}
@@ -33,9 +33,16 @@
 .hud-history li{display:grid;grid-template-columns:auto 1fr;gap:8px;align-items:baseline;font-size:.76rem;padding-top:4px;border-top:1px solid var(--border)}
 .hud-history time{color:var(--accent);font:.66rem ui-monospace,monospace}
 .hud-empty{margin:0;color:var(--muted);font-size:.76rem}
-@media(max-width:1400px){.hud-chip[data-key=tracking],.hud-chip[data-key=camera],.hud-activity-compact{display:none}}
+@media(max-width:1400px){.hud-chip,.hud-activity-compact{display:none}}
+@media(max-width:1100px){.shell-header .hud-alert{font-size:0;padding:2px 4px}.shell-header .hud-alert::after{content:'!';font-size:.76rem}}
+@media(min-width:701px) and (max-width:950px){
+ :root[data-theme] body.app-shell .shell-header:has(.observatory-hud){height:auto;flex-wrap:wrap;padding-block:6px}
+}
 @media(max-width:700px){
- .shell-header>.observatory-hud{flex-basis:min(10rem,36vw)}
+ .shell-header>.observatory-hud{flex-basis:auto}
+ :root[data-theme] body.app-shell .shell-header:has(.observatory-hud){height:auto;flex-wrap:wrap;padding-block:5px}
+ .shell-header .hud-tray.hud-tray{width:min(355px,calc(100vw - 24px));max-width:calc(100vw - 24px)}
+ .hud-history li{grid-template-columns:minmax(0,1fr)}
  .observatory-hud>summary{gap:5px;padding:0 7px;min-height:44px}
  .hud-chip{display:none}
  .hud-alert{font-size:0;padding:2px 4px}.hud-alert::after{content:'!';font-size:.76rem}
@@ -49,3 +56,9 @@ body[data-production=true] header.topbar > .lab-status{display:none}
  body[data-production=true] header.topbar:has(.observatory-hud) .identity-header-settings{order:3}
 }
 @media(max-width:390px){.shell-header:has(.observatory-hud) .theme-control{display:none!important}}
+@media (min-width:701px) and (max-width:1100px){
+ body.app-shell .shell-header .hud-tray{
+  position:fixed;inset-inline:auto 12px;top:calc(var(--app-header,76px) + 6px);
+  max-width:calc(100vw - 24px)
+ }
+}

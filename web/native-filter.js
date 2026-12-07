@@ -73,7 +73,10 @@ export function nativeFilterControl({api,context,accept,host:providedHost,operat
   read.disabled=busy||!s.enabled||!c.fresh;
   for(const x of choices)x.button.disabled=busy||unknown||!s.enabled||!c.fresh||s.unsafe||(!operational&&(!fresh||!s.wheel_idle||!check.checked))||(fresh&&s.position===x.position);
   reason.textContent=message||s.error||(!s.enabled?'Supervised device controls are disabled in this backend.':!c.fresh?'Current backend state unavailable.':operational?'Selection checks the current filter first and pauses Live View while the filter changes.':!fresh?'Read the current filter before selecting.':!s.wheel_idle?'The wheel is not verified idle.':!check.checked?'Confirm supervision before selecting IR/CUT or LP.':'Tracking must be off; cameras must be disconnected or owned here and idle. Server checks run again before any change.');
-  receipt.textContent=JSON.stringify(s.command_receipt||s.result||{},null,2);
+  const evidence=s.command_receipt||s.result;
+  receipt.hidden=!evidence||!Object.keys(evidence).length;
+  receipt.textContent=receipt.hidden?'':JSON.stringify(evidence,null,2);
+  if(operational&&!s.enabled)details.hidden=true;
  }
  return {paint};
 }

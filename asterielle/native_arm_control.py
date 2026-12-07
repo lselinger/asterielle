@@ -22,19 +22,21 @@ from uuid import uuid4
 
 from .alpaca import AlpacaEndpoint,ReadPermit,confirmation_token,MANAGEMENT
 from .native_arm import CONFIRMATION,NEGATIVE_CONFIRMATION,TELEMETRY_CONFIRMATION,open_arm_recovery_pose
+from .seestar_protocol import power_readings
+from .native_signer import credential_configured
 
 
 def provider_command(operation,host,*,directory,camera=None,steering_origin=None):
     """Only an explicit OpenSeestar operator reference; never browser paths."""
     from .native_transport import NativeTarget
     from .native_eq import OPERATIONS as EQ_OPERATIONS
-    if operation not in ('inspect','arm-recovery-read','focus-read','focus-minus','focus-plus','open','open-altaz','altaz','close-altaz','recover-close','filter-read','filter-ircut','filter-lp','filter-eq-ircut','filter-eq-lp','initialize','initialize-cancel','initialize-eq','initialize-eq-cancel','autofocus','autofocus-check','autofocus-stop','scenery-probe','scenery-readback','scenery-idle-check','scenery-live','scenery-steering-probe','stargazing-check','sky-stage',*EQ_OPERATIONS):raise ValueError('Unsupported native operation')
+    if operation not in ('inspect','arm-recovery-read','mount-readback','focus-read','focus-minus','focus-plus','open','open-altaz','altaz','close-altaz','recover-close','filter-read','filter-ircut','filter-lp','filter-eq-ircut','filter-eq-lp','initialize','initialize-cancel','initialize-eq','initialize-eq-cancel','autofocus','autofocus-check','autofocus-stop','scenery-probe','scenery-readback','scenery-idle-check','scenery-live','scenery-steering-probe','timed-steering','stargazing-check','sky-stage',*EQ_OPERATIONS):raise ValueError('Unsupported native operation')
     NativeTarget(host,4700)
     if camera is not None and (operation not in ('scenery-live','scenery-steering-probe') or type(camera) is not int or camera not in (0,1)):
         raise ValueError('Unsupported native camera route')
     from .native_signer import signing_credential
     from .portable import MANIFEST, ROOT
-    path,legacy,owner=signing_credential(directory,portable=(ROOT/MANIFEST).is_file())
+    path,legacy,owner=signing_credential(directory,portable=(ROOT/MANIFEST).is_file(),host=host)
     prefix=[]
     if owner!=os.geteuid():
         prefix=['sudo','-n','-u',pwd.getpwuid(owner).pw_name,
@@ -53,6 +55,7 @@ class NativeArmControl:
         self.marker=service.directory/'native-arm-session.json';self.thread=None;self.process=None
         self.stop=Event();self.retained=False;self.last_command=None
         self.status_due={};self.status_failures={};self.status_observations={};self.status_clock=time.monotonic
+        self.status_thread=None
         self.recovery_operation=None
         saved={}
         if self.marker.exists() and not self.marker.is_symlink():
@@ -74,7 +77,9 @@ class NativeArmControl:
         result=deepcopy(self.state) if matching else dict(phase='idle',native_state=None,observed_at=None)
         key=(record['id'],record.get('ip'),record.get('port'),record.get('model_key'))
         result['status_observation']=deepcopy(self.status_observations.get(key))
-        result['status_refresh']=dict(interval_seconds=60,next_read_seconds=max(0,round(self.status_due.get(key,0)-self.status_clock(),1)),failures=self.status_failures.get(key,0))
+        result['status_refresh']=dict(interval_seconds=60,next_read_seconds=max(0,round(self.status_due.get(key,0)-self.status_clock(),1)),
+                                    failures=self.status_failures.get(key,0),
+                                    credential_configured=credential_configured(self.service.directory, host=record.get('ip')))
         result.update(enabled=self.service.experimental_motion and record.get('model_key')=='s30-pro',
                       status_read_enabled=record.get('model_key')=='s30-pro',focus_read_enabled=True,focus_move_enabled=True,focus_recovery=self.recovery_operation in ('focus-minus','focus-plus'),
                       reported_pose_recovery=self.recovery_operation=='close-altaz',
@@ -135,7 +140,7 @@ class NativeArmControl:
             if (record.get('model_key')!='s30-pro' or record.get('source')!='alpaca'
                     or self.busy() or self.unsafe() or s._stopped or s._resetting
                     or s._session.safety or s._session.busy()
-                    or not (s.directory/'native-signer.json').is_file()):return False
+                    or not credential_configured(s.directory, host=record.get('ip'))):return False
             self.status_due[key]=self.status_clock()+60
             policy=(s._session._automatic_revision,s._session.automatic,s._session.paused)
             try:
@@ -317,6 +322,7 @@ class NativeArmControl:
                 if moving:self._clear_marker()
                 if not retained:s._end_hardware()
                 self.state['phase']='uncertain' if retained else 'idle';raise
+            if connection_sample:self.status_thread=self.thread
             return s.snapshot()
 
     def _saved_marker(self):
@@ -496,11 +502,15 @@ class NativeArmControl:
                         observed_at=datetime.now(timezone.utc).isoformat(),observed_epoch=time.time(),qualified_firmware=True)
                     self._clear_marker()
                 elif result['outcome']=='OBSERVED':
-                    from math import isfinite
-                    battery=result.get('battery_percent')
-                    if type(battery) in (int,float) and isfinite(battery) and 0<=battery<=100:
+                    stamp=result.get('power_observed_at')
+                    try:
+                        age=(datetime.now(timezone.utc)-datetime.fromisoformat(stamp)).total_seconds()
+                    except (TypeError,ValueError):
+                        age=-1
+                    if 0<=age<120 and result.get('socket_closed') is True:
                         key=(record['id'],record.get('ip'),record.get('port'),record.get('model_key'))
-                        self.status_observations[key]=dict(observed_at=datetime.now(timezone.utc).isoformat(),result=dict(outcome='OBSERVED',battery_percent=battery))
+                        readings=power_readings(result.get('battery_percent'),result.get('charge_online'),result.get('charger_status'))
+                        self.status_observations[key]=dict(observed_at=stamp,result=dict(outcome='OBSERVED',**readings))
                     self.state.update(phase='uncertain' if retained else 'observed',native_state=result['native_state'],
                         recovery_pose=open_recovery,
                         observed_at=datetime.now(timezone.utc).isoformat(),observed_epoch=time.time(),

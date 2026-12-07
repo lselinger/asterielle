@@ -19,6 +19,7 @@ from threading import RLock
 import time
 from urllib.parse import urlencode, parse_qsl
 
+from .alpaca_schedule import RequestCancelled, device_queue, request_priority
 from .pulse_wire import measured_exchange
 from .seestar_protocol import _check_depth, _integer, _float, _object, _reject_constant
 
@@ -291,11 +292,23 @@ class HTTPTransport:
         return self._request(endpoint, method, path, timeout, body,
                              accept='application/json', consume=self._json_response)
 
-    @measured_exchange('Alpaca HTTP')
     def _request(self, endpoint, method, path, timeout, body, *, accept, consume, cancel=None):
         if type(timeout) not in (int, float) or not isfinite(timeout) or not 0 < timeout <= 5:
             raise ValueError('Timeout must be <=5 seconds')
         self.received = 0
+        self.closed = True
+        if path.startswith('/api/v1/'):
+            stop, can_start = request_priority(method, path, body)
+            queue = device_queue(endpoint)
+            try:
+                with queue.slot(stop=stop, can_start=can_start, timeout=timeout, cancel=cancel) as remaining:
+                    return self._request_wire(endpoint, method, path, remaining, body, accept, consume, cancel)
+            except RequestCancelled:
+                raise AlpacaError('cancelled') from None
+        return self._request_wire(endpoint, method, path, timeout, body, accept, consume, cancel)
+
+    @measured_exchange('Alpaca HTTP')
+    def _request_wire(self, endpoint, method, path, timeout, body, accept, consume, cancel):
         self.closed = None
         self._wire_limit = MAX_RESPONSE_BYTES
         self._cancel = cancel

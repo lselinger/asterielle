@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Create a private portable archive from a Git revision and reviewed local inputs."""
+"""Build a portable archive from a Git revision and reviewed local inputs."""
 import argparse
 import csv
 import fnmatch
@@ -21,6 +21,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 RELEASE_ROOT = 'Asterielle'
+PUBLIC_ALPHA_ROOT = '3e390c92612ac460d4b39ca41641ed6787751eaa'
 CRYPTO = ('cryptography', 'cffi', 'pycparser')
 
 
@@ -262,11 +263,12 @@ def write_archive(stage, archive, timestamp):
 def build(args):
     revision = git('rev-parse', '--verify', f'{args.revision}^{{commit}}').decode().strip()
     if args.public_version:
-        if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+', args.public_version):
+        if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+(?:\.[0-9]+)?', args.public_version):
             raise ValueError('Use an explicit Alpha release version')
         # Build public artifacts only from the clean release repository tree.
-        if git('rev-list', '--count', revision).strip() != b'1':
-            raise ValueError('Build public bundles from an audited single-commit source tree')
+        roots = git('rev-list', '--max-parents=0', revision).decode().splitlines()
+        if roots not in ([revision], [PUBLIC_ALPHA_ROOT]):
+            raise ValueError('Build public bundles from an audited source export or the published Alpha lineage')
         if args.decoder is not None or args.opencv is None or args.opencv_source is None:
             raise ValueError('Public Alpha requires the audited still-image OpenCV build and its corresponding source')
     elif args.decoder is None or args.opencv is not None or args.opencv_source is not None:

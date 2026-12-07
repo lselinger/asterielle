@@ -42,6 +42,7 @@ class AlpacaCamera:
         self.tracked = False
         self.managing_mount = False
         self.mount_support = False
+        self.stopped_arm_altitude = None
 
     @property
     def catalogue_pointing(self):
@@ -51,28 +52,38 @@ class AlpacaCamera:
     def record(self):
         return self.service._record(self.key)
 
-    def unsafe(self):
+    def unsafe(self, *, connecting=False):
         service = self.service
         with service.lock:
             camera = service._equipment.owner('camera', 0)
-            if service._session.safety or service._equipment.conflict(self.key):
+            if service._session.safety or service._equipment.conflict(self.key, observe_core=connecting):
                 return True
             owners = [service._live, *service._equipment.owners.values()]
             if self.managing_mount and service._live.owns(self.record):
                 owners.remove(service._live)
-            if any(owner.unsafe() for owner in owners if owner is not camera):
+            def unresolved(owner):
+                # A true GET by this backend does not confer ownership. Connect
+                # can recheck that observation; active operations cannot use it.
+                if connecting and owner in (service._live, camera):
+                    link = owner.links.get(self.key, {})
+                    if link.get('intent') == 'external' and link.get('phase') != 'safety_stop' and not owner.busy():
+                        return False
+                return owner.unsafe()
+            if any(unresolved(owner) for owner in owners if owner is not camera):
                 return True
-            return (camera.unsafe() and not camera.owns(self.record)
+            return (unresolved(camera) and not camera.owns(self.record)
                     or service._motion.unsafe() or service._native_arm.unsafe()
                     or service._native_filter.unsafe() or service._native_autofocus.unsafe()
                     or service._scenery_live.state['phase'] == 'uncertain')
 
-    def link_state(self):
+    def link_state(self, *, mount=False, wait_for_lock=False):
         service = self.service
-        if not service.lock.acquire(blocking=False):
+        if not service.lock.acquire(blocking=wait_for_lock):
             return 'checking'
         try:
-            owner = service._equipment.owner('camera', 0)
+            owner = service._live if mount else service._equipment.owner('camera', 0)
+            if mount and not self.managing_mount:
+                return 'disconnected'
             if not owner.owns(self.record) or service._session.safety:
                 return 'recovery'
             stamp = owner.links[self.key].get('observed_at')
@@ -86,7 +97,7 @@ class AlpacaCamera:
         """Read onboard encoders only on connection or an explicit status check."""
         from .alpaca import AlpacaDevice, AlpacaEndpoint, ReadPermit, confirmation_token, property_path
         record = self.record
-        members = ('driverversion','alignmentmode','athome','altitude','slewing','tracking')
+        members = ('driverversion','alignmentmode','athome','altitude','slewing','tracking','atpark')
         if include_site:
             members += ('sitelatitude','sitelongitude','siteelevation')
         endpoint = AlpacaEndpoint(record['ip'], record['port'])
@@ -117,12 +128,28 @@ class AlpacaCamera:
         return observations
 
     def check_link(self):
-        if self.unsafe() or not self.service._equipment.owner('camera',0).owns(self.record):
-            raise RuntimeError('Camera ownership needs review in Equipment.')
+        # Equipment may have opened both interfaces on this backend before
+        # Observe had an adapter. Reuse only its confirmed local lease.
+        with self.service.lock:
+            self.managing_mount = self.service._live.owns(self.record)
+            owned = self.service._equipment.owner('camera', 0).owns(self.record)
+            if self.unsafe() or not owned:
+                raise RuntimeError('Control is unavailable. Disconnect the controlling observatory, then reconnect here.')
         self._action('session_read_state')
-        if self.link_state() != 'verified':
+        if self.link_state(wait_for_lock=True) != 'verified':
             raise RuntimeError('Camera connection could not be verified. Check Equipment.')
         self.observe_mount()
+        if self.observing.state['phase'] == 'action_required' and self.managing_mount:
+            self.observing.hardware_reserved.set()
+            self.observing.publish(phase='ready', error=None, status=None)
+        self.sample_power()
+
+    def sample_power(self):
+        with self.service.lock:
+            session = self.service._session
+            if (not self.observing.stop.is_set() and not session.cancel.is_set()
+                    and session.profile_id == self.key and session.native_status_ready(self.record)):
+                self.service._native_arm.observe_after_connection(self.record)
 
     def _action(self, action, *, camera_handoff=False, independent_recovery=False, **fields):
         session = self.service._session
@@ -136,15 +163,39 @@ class AlpacaCamera:
 
     def connect(self):
         session = self.service._session
-        if self.unsafe() or session.owned(self.record):
-            raise PermissionError('Release the existing observatory connection before using Camera 0.')
-        self._action('session_camera_connect')
-        if set(session.owned(self.record)) != {('camera', 0)}:
-            raise RuntimeError('Exclusive camera ownership could not be verified.')
+        core = {('telescope', 0), ('camera', 0)}
+        motion = self.service._motion
+        with self.service.lock:
+            needs_folded_check = motion.released_marker(self.record) is not None
+        if needs_folded_check:
+            self.observing.publish(status='Verifying the telescope is folded and idle…')
+            motion.reconcile_released(self.record, cancelled=self.observing.stop.is_set)
+            self._action('session_reconcile')
+        with self.service.lock:
+            owned = set(session.owned(self.record))
+            if owned - core or self.service._scenery_live.state['phase'] not in ('idle', 'stopped', 'failed'):
+                raise PermissionError('Finish the existing equipment operation before using Observe.')
+            self.managing_mount = ('telescope', 0) in owned
+            if self.unsafe(connecting=True):
+                raise PermissionError('Resolve the existing equipment connection before using Observe.')
+        try:
+            # Reuse the guided Equipment owner. It only opens and verifies
+            # interfaces, including when the telescope is at home.
+            self._action('session_guided_connect')
+        finally:
+            with self.service.lock:
+                self.managing_mount = self.service._live.owns(self.record)
+        if self.link_state(wait_for_lock=True) != 'verified':
+            raise RuntimeError('Camera control could not be verified. If another observatory is connected, disconnect it there and try again.')
         self.observe_mount()
-        self.observing.publish(evidence='Telephoto camera · onboard Alpaca', tracking=None)
+        self.observing.publish(evidence='Onboard Alpaca equipment', tracking=None)
 
     def recover(self):
+        with self.service.lock:
+            needs_folded_check = self.service._motion.released_marker(self.record) is not None
+        if needs_folded_check:
+            self.connect()
+            return
         self._action('session_recover_idle', independent_recovery=True,
                      supervised=True, no_other_controller=True)
         self.connect()
@@ -341,6 +392,8 @@ class AlpacaCamera:
             self.observe_mount()
 
     def disconnect(self):
+        with self.service.lock:
+            self.managing_mount = self.service._live.owns(self.record)
         if self.unsafe():
             raise RuntimeError('Camera completion is uncertain. Check equipment recovery before disconnecting.')
         self.stop_tracking()
@@ -363,22 +416,89 @@ class AlpacaCamera:
             return 'away'
         return None
 
-    def stow(self, *, clearance_confirmed=True):
+    def open_arm(self):
+        service = self.service
+        if self.tracked or self.unsafe() or service._session.owned(self.record) != [('telescope',0),('camera',0)]:
+            raise PermissionError('Connect both equipment interfaces and stop tracking before opening the arm.')
+        pose = self.observe_mount()
+        if self.arm_readback(pose) != 'home':
+            raise PermissionError('Open Arm requires the verified folded position in Alt/Az.')
+        self._action('session_camera_disconnect',camera_handoff=True)
+        try:
+            result, after = service._motion.deploy_arm(self)
+            self.stopped_arm_altitude = after['altitude'] if result!='open' else None
+        finally:
+            if not service._motion.unsafe():
+                self.connect()
+        return result
+
+    def steer(self, intent):
+        service = self.service
+        if (self.tracked or self.unsafe()
+                or service._session.owned(self.record) != [('telescope', 0), ('camera', 0)]):
+            raise PermissionError('Connect the telescope and stop tracking before steering.')
+        if intent.read() is None or self.observing.stop.is_set():
+            return
+        self._action('session_camera_disconnect', camera_handoff=True)
+        try:
+            service._motion.steer(self, intent)
+            self.observe_mount()
+        finally:
+            if not service._motion.unsafe():
+                self.connect()
+
+    def nudge(self, axis, degrees):
+        service = self.service
+        if (self.tracked or self.unsafe()
+                or service._session.owned(self.record) != [('telescope', 0), ('camera', 0)]
+                or self.arm_readback(self.observe_mount()) != 'away'):
+            raise PermissionError('Open the arm in Alt/Az and stop tracking before moving it.')
+        if self.observing.stop.is_set():
+            return
+        self._action('session_camera_disconnect', camera_handoff=True)
+        try:
+            receipt = service._motion.nudge(self, axis, degrees)
+            if receipt.get('stationary_verified'):
+                self.observe_mount()
+        finally:
+            if not service._motion.unsafe():
+                self.connect()
+        if receipt.get('error'):
+            raise RuntimeError(receipt['error'])
+
+    def stow_pose(self):
+        report = self.observe_mount()
+        pose = self.arm_readback(report)
+        stopped_at = getattr(self,'stopped_arm_altitude',None)
+        altitude = report.get('altitude')
+        if (stopped_at is not None and report.get('atpark') is False and type(altitude) in (int,float)
+                and abs(altitude-stopped_at)<.15 and report.get('alignmentmode')==0
+                and report.get('driverversion')=='1.3.1-1' and report.get('tracking') is False
+                and report.get('slewing') is False):
+            return 'away'
+        return pose
+
+    def stow(self, *, clearance_confirmed=True, keep_connected=False):
         service = self.service
         owned = set(service._session.owned(self.record))
         if self.unsafe() or owned not in ({('camera', 0)}, {('telescope', 0)}, {('camera', 0), ('telescope', 0)}):
             raise PermissionError('Locally owned idle equipment is required.')
         self.stop_tracking()
-        initial = self.arm_readback(self.observe_mount())
+        initial = self.stow_pose()
         if initial is None:
             raise PermissionError('The mount did not report a qualified stationary Alt/Az position.')
         if initial == 'home':
-            self.disconnect()
+            self.stopped_arm_altitude = None
+            if not keep_connected:
+                self.disconnect()
             if self.arm_readback(self.observe_mount()) != 'home':
                 raise RuntimeError('Home changed during equipment release. Check the mount.')
             return
         if clearance_confirmed is not True:
             raise PermissionError('Confirm that the arm and its path are clear before stowing.')
+        # Refresh an expired identity before releasing the camera or preparing
+        # Park. A management failure leaves the existing interfaces intact.
+        service._session._ensure_management(self.record, fresh_for=45)
         if ('telescope', 0) in owned:
             if ('camera', 0) in owned:
                 self._action('session_camera_disconnect', camera_handoff=True)
@@ -388,10 +508,12 @@ class AlpacaCamera:
         mount = service._motion
         try:
             if (service._session.owned(self.record) != [('telescope',0)]
-                    or self.arm_readback(self.observe_mount()) != 'away'):
+                    or self.stow_pose() != 'away'):
                 raise RuntimeError('Mount ownership or pose changed before Park.')
             for action, fields in (('motion_prepare',{'command':'park'}),
                                    ('motion_execute',{'confirmation':'ARM PARK'})):
+                if keep_connected and action == 'motion_execute':
+                    self.observing.publish(status='Closing arm · waiting for the home encoder')
                 mount.action(dict(action=action,id=self.key,**fields),field_stow=self)
                 mount.thread.join()
                 if mount.state.get('error'):
@@ -411,8 +533,12 @@ class AlpacaCamera:
                 mount.state.update(phase='complete',verification='park_and_two_home_encoder_reads',
                                    physically_confirmed=False)
         finally:
-            if not mount.unsafe() and service._session.owned(self.record) == [('telescope',0)]:
+            if not keep_connected and not mount.unsafe() and service._session.owned(self.record) == [('telescope',0)]:
                 self._action('session_disconnect')
+        self.stopped_arm_altitude = None
+        if keep_connected:
+            self.connect()
+            return
         if service._session.owned(self.record):
             raise RuntimeError('Mount release could not be verified.')
 
@@ -427,13 +553,14 @@ class AlpacaCamera:
             if self.observing.stop.is_set():
                 return None
             expected = {('camera', 0)}
-            if self.tracked:
+            if self.managing_mount or self.tracked:
                 expected.add(('telescope', 0))
             if (self.unsafe() or session.busy()
                     or service._hardware_lease is not None or set(session.owned(self.record)) != expected):
                 raise RuntimeError('Camera ownership or availability changed. Check Equipment.')
+            context = 'field_tracking' if self.tracked else 'field_idle' if self.managing_mount else 'field'
             target = service._acquisition.prepare(self.record, selection, True, preserve_existing=True,
-                                                  workbench=True, observing='field_tracking' if self.tracked else 'field')
+                                                  workbench=True, observing=context)
             target = replace(target,field_stop=self.observing.stop,field_abort=self.abort)
             service._acquisition.report = None
             session._start('session_field_camera', self.key, preview=target, observing=True)

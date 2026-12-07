@@ -109,7 +109,7 @@ class RSASigner:
             fd = os.open(path,flags)
             metadata = os.fstat(fd)
             if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.geteuid()
-                    or metadata.st_mode & 0o077):
+                    or metadata.st_nlink != 1 or metadata.st_mode & 0o077):
                 raise AuthError('unsafe_key_permissions')
             if not 1 <= metadata.st_size <= MAX_PEM_BYTES:
                 raise AuthError('invalid_pem')

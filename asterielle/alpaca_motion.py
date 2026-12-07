@@ -13,7 +13,7 @@ from threading import Event, Lock, Thread
 import time
 from urllib.parse import urlencode
 
-from .alpaca import AlpacaEndpoint, AlpacaError, HTTPTransport, COMMON, PROPERTIES, _devices, _envelope, _property
+from .alpaca import AlpacaDevice, AlpacaEndpoint, AlpacaError, HTTPTransport, COMMON, PROPERTIES, _devices, _envelope, _property
 from .alpaca_connection import BASE, ack, utc
 from .config_paths import directory_fd
 
@@ -33,9 +33,11 @@ class MotionTransport(HTTPTransport):
         return self._exchange(endpoint,'PUT',BASE+command,timeout,urlencode(dict(ClientID=4262,ClientTransactionID=transaction,**parameters)))
 
     def stage_b_command(self, endpoint, command, transaction, timeout):
+        # Independent Park also verifies both camera interfaces are closed.
+        allowed_transactions = (6, 8) if command == 'park' else (6,)
         if (type(endpoint) is not AlpacaEndpoint or command not in ('park','unpark')
-                or type(transaction) is not int or transaction != 6):
-            raise ValueError('One Stage B command after five safety readbacks required')
+                or type(transaction) is not int or transaction not in allowed_transactions):
+            raise ValueError('One Stage B command after the required safety readbacks')
         body = urlencode({'ClientID':4261,'ClientTransactionID':transaction})
         return self._exchange(endpoint,'PUT',BASE+command,timeout,body)
 
@@ -65,6 +67,9 @@ class Motion:
         return self.state['phase'] not in ('idle','complete','preflight_failed','reconciled','pointing_prepared')
 
     def view(self):
+        state = deepcopy(self.state)
+        if state['phase'] != 'uncertain' or state['command'] not in ('manual_axis', 'open_arm'):
+            state.pop('native_mount_witness', None)
         return dict(enabled=self.service.experimental_motion,pointing_enabled=getattr(self.service,'supervised_pointing',False),
                     native_initialization_enabled=getattr(self.service,'supervised_pointing',False) and self.service.experimental_motion
                     and not getattr(self.service,'independent_pointing_proof',False),
@@ -72,7 +77,7 @@ class Motion:
                     indoor_pointing_proof=getattr(self.service,'indoor_pointing_proof',False),
                     pointing_preparation=deepcopy(self.pointing_preparation),pointing_used=self.pointing_used,
                     tracking_used=sorted(self.tracking_used),abort_receipt=deepcopy(self.abort_receipt),
-                    pointing_receipts=deepcopy(self.pointing_receipts), **deepcopy(self.state))
+                    pointing_receipts=deepcopy(self.pointing_receipts), **state)
 
     def _mark(self, key, command):
         fd = directory_fd(self.service.directory)
@@ -84,18 +89,343 @@ class Motion:
             os.fsync(fd)
         finally:os.close(fd)
 
+    @staticmethod
+    def _read_marker(fd):
+        raw = os.open('motion-session.json', os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK, dir_fd=fd)
+        with os.fdopen(raw, 'rb') as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= 4096:
+                raise ValueError('Invalid motion marker')
+            return json.loads(source.read(4097)), info
+
     def _clear(self):
         fd = directory_fd(self.service.directory)
         try:
-            raw = os.open('motion-session.json',os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK,dir_fd=fd)
-            with os.fdopen(raw,'rb') as source:
-                info=os.fstat(source.fileno())
-                if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or not 0<info.st_size<=4096:raise ValueError('Invalid motion marker')
-                saved=json.loads(source.read(4097))
-            if saved != dict(schema_version=1,profile_id=self.state['profile_id'],command=self.state['command']):
+            saved, info = self._read_marker(fd)
+            if saved != dict(schema_version=1, profile_id=self.state['profile_id'], command=self.state['command']):
                 raise ValueError('Motion marker differs; recovery required')
-            os.unlink('motion-session.json',dir_fd=fd);os.fsync(fd)
-        finally:os.close(fd)
+            current = os.stat('motion-session.json', dir_fd=fd, follow_symlinks=False)
+            if (info.st_dev, info.st_ino) != (current.st_dev, current.st_ino):
+                raise ValueError('Motion marker changed during recovery')
+            os.unlink('motion-session.json', dir_fd=fd)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def released_marker(self, record):
+        if self.state['phase'] != 'uncertain' or record['model_key'] != 's30-pro':
+            return None
+        fd = directory_fd(self.service.directory)
+        try:
+            saved, _ = self._read_marker(fd)
+        except (OSError, ValueError):
+            return None
+        finally:
+            os.close(fd)
+        if (type(saved) is dict and type(saved.get('schema_version')) is int
+                and saved.get('command') in ('manual_axis', 'open_arm')
+                and saved == dict(schema_version=1, profile_id=record['id'], command=saved['command'])):
+            return saved
+        return None
+
+    def reconcile_released(self, record, *, cancelled):
+        """Reconcile a previous local arm/joystick motion after a verified folded reboot."""
+        from .mount_recovery import stationary_pose
+        from .survey import AxisPulse
+
+        service, key = self.service, record['id']
+        endpoint = AlpacaEndpoint(record['ip'], record['port'])
+        owners = [service._live, *service._equipment.owners.values()]
+        members = {('telescope', 0), ('camera', 0), ('camera', 1), ('focuser', 0),
+                   ('focuser', 1), ('filterwheel', 0), ('switch', 0)}
+        inventory = {AlpacaDevice(item['device_type'], item['number'], item['name'])
+                     for item in record['alpaca']['interfaces']}
+        with service.lock:
+            marker = self.released_marker(record)
+            if (marker is None or service._session.safety or service._stopped or cancelled()
+                    or any(owner.busy() for owner in owners)
+                    or {(item.device_type, item.number) for item in inventory} != members):
+                raise PermissionError('Previous movement has not been verified. Check the telescope before reconnecting.')
+            service._begin_hardware()
+        probe = None
+        try:
+            probe = AxisPulse(endpoint, factory=self.factory)
+            observed = probe.identity()
+            if set(observed) != inventory or probe.get('telescope', 0, 'driverversion') != '1.3.1-1':
+                raise PermissionError('Telescope identity changed. The previous movement is still unresolved.')
+
+            def released_pose():
+                if cancelled() or service._stopped:
+                    raise PermissionError('Telescope check cancelled.')
+                if any(probe.get(kind, number, 'connected') is not False for kind, number in sorted(members)):
+                    raise PermissionError('An equipment connection is still open. Release its controller before reconnecting.')
+                pose = {name: probe.get('telescope', 0, name) for name in
+                        ('athome', 'altitude', 'azimuth', 'alignmentmode', 'slewing', 'tracking')}
+                if (not pose['athome'] or not -90 <= pose['altitude'] <= -89
+                        or pose['alignmentmode'] != 0 or pose['tracking'] or pose['slewing']):
+                    raise PermissionError('The telescope has not reported its stationary folded position. Keep clear and check the telescope.')
+                return pose
+
+            pose = stationary_pose(released_pose, deadline=time.monotonic()+8,
+                                   error='The telescope did not confirm a stop. Keep clear and check power and the connection.')
+            with service.lock:
+                if cancelled() or service._stopped or self.released_marker(record) != marker:
+                    raise PermissionError('Telescope check changed or was cancelled.')
+                # Existing connection recovery clears its own markers after readback.
+                # This operation only clears the motion interlock.
+                self.state.update(profile_id=key, command=marker['command'])
+                self._clear()
+                self.state.update(phase='reconciled', error=None, after=pose,
+                                  verification='two_released_folded_encoder_readbacks')
+            return pose
+        finally:
+            with service.lock:
+                if probe is not None:
+                    self.state['history'] = probe.rows
+                service._end_hardware()
+
+    def _read_uncertain_mount(self, record, error):
+        from .mount_recovery import MountStopUnverified
+        from .native_mount_witness import native_mount_witness
+
+        missing = (isinstance(error, MountStopUnverified) and error.missing_readback
+                   or isinstance(error, OSError) and not isinstance(error, PermissionError))
+        if not missing or self.service._stopped:
+            return
+        # This witness neither adopts the other transport nor clears its guard.
+        witness = native_mount_witness(record, self.service.directory)
+        with self.service.lock:
+            if (self.state['phase'] == 'uncertain' and self.state['profile_id'] == record['id']
+                    and self.state['command'] in ('manual_axis', 'open_arm')):
+                self.state['native_mount_witness'] = witness
+
+    def deploy_arm(self, adapter):
+        from threading import current_thread
+        from .arm_deployment import ArmDeployment
+        service = self.service
+        observing = getattr(service,'immediate_observing',None)
+        record = adapter.record
+        with service.lock:
+            if (not observing or observing.adapter is not adapter or observing.worker is not current_thread()
+                    or observing.state.get('phase') not in ('deploying','stopping_arm')
+                    or record['model_key'] != 's30-pro' or self.unsafe() or service._session.safety
+                    or service._session.owned(record) != [('telescope',0)]):
+                raise PermissionError('Arm preparation requires the owning idle Observe worker.')
+            service._begin_hardware()
+            self.state.update(phase='executing',kind='stage_b',profile_id=adapter.key,command='open_arm',
+                              verification=None,physically_confirmed=False,logical_complete=False,error=None,history=[],
+                              native_mount_witness=None)
+        marked = False
+        def mark():
+            nonlocal marked
+            if not marked:
+                self._mark(adapter.key,'open_arm')
+                marked = True
+        worker = None
+        try:
+            worker = ArmDeployment(AlpacaEndpoint(record['ip'],record['port']),stop=observing.stop,
+                                   owned=lambda: not service._stopped and service._live.owns(record),
+                                   progress=lambda status: observing.publish(status=status))
+            result, pose = worker.open(mark)
+            if marked:
+                self._clear()
+            with service.lock:
+                self.state.update(phase='complete',after=pose,
+                                  verification='arm_preparation_encoder_and_zero_rate' if result=='open' else 'arm_stopped_encoder_readback')
+            return result, pose
+        except Exception as error:
+            with service.lock:
+                self.state.update(phase='uncertain' if marked else 'preflight_failed',error=str(error))
+            if marked:
+                self._read_uncertain_mount(record, error)
+            raise
+        finally:
+            with service.lock:
+                if worker:
+                    self.state['history']=worker.rows
+                service._end_hardware()
+
+    def can_check_stop(self, adapter):
+        return (self.state['phase'] == 'uncertain' and self.state['profile_id'] == adapter.key
+                and self.state['command'] in ('open_arm', 'manual_axis')
+                and self.service._session.owned(adapter.record) == [('telescope', 0)]
+                and self.service._live.owns(adapter.record))
+
+    def check_stop(self, adapter):
+        from threading import current_thread
+        from .survey import AxisPulse
+
+        service = self.service
+        observing = service.immediate_observing
+        with service.lock:
+            if (observing.adapter is not adapter or observing.worker is not current_thread()
+                    or not self.can_check_stop(adapter)):
+                raise PermissionError('Only the controlling observatory can check this movement.')
+            service._begin_hardware()
+        endpoint = AlpacaEndpoint(adapter.record['ip'], adapter.record['port'])
+        owned = lambda: self.can_check_stop(adapter) and not service._stopped
+        try:
+            # A local lease can outlive a telescope reboot. Never use it as
+            # evidence that either the mount or its controller is still open.
+            link = AxisPulse(endpoint, factory=self.factory)
+            detached = link.get('telescope', 0, 'connected') is False
+            if not detached:
+                return self._check_owned_stop(observing, endpoint, owned)
+        except (OSError, RuntimeError, ValueError) as error:
+            self._read_uncertain_mount(adapter.record, error)
+            raise
+        finally:
+            with service.lock:
+                service._end_hardware()
+        pose = self.reconcile_released(adapter.record, cancelled=observing.stop.is_set)
+        adapter._action('session_reconcile')
+        return pose
+
+    def _check_owned_stop(self, observing, endpoint, owned):
+        from .arm_deployment import ArmDeployment
+        from .axis_steering import AxisSteering, SteeringIntent
+
+        arm = self.state['command'] == 'open_arm'
+        if arm:
+            worker = ArmDeployment(endpoint, stop=observing.stop, owned=owned, progress=lambda _: None)
+            worker.identity()
+            pose = worker.settled(None)
+        else:
+            worker = AxisSteering(endpoint, stop=observing.stop, intent=SteeringIntent(''),
+                                  owned=owned, position=lambda _: None)
+            worker.identity()
+            pose = worker.settle()
+        with self.service.lock:
+            if not owned():
+                raise PermissionError('Telescope control changed hands during the check.')
+            self._clear()
+            self.state.update(phase='reconciled', error=None, after=pose,
+                              verification='two_stationary_encoder_readbacks')
+        return pose
+
+    def steer(self, adapter, intent):
+        from threading import current_thread
+        from .axis_steering import AxisSteering
+        from .native_joystick_control import NativeJoystickControl
+        from .native_signer import credential_configured
+
+        service = self.service
+        observing = service.immediate_observing
+        record = adapter.record
+        with service.lock:
+            if (observing.adapter is not adapter or observing.worker is not current_thread()
+                    or observing.state['phase'] != 'nudging' or self.unsafe() or service._session.safety
+                    or record['model_key'] != 's30-pro'
+                    or service._session.owned(record) != [('telescope', 0)]):
+                raise PermissionError('Steering requires the owning idle Observe worker.')
+            service._begin_hardware()
+            self.state.update(phase='executing', kind='stage_b', profile_id=adapter.key,
+                              command='manual_axis', error=None, history=[], native_mount_witness=None,
+                              after=None, verification=None, api_accepted=False, logical_complete=False,
+                              physically_confirmed=False)
+        marked = False
+
+        def mark():
+            nonlocal marked
+            if not service._live.owns(record):
+                raise PermissionError('Telescope control changed hands.')
+            self._mark(adapter.key, 'manual_axis')
+            marked = True
+
+        def owned():
+            return not service._stopped and service._live.owns(record)
+
+        def position(pose):
+            observing.publish(steering_position={key: pose[key] for key in ('altitude', 'azimuth')},
+                              status='Steering mount')
+
+        worker = AxisSteering(AlpacaEndpoint(record['ip'], record['port']), stop=observing.stop,
+                              intent=intent, owned=owned, position=position)
+        history = []
+        try:
+            pose = None
+            if credential_configured(service.directory, host=record['ip']) and intent.read() is not None:
+                try:
+                    command = service._native_arm.command_factory('timed-steering', record['ip'])
+                except (OSError, ValueError, RuntimeError):
+                    command = None
+                if command is not None:
+                    if worker.get('telescope', 0, 'driverversion') != '1.3.1-1':
+                        raise PermissionError('Steering rates are unqualified for this telescope driver.')
+                    start = worker.pose_checked()
+                    if start['slewing']:
+                        raise PermissionError('Wait for the mount to stop before steering.')
+                    native = NativeJoystickControl(command, start=start, intent=intent, owned=owned,
+                                                   stop=observing.stop, position=position)
+                    history = native.rows
+                    pose = native.run(mark)
+            if pose is None:
+                pose = worker.run(mark)
+            if marked:
+                self._clear()
+            native_stop = next((entry for entry in reversed(history) if entry.get('phase') == 'stop'), {})
+            evidence = None
+            if native_stop.get('stationary_verified'):
+                evidence = 'fresh_native_stationary_encoder_readbacks'
+            elif marked and not native_stop:
+                evidence = 'two_stationary_encoder_readbacks'
+            with service.lock:
+                self.state.update(phase='complete', after=pose, verification=evidence)
+        except Exception as error:
+            with service.lock:
+                self.state.update(phase='uncertain' if marked else 'preflight_failed', error=str(error))
+            if marked:
+                self._read_uncertain_mount(record, error)
+            raise
+        finally:
+            with service.lock:
+                self.state['history'] = worker.rows + history
+                service._end_hardware()
+
+    def nudge(self, adapter, axis, degrees):
+        from threading import current_thread
+        from .survey import AxisPulse
+        service = self.service
+        observing = service.immediate_observing
+        record = adapter.record
+        with service.lock:
+            if (observing.adapter is not adapter or observing.worker is not current_thread()
+                    or observing.state['phase'] != 'nudging' or self.unsafe() or service._session.safety
+                    or service._session.owned(record) != [('telescope', 0)]):
+                raise PermissionError('Directional movement requires the owning idle Observe worker.')
+            service._begin_hardware()
+            self.state.update(phase='executing', kind='stage_b', profile_id=adapter.key,
+                              command='manual_axis', error=None, history=[])
+        marked = False
+        def progress(phase):
+            nonlocal marked
+            if phase == 'moving':
+                if not service._live.owns(record):
+                    raise PermissionError('Mount ownership changed.')
+                if not marked:
+                    self._mark(adapter.key, 'manual_axis')
+                    marked = True
+                    observing.publish(status='Moving mount')
+            else:
+                observing.publish(status='Stopping · verifying mount position')
+        try:
+            pulse = AxisPulse(AlpacaEndpoint(record['ip'], record['port']), factory=MotionTransport,
+                              stop=observing.stop, progress=progress)
+            result = pulse.run_step(axis, degrees)
+            uncertain = result['outcome'] == 'uncertain'
+            if marked and not uncertain:
+                self._clear()
+            with service.lock:
+                self.state.update(phase='uncertain' if uncertain else 'complete',
+                                  error=result.get('error'), after=result.get('after'), history=pulse.rows)
+            return result
+        except Exception as error:
+            with service.lock:
+                self.state.update(phase='uncertain' if marked else 'preflight_failed', error=str(error))
+            raise
+        finally:
+            with service.lock:
+                service._end_hardware()
 
     def action(self, value, *, field_stow=None, field_recovery=None):
         action = value.get('action')
@@ -149,7 +479,7 @@ class Motion:
                         saved=json.loads(source.read(4097))
                 finally:os.close(fd)
                 if (type(saved) is not dict or saved!={'schema_version':1,'profile_id':record['id'],'command':saved.get('command')}
-                        or type(saved['schema_version']) is not int or saved['command'] not in (('native_initialization',) if native_recovery else ('park','unpark','target_goto','tracking_on','tracking_off'))):
+                        or type(saved['schema_version']) is not int or saved['command'] not in (('native_initialization',) if native_recovery else ('park','unpark','open_arm','manual_axis','target_goto','tracking_on','tracking_off'))):
                     raise PermissionError('Motion record differs; no reconciliation requests sent')
                 self.service._begin_hardware()
                 s.update(phase='reconciling',profile_id=record['id'],command=saved['command'],error=None,
@@ -187,7 +517,7 @@ class Motion:
                 if value['command'] not in ('park','unpark') or self.unsafe():
                     raise PermissionError('Resolve existing motion state; only Park/Unpark preparation supported')
                 s.update(phase='preparing',profile_id=record['id'],command=value['command'],error=None,
-                         kind='stage_b',
+                         kind='stage_b', field_stow=field_stow is not None,
                          api_accepted=False,logical_complete=False,physically_confirmed=False,history=[])
             elif (s['phase']!='prepared' or s['profile_id']!=record['id'] or self.prepared_at is None
                     or time.monotonic()-self.prepared_at>60
@@ -219,7 +549,7 @@ class Motion:
         def query(member, *, command=False, camera=None):
             nonlocal count,mutated
             if self.cancel.is_set():raise AlpacaError('operator_stop_no_motor_abort_sent')
-            if count>=((17 if s.get('encoder_recovery') else 8 if getattr(self.service,'independent_pointing_proof',False) else 7) if action=='motion_reconcile' else 31 if extended_park else 15) or time.monotonic()>=deadline:raise AlpacaError('operation_deadline')
+            if count>=((17 if s.get('encoder_recovery') else 8 if getattr(self.service,'independent_pointing_proof',False) else 7) if action=='motion_reconcile' else 33 if extended_park else 15) or time.monotonic()>=deadline:raise AlpacaError('operation_deadline')
             count+=1;number=None
             try:
                 timeout=min(5,deadline-time.monotonic())
@@ -304,6 +634,8 @@ class Motion:
                 if query('slewing') is not False:raise AlpacaError('unexpected_motion')
                 if query('tracking') is not False:raise AlpacaError('unexpected_tracking')
                 s['command_baseline_atpark']=query('atpark')
+                if s.get('field_stow') and any(query('connected', camera=n) for n in (0, 1)):
+                    raise AlpacaError('park_requires_both_cameras_released')
                 if not self.service._live.owns(record):raise AlpacaError('owner_lease_expired_or_context_lost')
                 if deadline-time.monotonic()<(50 if extended_park else 20):raise AlpacaError('insufficient_observation_budget')
                 self._mark(record['id'],s['command'])
@@ -441,8 +773,12 @@ class Motion:
                 return service.snapshot()
             if any(value[k] is not True for k in ('supervised','no_other_controller','clearance_confirmed',setup)):
                 raise PermissionError('Current verified setup, clearance and no-other-controller confirmation required')
+            stop_tracking = independent and action == 'motion_pointing_tracking' and value['enabled'] is False
+            # An uncertain camera capture must not prevent this owner from
+            # stopping tracking once the worker confirms both cameras are idle.
+            camera_safety_blocks = service._session.safety and not stop_tracking
             if (service._session.busy() or service._live.busy() or service._equipment.busy() or service._equipment.conflict(record['id']) or
-                    service._native_arm.unsafe() or service._native_arm.busy() or service._session.safety or
+                    service._native_arm.unsafe() or service._native_arm.busy() or camera_safety_blocks or
                     service._hardware_lease is not None or (self.state.get('job') or {}).get('state')=='running'):
                 raise PermissionError('Finish or reconcile the active equipment operation first')
             if not service._live.owns(record):raise PermissionError('A current backend-owned mount connection is required')

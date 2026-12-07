@@ -3,7 +3,7 @@
 """One explicitly armed camera First Light attempt; never connects equipment."""
 from copy import deepcopy
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from .acquisition_parameters import validate, FIELDS
-from .alpaca import AlpacaEndpoint, HTTPTransport, COMMON, PROPERTIES, _envelope, _property, _devices
+from .alpaca import AlpacaEndpoint, AlpacaError, HTTPTransport, COMMON, PROPERTIES, _envelope, _property, _devices
 from .alpaca_connection import ack
 from .config_paths import directory_fd
 from .first_light import ImageTransport, DRIVER, INTERFACE, Qualification, matching_camera
@@ -30,6 +30,12 @@ FIELD_SECONDS = (*SCENERY_STILL_SECONDS, 5, 10)
 LIMIT = 61
 PRESERVE_LIMIT = 70  # One prior-image GET + eight independent fresh state GETs.
 SECONDS = 240
+
+
+def exposure_timestamp(value):
+    """Parse the camera time for identity comparisons in a single time zone."""
+    parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
 
 def allowed(method, path, number=0, *, workbench=False):
     """No arbitrary methods, setters, peer image reads or endpoint variants."""
@@ -176,7 +182,7 @@ class Acquisition:
         if confirmed is not True or not (self.enabled or observing) or not workbench and self.used and not (preserve_existing and self.buffer_review_required(record)):
             raise PermissionError('Explicit one-attempt First Light authorization is required')
         camera=0 if observing else self.camera
-        field_camera=observing in ('field','field_tracking')
+        field_camera=observing in ('field','field_idle','field_tracking')
         tracked=observing in ('outdoor','field_tracking') if observing else self.tracked
         if type(selection) is not dict or selection.get('camera')!=camera or type(selection.get('camera')) is not int:
             raise ValueError('Only the explicitly armed camera may acquire')
@@ -239,17 +245,48 @@ class Acquisition:
                     raise PreviewError('invalid_exposure_timestamp')
                 return value
             return _property(data['Value'],(COMMON|PROPERTIES[kind])[member])
-        def peers():
+        duration = target.selection['duration_seconds']
+        read_retry_used = False
+
+        def completion_read(kind, number, member):
+            nonlocal read_retry_used
+            try:
+                return get(kind, number, member)
+            except (TimeoutError, ConnectionError, AlpacaError) as error:
+                if (not target.field_camera or read_retry_used or transport.closed is not True
+                        or isinstance(error, AlpacaError) and str(error) != 'truncated_response'):
+                    raise
+                # Retry only a read under the original owner and request budget.
+                read_retry_used = True
+                publish(camera_read_retry_attempted=True)
+                value = get(kind, number, member)
+                publish(camera_read_retry_verified=True)
+                return value
+
+        def capture_identity(previous):
+            try:
+                stamp = exposure_timestamp(completion_read('camera', target.number, 'lastexposurestarttime'))
+                actual = completion_read('camera', target.number, 'lastexposureduration')
+            except (ValueError, OverflowError):
+                raise PreviewError('exposure_identity_unverified_after_lost_reply') from None
+            sent = exposure_timestamp(report['command_sent_at'])
+            upper = min(datetime.now(timezone.utc)+timedelta(seconds=1), sent+timedelta(seconds=6))
+            if (stamp <= previous or not sent-timedelta(seconds=1) <= stamp <= upper
+                    or not 0 < actual or abs(actual-duration) > min(.1, max(.005, duration*.02))):
+                raise PreviewError('exposure_identity_unverified_after_lost_reply')
+            return stamp, actual
+
+        def peers(read=get):
             result={}
-            for m in ('connected','tracking','slewing'):result['mount_'+m]=get('telescope',0,m)
+            for m in ('connected','tracking','slewing'):result['mount_'+m]=read('telescope',0,m)
             if tracked:
                 if result['mount_connected'] is not True or result['mount_tracking'] is not True or result['mount_slewing'] is not False:
                     raise PreviewError('tracked_capture_requires_connected_tracking_mount')
             elif result['mount_tracking'] or result['mount_slewing']:raise PreviewError('mount_not_idle')
             if target.observing and result['mount_connected'] is not True:raise PreviewError('mount_ownership_lost')
-            result['peer_connected']=get('camera',1-target.number,'connected')
+            result['peer_connected']=read('camera',1-target.number,'connected')
             if result['peer_connected']:
-                result['peer_state']=get('camera',1-target.number,'camerastate')
+                result['peer_state']=read('camera',1-target.number,'camerastate')
                 if result['peer_state']!=0:raise PreviewError('peer_not_idle')
             return result
         def pointing():
@@ -355,8 +392,8 @@ class Acquisition:
                     raise PreviewError('buffer_state_changed_after_preservation')
             if target.field_camera and baseline['peer_connected']:
                 raise PreviewError('Independent acquisition requires exclusive Camera 0.')
-            if target.field_camera and not tracked and (baseline['mount_connected'] or baseline['mount_tracking'] or baseline['mount_slewing']):
-                raise PreviewError('Stationary capture requires Camera 0 with the mount disconnected.')
+            if target.field_camera and not target.observing and baseline['mount_connected']:
+                raise PreviewError('Stationary capture without mount ownership requires the mount disconnected.')
             if target.measure_pointing:publish(pointing_before=pointing())
             if target.field_stop and target.field_stop.is_set():
                 publish(state='cancelled_before_start')
@@ -373,15 +410,38 @@ class Acquisition:
                         raise PreviewError('filter_position_not_settled')
                     field_filter = (pos,names[pos])
             can_abort = target.field_camera and get('camera',0,'canabortexposure')
+            previous_start = None
+            if target.field_camera:
+                try:
+                    previous_start = exposure_timestamp(get('camera', target.number, 'lastexposurestarttime'))
+                except (TimeoutError, ConnectionError, ValueError, OverflowError):
+                    # An unsupported timestamp still allows normal acknowledged acquisition.
+                    pass
+                if target.field_stop and target.field_stop.is_set():
+                    publish(state='cancelled_before_start')
+                    return
             check();tx+=1;state('starting')
             # Consume before dispatch: an ambiguous acknowledgement is never retried.
-            publish(exposure_started=True,command_sent_at=datetime.now(timezone.utc).isoformat())
-            body=urlencode(dict(ClientID=41020,ClientTransactionID=tx,Duration=target.selection['duration_seconds'],Light='true'))
-            response=ack(transport.call('PUT',endpoint,f'/api/v1/camera/{target.number}/startexposure',5,lambda t:raw._exchange(endpoint,'PUT',f'/api/v1/camera/{target.number}/startexposure',t,body)),tx)
-            if transport.closed is not True:raise PreviewError('socket_closure_unverified')
-            if response['ErrorNumber']:raise alpaca_error(response['ErrorNumber'])
-            publish(exposure_acknowledged=True)
-            state('exposing');ready=False
+            publish(exposure_started=True, exposure_acknowledged=False,
+                    command_sent_at=datetime.now(timezone.utc).isoformat())
+            body=urlencode(dict(ClientID=41020,ClientTransactionID=tx,Duration=duration,Light='true'))
+            start_path=f'/api/v1/camera/{target.number}/startexposure'
+            start_unconfirmed = False
+            try:
+                response=ack(transport.call('PUT',endpoint,start_path,5,
+                    lambda t:raw._exchange(endpoint,'PUT',start_path,t,body)),tx)
+            except (TimeoutError, ConnectionError, AlpacaError) as error:
+                if (not target.field_camera or previous_start is None or transport.closed is not True
+                        or isinstance(error, AlpacaError) and str(error) not in ('invalid_ack', 'truncated_response')):
+                    raise
+                start_unconfirmed = True
+                publish(state='checking_interrupted_exposure')
+            else:
+                if transport.closed is not True:raise PreviewError('socket_closure_unverified')
+                if response['ErrorNumber']:raise alpaca_error(response['ErrorNumber'])
+                publish(exposure_acknowledged=True)
+                state('exposing')
+            ready=False
             # An explicit indoor gate allows longer exposures without increasing
             # GET polling or request budgets. Cancellation never starts another frame.
             if self.indoor_rehearsal and target.selection['duration_seconds']>1:
@@ -391,11 +451,14 @@ class Acquisition:
             window = max(10, math.ceil(target.selection['duration_seconds'])+7) if target.field_camera else 10
             for cycle in range(window):
                 if budget.cancel.wait(1. if target.field_camera else .5):raise PreviewError('cancelled')
-                status=get('camera',target.number,'camerastate');ready=get('camera',target.number,'imageready')
+                status=completion_read('camera',target.number,'camerastate');ready=completion_read('camera',target.number,'imageready')
                 publish(completion_checks=cycle+1)
                 if status not in (0,1,2,3,4):raise PreviewError('camera_error_state')
                 if ready and status==0:break
                 if can_abort and target.field_abort and target.field_abort.is_set() and status in (1,2):
+                    if start_unconfirmed:
+                        publish(abort_waiting_for_exposure_verification=True)
+                        continue
                     check()
                     tx+=1
                     abort_path='/api/v1/camera/0/abortexposure'
@@ -413,11 +476,20 @@ class Acquisition:
                     publish(state='aborted',final_state_verified=True,abort_verified=True)
                     return
             if not ready or status!=0:raise PreviewError('completion_timeout')
+            measured_identity = capture_identity(previous_start) if start_unconfirmed else None
+            if measured_identity is not None and peers(completion_read) != baseline:
+                raise PreviewError('exposure_identity_unverified_after_lost_reply')
             state('transferring');check();tx+=1
             image=self.image_factory(endpoint,target.number,cancel=budget.cancel)
             pixels=budget.call(image,'GET',endpoint,f'/api/v1/camera/{target.number}/imagearray',5,lambda t:image.get_image(endpoint,f'/api/v1/camera/{target.number}/imagearray',t,client_id=41020,transaction=tx))
             received_at=datetime.now(timezone.utc).isoformat();received_mono=self.service._preview.clock()
             check()
+            if measured_identity is not None:
+                if (capture_identity(previous_start) != measured_identity
+                        or completion_read('camera', target.number, 'camerastate') != 0
+                        or completion_read('camera', target.number, 'imageready') is not True):
+                    raise PreviewError('exposure_identity_unverified_after_lost_reply')
+                publish(exposure_completion_reconciled=True)
             if (pixels.width,pixels.height)!=(values['numx'],values['numy']):raise PreviewError('image_geometry_changed')
             if target.full_frame and pixels.element.format!='<H':raise PreviewError('capture_bit_depth_changed')
             identifier=uuid4().hex
@@ -447,6 +519,10 @@ class Acquisition:
                     metadata['imaging_mode'] = 'terrestrial'
                 publish(actual_exposure_seconds=metadata.get('actual_exposure_seconds'),
                         captured_at=metadata['captured_at'])
+            if measured_identity is not None:
+                captured_at, actual_duration = measured_identity
+                metadata.update(actual_exposure_seconds=actual_duration, captured_at=captured_at.isoformat())
+                publish(actual_exposure_seconds=actual_duration, captured_at=captured_at.isoformat())
             if field_filter:
                 try:
                     after_filter = get('filterwheel',0,'position')
@@ -468,8 +544,10 @@ class Acquisition:
             if target.full_frame and prior and prior['sha256']==original['sha256']:
                 publish(warning='capture_identity_unverified')
             state('verifying')
-            after=peers()
-            connected=get('camera',target.number,'connected');status=get('camera',target.number,'camerastate');gain=get('camera',target.number,'gain')
+            after=peers(completion_read)
+            connected=completion_read('camera',target.number,'connected')
+            status=completion_read('camera',target.number,'camerastate')
+            gain=completion_read('camera',target.number,'gain')
             if after!=baseline or connected is not True or status!=0 or gain!=values['gain']:
                 raise PreviewError('post_state_changed')
             if target.field_stop is not None:
@@ -511,11 +589,14 @@ class Acquisition:
                     self.short_qualified=True
             # This single result does not mint a reusable image-transfer receipt.
         except Exception as error:
-            publish(state='error',error=str(error) if isinstance(error,PreviewError) else 'timeout' if isinstance(error,TimeoutError) else 'local_storage_unavailable' if report['state']=='storage_check' else 'local_save_failed' if report['state']=='saving' else 'acquisition_failed',error_number=getattr(error,'error_number',None))
+            failed_stage = report['state']
+            publish(state='error', error_stage=failed_stage,
+                    error=str(error) if isinstance(error,(PreviewError,AlpacaError)) else 'timeout' if isinstance(error,TimeoutError) else 'local_storage_unavailable' if failed_stage=='storage_check' else 'local_save_failed' if failed_stage=='saving' else 'acquisition_failed',
+                    error_number=getattr(error,'error_number',None))
         finally:
             with self.service.lock:
                 report['request_count']=budget.requests
                 if report['exposure_started'] and not report['final_state_verified']:
                     self.service._session.safety=True
-                    report['recovery']='Inspect the camera. No abort, disconnect or retry was sent; exposure outcome may be uncertain.'
+                    report['recovery']='The exposure outcome could not be verified. Check the camera state before another exposure.'
                 if begun:self.service._end_hardware()

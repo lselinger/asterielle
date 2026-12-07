@@ -369,9 +369,7 @@ class LiveDashboard:
                 raise PermissionError('Interface was not advertised by this profile')
             if record['source'] != 'alpaca' or not any(d['device_type']=='telescope' and d['number']==0 for d in record['alpaca']['interfaces']):
                 raise PermissionError('Verified native Alpaca Telescope 0 profile required')
-            current = self.service._setup.current_for(record['ip'], record['port'])
-            age = (datetime.now(timezone.utc)-datetime.fromisoformat(record['alpaca']['last_verified_at'])).total_seconds()
-            if action in ('live_connect','live_refresh') and (not current or not current['management_verified'] or age >= 300):
+            if action in ('live_connect','live_refresh') and not self.service._setup.management_fresh(record):
                 raise PermissionError('Explicitly reverify this profile in Telescope Setup first')
             link = self.links.setdefault(key, self.empty())
             if link['phase'] == 'safety_stop':raise PermissionError('Safety stop: inspect the telescope; no automatic requests or cleanup')
@@ -395,7 +393,11 @@ class LiveDashboard:
             link['phase'] = 'reading' if action in ('live_refresh','live_reconcile') else 'connecting' if action=='live_connect' else 'disconnecting'
             link['error']=None;link['error_number']=None
             self.cancel=Event()
-            self.thread = Thread(target=self._run, args=(record, action, bool(qualified), field_accessory is not None), daemon=True)
+            reconcile_release = bool(action == 'live_disconnect' and qualified and self.number == 0
+                                     and session and session.busy() and session.job['record_id'] == key
+                                     and session.job['action'] == 'session_disconnect')
+            self.thread = Thread(target=self._run, args=(record, action, bool(qualified), field_accessory is not None,
+                                                        reconcile_release), daemon=True)
             try:self.thread.start()
             except Exception:
                 self.service._end_hardware();link.update(phase='failed',error='worker_unavailable')
@@ -403,7 +405,7 @@ class LiveDashboard:
                 raise RuntimeError('Could not start the operation; no hardware requests sent') from None
         return self.service.snapshot()
 
-    def _run(self, record, action, independent_camera=False, field_accessory=False):
+    def _run(self, record, action, independent_camera=False, field_accessory=False, reconcile_release=False):
         key = record['id'];deadline = time.monotonic()+45
         with self.service.lock:link = deepcopy(self.links[key])
         transport = None;requests = 0;mutated = False;finish_sentinel=True
@@ -464,8 +466,7 @@ class LiveDashboard:
                         if link['connected'] is False:self._clear(key);link['intent']='none'
                         elif link['intent']=='local_confirmed':self._renew(record,link)
                         elif link['intent']=='none':
-                            link['intent']='external'
-                            if not self.marker.exists():self._mark(key)
+                            link['intent']='uncertain' if self.marker.exists() else 'external'
                     if not sample or sample['outcome']!='success' or group['connection_lost']:
                         link.update(connected=None,phase='unknown',intent='uncertain',error='connection_read_failed')
                 telescope = next((g for g in result['groups'] if g['device_type']=='telescope'), None)
@@ -476,8 +477,8 @@ class LiveDashboard:
                         if link['connected'] is False:
                             self._clear(key);link['intent']='none'
                         elif link['intent']=='local_confirmed':self._renew(record,link)
-                        elif link['intent']=='none':link['intent']='external'
-                        if link['connected'] is True and not self.marker.exists():self._mark(key)
+                        elif link['intent']=='none':
+                            link['intent']='uncertain' if self.marker.exists() else 'external'
                     else:link.update(connected=None, phase='unknown', intent='uncertain', error='connection_read_failed')
                     if telescope['connection_lost']:link.update(connected=None, phase='unknown', intent='uncertain', error='connection_lost')
                     slewing = readings['slewing']
@@ -500,8 +501,7 @@ class LiveDashboard:
                 if independent_camera and self.number==1 and (version!=3 or query('driverversion')!='1.3.1-1'):
                     raise AlpacaError('wide_camera_driver_not_qualified')
                 if query() is not False:
-                    link['intent']='external'
-                    if not self.marker.exists():self._mark(key)
+                    link['intent']='uncertain' if self.marker.exists() else 'external'
                     raise AlpacaError('already_connected_no_takeover')
                 if deadline-time.monotonic() < 20:raise AlpacaError('insufficient_cleanup_budget')
                 self._mark(key);link['intent']='uncertain';mutated=True
@@ -521,16 +521,30 @@ class LiveDashboard:
                         raise AlpacaError('owner_lease_expired_or_context_lost')
                     self._leases.pop(key,None)
                     mutated=True;link['intent']='uncertain'
-                    try:query(setting=False)
-                    except Exception:
-                        try:query()
-                        except Exception:pass
-                        raise
-                    if query() is not False:raise AlpacaError('disconnect_readback_failed')
+                    link.pop('release_verification', None)
+                    try:
+                        query(setting=False)
+                    except Exception as error:
+                        missing_reply = (transport.closed is True
+                                         and (isinstance(error, (TimeoutError, ConnectionError))
+                                              or isinstance(error, AlpacaError)
+                                              and str(error) in ('invalid_ack', 'truncated_response')))
+                        try:
+                            released = query() is False
+                        except Exception:
+                            released = False
+                        # Only normal Camera 0 session teardown may finish on
+                        # this proof. Arm and accessory paths retain their guards.
+                        if not (reconcile_release and missing_reply and released):
+                            raise
+                        link['release_verification']='disconnected_after_missing_reply'
+                    else:
+                        if query() is not False:raise AlpacaError('disconnect_readback_failed')
                     self._clear(key);link['intent']='none'
                 elif link['intent'] != 'local_confirmed':
+                    # A passive observation cannot create evidence that this
+                    # backend sent a setter or may later release the connection.
                     link['intent']='uncertain' if self.marker.exists() else 'external'
-                    if not self.marker.exists():self._mark(key)
             if self.equipment and finish_sentinel:
                 final_mount=query(sentinel=True)
                 if final_mount is not sentinel:
@@ -592,9 +606,8 @@ class LiveDashboard:
             if connected is True:
                 if owned:owner._renew(record,mount)
                 else:
-                    mount.update(phase='unknown',intent='uncertain' if mount['intent']=='uncertain' else 'external',
+                    mount.update(phase='unknown',intent='uncertain' if owner.marker.exists() else 'external',
                                  error=mount.get('error') or 'unowned_telescope_connection')
-                    if not owner.marker.exists():owner._mark(key)
             elif owned:
                 owner._lose(key,mount,'telescope_connection_lost')
                 raise AlpacaError('telescope_connection_lost')

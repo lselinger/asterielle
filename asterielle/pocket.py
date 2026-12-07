@@ -28,8 +28,10 @@ def observe_status(observe, hud):
         label = {'recorded':'Recorded Sky','simulator':'Simulator · archived camera exposures','alpaca':'Onboard Alpaca'}[mode]
         value['picture'] = {key: observe.get(key) for key in
                             ('id','source','stack_revision','recorded_outcome','recorded_products','independent_stack','preview_id')}
-        hud.update(connection=label, tracking=None,
-                   warning=observe.get('error'), warning_link='observe' if observe.get('error') else None)
+        if mode != 'alpaca':
+            hud.update(connection=label, tracking=None)
+        if observe.get('error'):
+            hud.update(warning=observe['error'], warning_link='observe')
         if mode == 'recorded':
             hud['battery'] = None
         if phase == 'imaging' and stats:

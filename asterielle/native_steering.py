@@ -5,7 +5,8 @@
 from threading import Condition, Lock
 from time import monotonic, time
 
-from .native_arm import ArmStop
+from .native_arm import (ArmStop, NativeArmOperation, OBSERVATION_AUTHORIZATION,
+                         read_stationary_arm_recovery)
 from .native_scenery import NativeSceneryLive
 
 CARDINALS = (0, 90, 180, 270)
@@ -13,6 +14,7 @@ STEERING_RATES = {0:(60,240), 1:(120,480)}
 RATES = frozenset(rate for pair in STEERING_RATES.values() for rate in pair)
 HEARTBEAT = .38
 RENEW = .42
+PULSE_SECONDS = 1
 ALTITUDE_RANGE = (2, 65)
 ALTITUDE_TRAVEL_LIMIT = 15
 AZIMUTH_TRAVEL_LIMIT = 30
@@ -76,7 +78,7 @@ class NativeScenerySteeringProbe(NativeSceneryLive):
 
     def _prepare_steering(self):
         before = self._stationary_position(self.preview_device_readback[0])
-        self._exchange('scope_speed_move', dict(angle=0,speed=0,dur_sec=1), timeout=.25)
+        self._exchange('scope_speed_move', dict(angle=0,speed=0,dur_sec=PULSE_SECONDS), timeout=.25)
         self.stop.wait(.45)
         baseline = self._stationary_position()
         if max(abs(x) for x in self._delta(before, baseline)) > .02 or not ALTITUDE_RANGE[0] < baseline[0] < ALTITUDE_RANGE[1]:
@@ -132,6 +134,7 @@ class NativeScenerySteeringProbe(NativeSceneryLive):
         started = self.now()
         wire_window = started
         last = None
+        recovered_position = None
         renewal = sample_due = started
         try:
             while not self.cancel_requested.is_set():
@@ -186,17 +189,52 @@ class NativeScenerySteeringProbe(NativeSceneryLive):
                 receipt['stop_reason'] = self.steering.read()[1] or 'controller_cancelled'
         finally:
             if last is not None:
-                self._steering_command(last[0],0,'stop')
-                receipt['stop_acknowledged'] = True
+                try:
+                    self._steering_command(last[0],0,'stop')
+                except (ArmStop, OSError):
+                    receipt['stop_reply_unavailable'] = True
+                    recovered_position = self._recover_stopped_position()
+                    if recovered_position is None:
+                        raise
+                else:
+                    receipt['stop_acknowledged'] = True
         receipt['stop_received_at'] = self.steering.stop_received_at
-        for _ in range(3):
-            sent_at = time()
-            position=self._horizontal_position(timeout=.65)
-            receipt['samples'].append(dict(sent_at=sent_at,received_at=time(),position=position,after_stop=True))
-            self.stop.wait(.065)
-        receipt['after'] = self._settled_position()
+        if recovered_position is None:
+            for _ in range(3):
+                sent_at = time()
+                position=self._horizontal_position(timeout=.65)
+                receipt['samples'].append(dict(sent_at=sent_at,received_at=time(),position=position,after_stop=True))
+                self.stop.wait(.065)
+            receipt['after'] = self._settled_position()
+        else:
+            receipt['after'] = recovered_position
+            receipt['stop_evidence'] = 'two_fresh_native_position_readbacks'
         receipt['stationary_verified'] = True
         self.progress(dict(phase='steering_stopped',steering=receipt))
+
+    def _recover_stopped_position(self):
+        """An ambiguous native zero can be reconciled by fresh signed reads."""
+        # Wait out the requested lease before observing. Time alone is never
+        # stop evidence, even if the device accepted a timed movement.
+        if self.stop.wait(PULSE_SECONDS+.1):
+            return None
+
+        def observe():
+            operation = NativeArmOperation(self.target, self.signer, socket_factory=self.factory,
+                                           stop=self.stop, event_recorder=self.event_recorder)
+            # A separate status session has a short limit. It has no movement
+            # capability and does not reopen or adopt the original gesture.
+            operation.MAX_SECONDS = 3
+            return operation.observe(authorization=OBSERVATION_AUTHORIZATION,
+                                     arm_recovery=True, arm_position=True)
+
+        reading = read_stationary_arm_recovery(observe, dict(close=False, tracking=False, equ_mode=False),
+                                               self.stop.wait, intervals=(.45,))
+        position = reading.get('mount_position')
+        if (reading['stationary_samples'] == 2 and not reading['tracking_faults']
+                and position and self._within_envelope(position)):
+            return position
+        return None
 
     def _steering_command(self, angle, speed, kind):
         receipt = self.steering_receipt
@@ -206,7 +244,7 @@ class NativeScenerySteeringProbe(NativeSceneryLive):
         interrupt = self.pending_rpc if speed==0 else None
         # Dispatch Stop immediately. A busy firmware read can delay its reply
         # beyond a motion pulse's response budget even while zero takes effect.
-        self._exchange('scope_speed_move',dict(angle=angle,speed=speed,dur_sec=1),interrupt,
+        self._exchange('scope_speed_move',dict(angle=angle,speed=speed,dur_sec=PULSE_SECONDS),interrupt,
                        timeout=.65 if speed==0 else .25)
         row['acknowledged_at'] = time()
 

@@ -21,7 +21,9 @@ Explore Sky and Catalogue bring offline target browsing and credited reference i
 
 ## Observe and capture
 
-Observe brings target selection, equipment connection and session progress together. For the supported S30 Pro, follow the [independent observing guide](independent-observing.md) and [Alpha qualification notes](alpha-release.md). Current-field capture, manual focus and filter selection have physical test evidence; full guided stellar operation still needs outdoor qualification.
+Observe brings target selection, equipment connection and session progress together. The supported S30 Pro uses its onboard Alpaca service for standard Alt/Az controls, including Open and Close Arm, fine steering, focus, filter selection, capture, stopping and stow in the qualified envelope. The originating observatory releases control before another takes over. When a link drops, watch the session for recovery or an equipment check. Completed frames remain available.
+
+Remote Control shows the controls available for the current mode and equipment state. Timed native steering and fresh native battery and charging readings require compatible authorization. The [independent observing guide](independent-observing.md) explains the standard workflow, and the [release notes](alpha-release.md) describe physical evidence and the remaining sky and EQ checks.
 
 ![Observe with a running Rosette Recorded Sky replay and progress](images/observe-session.webp)
 

@@ -283,7 +283,24 @@ class TelescopeService:
                     item['native_autofocus']=self._native_autofocus.view(record)
                     item['network']=self._contacts.view(record,current)
                 devices.append(item)
+            observing=getattr(self,'immediate_observing',None)
+            candidate = observing.adapter if observing else None
+            can_check_motion = bool(candidate and observing.state['phase'] == 'action_required'
+                                    and observing.state['source'] == 'alpaca' and self._motion.can_check_stop(candidate))
+            adapter=observing.adapter if observing and observing.hardware_reserved.is_set() else None
+            worker=observing.worker if adapter else None
+            observe_control=dict(profile_id=adapter.key, source=observing.state['source'],
+                                 busy=bool(worker and worker.is_alive()), error=observing.state.get('error'),
+                                 arm_moving=observing.state['phase'] in ('deploying','stopping_arm'),
+                                 directional_moving=observing.state['phase']=='nudging',
+                                 controls_ready=observing.state['phase'] in ('ready','stopped','failed'),
+                                 arm_evidence=observing.state.get('arm_evidence'),
+                                 status=observing.state.get('status'), encoder=deepcopy(observing.state.get('encoder_report')),
+                                 stow_evidence=observing.state.get('stow_evidence'), focuser=deepcopy(observing.state.get('focuser')),
+                                 filterwheel=deepcopy(observing.state.get('filterwheel'))) if adapter else None
             return {'schema_version':self._store['schema_version'],'revision':self._store['revision'],'models':models(),
+                    'observe_control':observe_control,
+                    'motion_stop_check':candidate.key if can_check_motion else None,
                     'devices':devices,'selected_id':self._store['selected_id'],
                     'live_discovery':'explicit_alpaca_management_only','live_connection':'explicit_independent_observatory_interfaces','simulation_outcomes':list(OUTCOMES),
                     'live_operation':self._operation(),
@@ -402,12 +419,39 @@ class TelescopeService:
     def action(self,value):
         if type(value) is not dict or type(value.get('action')) is not str:raise ValueError('Action required')
         action=value['action']
-        observing=getattr(self,'immediate_observing',None)
-        if observing and observing.hardware_reserved.is_set() is True and action not in ('session_view',):
-            raise PermissionError('The Observe page is controlling the telescope. Stop or disconnect it there first.')
         with self.lock:
             if self._resetting or (self.directory/'reset.pending.json').exists() or (self.directory/'reset.pending.json').is_symlink():
                 raise RuntimeError('Configuration reset is in progress; reload afterward')
+        observing=getattr(self,'immediate_observing',None)
+        if action == 'session_check_stop' and set(value) == {'action', 'id'} and observing:
+            observing.action({'action': 'field_check_stop'}, equipment_profile=value['id'])
+            return self.snapshot()
+        if observing and observing.hardware_reserved.is_set() and action != 'session_view':
+            if (action=='session_read_state' and set(value)=={'action','id'}
+                    and type(value['id']) is str and observing.state.get('source')=='alpaca'):
+                # Use the existing owner and its idle, bounded read path.
+                observing.action({'action':'field_check'},equipment_profile=value['id'])
+                return self.snapshot()
+            actions = {'session_close_arm': ('field_close_arm', {'attended'}),
+                       'session_open_arm': ('field_open_arm', {'attended'}),
+                       'session_stop_arm': ('field_stop_arm', set()),
+                       'session_nudge': ('field_nudge', {'axis', 'degrees'}),
+                       'session_stop_nudge': ('field_stop_nudge', set()),
+                       'session_steering_start': ('field_steering_start', {'gesture'}),
+                       'session_steering_update': ('field_steering_update', {'gesture','sequence','x','y'}),
+                       'session_steering_stop': ('field_steering_stop', {'gesture'}),
+                       'session_accessory': ('field_accessory', {'kind', 'selection'})}
+            fields = {name: command[1] for name, command in actions.items()}
+            if (action in fields and set(value) == fields[action] | {'action', 'id'}
+                    and type(value['id']) is str and observing.state.get('source') == 'alpaca'):
+                field_action = actions[action][0]
+                result = observing.action(dict(action=field_action, **{key:value[key] for key in fields[action]}),
+                                          equipment_profile=value['id'])
+                return result if action.startswith('session_steering_') else self.snapshot()
+            if (action=='session_auto' and set(value)=={'action','id','enabled'}
+                    and type(value['id']) is str and type(value['enabled']) is bool):
+                return observing.equipment_auto(value['id'],value['enabled'])
+            raise PermissionError('The Observe page is controlling the telescope. Stop or disconnect it there first.')
         if action in ('session_disconnect','live_disconnect') and set(value)=={'action','id'}:
             with self.lock:
                 if self._scenery_live.disconnect(value['id']):

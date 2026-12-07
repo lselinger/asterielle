@@ -174,16 +174,27 @@ class ConnectionRecovery:
             self.mount_pose_basis='legacy_driver_park_home'
             return
         if self.independent_encoder_recovery():
-            if self.get('telescope',0,'alignmentmode','nonnegative_int') != 0 or not home:
-                raise RecoveryStop('encoder_recovery_requires_altaz_home')
+            if self.get('telescope',0,'alignmentmode','nonnegative_int') != 0 or not (home or self.release_only and not parked):
+                raise RecoveryStop('encoder_recovery_requires_qualified_altaz_pose')
+            minimum, maximum = (-90, -89) if home else (0, 80)
+            samples = []
             for _ in range(2):
                 altitude = self.get('telescope',0,'altitude','alt')
-                if not -90 <= altitude <= -89 or self.stop.wait(.35):
-                    raise RecoveryStop('encoder_recovery_stowed_pose_unverified')
-                for name, expected in (('athome',True),('tracking',False),('slewing',False)):
+                azimuth = None if home else self.get('telescope',0,'azimuth','az')
+                if not minimum <= altitude <= maximum or self.stop.wait(.35):
+                    raise RecoveryStop('encoder_recovery_stationary_pose_unverified')
+                for name, expected in (('athome',home),('tracking',False),('slewing',False)):
                     if self.get('telescope',0,name,'bool') is not expected:
-                        raise RecoveryStop('encoder_recovery_stowed_pose_changed')
-            self.mount_pose_basis='two_stationary_altaz_home_encoder_reads'
+                        raise RecoveryStop('encoder_recovery_stationary_pose_changed')
+                samples.append((altitude,azimuth))
+            if (abs(samples[0][0]-samples[1][0])>.1 or
+                    not home and abs((samples[0][1]-samples[1][1]+180)%360-180)>.1):
+                raise RecoveryStop('encoder_recovery_stationary_pose_changed')
+            pose = 'home' if home else 'deployed'
+            basis = f'two_stationary_altaz_{pose}_encoder_reads'
+            if getattr(self,'mount_pose_basis',None) not in (None,basis):
+                raise RecoveryStop('encoder_recovery_stationary_pose_changed')
+            self.mount_pose_basis=basis
         else:
             self.native_stowed_proof()
 
@@ -233,7 +244,15 @@ class ConnectionRecovery:
         if response['ErrorNumber']:raise RecoveryStop('release_rejected')
 
     def owner_action(self,owner,action):
-        if self.remaining()<55 or self.requests+12>90:raise RecoveryStop('insufficient_owner_budget')
+        # Reconciliation only reads Connected, with two mount sentinels for a
+        # camera. A fresh Connect needs the full command and cleanup allowance.
+        if action == 'live_reconcile':
+            replies = 3 if owner.equipment else 1
+            seconds = 5 * replies + 1
+        else:
+            replies, seconds = 12, 55
+        if self.remaining() < seconds or self.requests + replies > 90:
+            raise RecoveryStop('insufficient_owner_budget')
         # Camera steps here are GET-only reconciliation, not independent Camera 1
         # connection/adoption. Use its ordinary advertised-interface reader.
         owner.action(dict(action=action,id=self.key))

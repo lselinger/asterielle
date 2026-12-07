@@ -4,7 +4,7 @@ import {openPictureFrame,pictureFrame,observingFrame,imageIdentity} from '/pictu
 import {appendTarget,createStore,formatDuration,validateLibraryManifest} from '/planner-model.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {installTargetPictures} from '/target-pictures.js';
-import {rememberMode} from '/observatory-preferences.js';
+import {preferredMode,rememberMode} from '/observatory-preferences.js';
 
 const $ = id => document.getElementById('observe-'+id);
 let configuredSite = null;
@@ -318,7 +318,8 @@ function paint() {
   $('add-equipment').hidden = connected || Boolean($('device').value);
   $('connect').textContent = connected ? 'Stow & Disconnect' : 'Connect';
   $('connect').disabled = !csrf || Boolean(busy) || (!connected && isPhysical() && !$('device').value);
-  if (s.source === 'simulator') $('connect').textContent = 'Disconnect';
+  if (s.source === 'simulator' || s.source === 'alpaca') $('connect').textContent =
+    s.motion_stop_check?'Check mount position':s.source==='alpaca'&&['action_required','failed'].includes(s.phase)?'Retry connection':'Disconnect';
   const recovery = Boolean(s.recovery_profile && isPhysical());
   $('recovery').hidden = !recovery;
   $('recover').disabled = !csrf || Boolean(busy) || !$('recovery-confirm').checked;
@@ -339,8 +340,9 @@ function paint() {
   const checkingLink=s.source==='telescope'&&s.telescope_link&&s.telescope_link!=='Connected';
   $('connection').textContent = s.phase === 'connecting' ? 'Connecting…' : s.phase === 'disconnecting' ? 'Disconnecting…' :
     recovery ? 'Recovery needed' :
-    !connected ? 'Disconnected' : s.phase === 'action_required' ? 'Action required' :
-    s.source === 'simulator' ? 'Simulator connected' : s.source==='telescope'&&!s.mount_mode ? 'Mount setup needs a reading' : checkingLink ? s.telescope_link : 'Connected';
+    !connected ? 'Disconnected' :
+    s.phase === 'action_required' ? 'Control needs attention' : s.source === 'simulator' ? 'Simulator connected' : s.source==='alpaca' ? (s.camera_link==='verified'?(s.mount_link==='verified'?'Connected':s.mount_link==='disconnected'?'Camera only':'Check mount connection'):'Check equipment') :
+    s.source==='telescope'&&!s.mount_mode ? 'Mount setup needs a reading' : checkingLink ? s.telescope_link : 'Connected';
   const source = s.source==='recorded' || replayIntent ? 'recorded' : s.source || $('source').value;
   document.body.dataset.observeSource=source;
   const recorded = source==='recorded';
@@ -409,7 +411,6 @@ function paint() {
   if(field&&s.source==='alpaca'&&[1,2].includes(enc.alignmentmode))
     $('connection').textContent='Telescope connected in equatorial mode. Alignment is unchanged. Target imaging in this mode is not qualified for this Alpha.';
   $('setup').hidden ||= field;
-  if(field && connected) $('connect').textContent='Disconnect';
   $('field-stow').hidden=!connected;
   $('field-current').open ||= field&&!fieldPointing&&s.source==='alpaca'&&s.phase==='ready';
   $('source-note').textContent = {
@@ -468,7 +469,8 @@ function paint() {
   const filterMatches = s.verified_filter === ($('filter').value==='lp'?'LP':'IR/CUT');
   const outdoorFirst = s.source === 'telescope' && !(s.imaging_unlocked && filterMatches && s.target?.id===s.acquired_target);
   $('action-hint').textContent = field ? (busy||canPoint?'':!siteName?'Choose your observing location above.':'Confirm the outdoor setup before starting.') : !connected ? 'Connect a telescope or Simulator to observe this target.' :
-    busy ? '' : s.phase === 'action_required' ? (recovery ? 'Use Recover Control above to check the previous connection.' : 'Open Technical diagnostics to check recovery.') :
+    busy ? '' : s.phase === 'action_required' ? (s.motion_stop_check ?
+      'Check the mount position above to restore control after the interrupted movement.' : recovery ? 'Use Recover Control above to check the previous connection.' : 'Open Technical diagnostics to check recovery.') :
     mountMissing ? 'Check level to verify the telescope mount mode.' :
     checkingLink ? 'Waiting for a fresh telescope response. Use Check level if this continues.' :
     isPhysical() && !$('attended').checked ? 'Confirm Physical setup before moving the telescope.' :
@@ -653,7 +655,10 @@ $('field-image').onclick = () => send('field_image',{
 $('field-abort').onclick = () => send('field_abort');
 $('field-start').onclick = () => send('field_capture',{seconds:Number($('field-seconds').value),count:Number($('field-count').value)});
 $('start-recorded').onclick = () => send('recorded_start',{dataset:$('dataset').value,speed:Number($('speed').value),...exposureChecks()});
-$('connect').onclick = () => state?.source ? send('disconnect') :
+$('connect').onclick = () => state?.motion_stop_check ? send('field_check_stop') :
+  state?.source==='alpaca'&&['action_required','failed'].includes(state.phase)
+  ? send('connect',{source:'alpaca',profile_id:$('device').value})
+  : state?.source ? send('disconnect') :
   send('connect',{source:$('source').value,profile_id:isPhysical()?$('device').value:null});
 $('recover').onclick = () => send('recover',{profile_id:state.recovery_profile,source:$('source').value==='alpaca'?'alpaca':'telescope',setup_confirmed:$('recovery-confirm').checked});
 $('recovery-confirm').onchange = paint;
@@ -668,7 +673,14 @@ $('use-altaz').onclick = () => send('mount_mode',{mode:'Alt/Az',setup_confirmed:
 $('measure-alignment').onclick = () => send('polar_align',{recheck:false,setup_confirmed:$('attended').checked});
 $('recheck-alignment').onclick = () => send('polar_align',{recheck:true,setup_confirmed:$('attended').checked});
 $('plan').onclick = addToPlan;
-$('source').onchange = () => {sourceChosen=true;if($('source').value!=='recorded')replayIntent=null;paint();};
+$('source').onchange = () => {
+  sourceChosen=true;
+  if($('source').value!=='recorded'){
+    replayIntent=null;
+    rememberMode($('source').value==='simulator'?'simulator':'live');
+  }
+  paint();
+};
 $('device').onchange = $('attended').onchange = $('dataset').onchange = paint;
 $('recorded-cancel').onclick = () => {
   replayIntent=null;
@@ -697,7 +709,7 @@ async function start() {
     const params = new URLSearchParams(location.search);
     const dataset = params.get('dataset');
     if(!sourceChosen && !state.source && !state.indoor_available)
-      $('source').value='alpaca';
+      $('source').value=preferredMode(settings.config.welcome_mode||'live')==='simulator'?'simulator':'alpaca';
     if(dataset && state.recorded_datasets?.some(entry=>entry.id===dataset)) replayIntent=dataset;
     if (!sourceChosen && !state.source && (params.get('source')==='simulator')) $('source').value='simulator';
     paint();

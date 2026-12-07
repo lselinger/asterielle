@@ -52,6 +52,8 @@ def difference(a,b):return (a-b+180)%360-180
 
 class AxisPulse:
     """One fixed positive-rate request and one planned zero-rate stop, never a retry."""
+    READ_LIMIT = 80
+
     def __init__(self, endpoint, *, factory=HTTPTransport, stop=None, clock=time.monotonic, progress=lambda value:None,horizontal_test=False,horizontal_trial='standard',waiter=None,allow_wrap=True,on_sample=lambda sample:None):
         if (type(horizontal_test) is not bool or type(horizontal_trial) is not str
                 or horizontal_trial not in HORIZONTAL_TRIALS or horizontal_trial != 'standard' and not horizontal_test):
@@ -67,7 +69,7 @@ class AxisPulse:
 
     def get(self,kind,number,member,axis=None):
         if self.clock()>=self.deadline:raise RuntimeError('Survey read deadline reached')
-        if self.reads>=80:raise RuntimeError('Axis read budget exhausted')
+        if self.reads>=self.READ_LIMIT:raise RuntimeError('Axis read budget exhausted')
         self.reads+=1
         self.tx+=1;path=f'/api/v1/{kind}/{number}/{member}'
         query=dict(ClientID=41021,ClientTransactionID=self.tx)
@@ -97,6 +99,7 @@ class AxisPulse:
             elif path.endswith('apiversions'):
                 if type(data['Value']) is not list or any(type(v) is not int for v in data['Value']) or 1 not in data['Value']:raise RuntimeError('Survey API version changed')
             elif type(data['Value']) is not dict or data['Value'].get('ManufacturerVersion')!='1.3.1-1':raise RuntimeError('Survey driver changed')
+        return devices
 
     def put(self,axis,rate):
         self.tx+=1;path='/api/v1/telescope/0/moveaxis';body=urlencode(dict(ClientID=41021,ClientTransactionID=self.tx,Axis=axis,Rate=rate))

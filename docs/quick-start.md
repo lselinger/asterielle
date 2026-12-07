@@ -4,11 +4,11 @@ Asterielle v0.1.0-alpha.1 runs locally on Linux. The independently qualified tel
 
 ## Start Asterielle
 
-1. **Download and extract.** From [Releases](https://github.com/lselinger/asterielle/releases) choose the `linux-x86_64.tar.gz` archive for an x86-64 PC or the `linux-aarch64.tar.gz` archive for a Raspberry Pi running 64-bit Raspberry Pi OS. Verify the download against `SHA256SUMS` if you use checksum verification. Extract the entire archive to a new folder. A terminal can run `tar -xzf` followed by the downloaded filename.
+1. **Download and extract.** From [Releases](https://github.com/lselinger/asterielle/releases) choose the `linux-x86_64.tar.gz` archive for an x86-64 PC or the `linux-aarch64.tar.gz` archive for a Raspberry Pi running 64-bit Raspberry Pi OS. Compare the SHA-256 of the downloaded archive with its entry in `SHA256SUMS`. Extract the entire archive to a new folder. A terminal can run `tar -xzf` followed by the downloaded filename.
 
    ![Step 1 showing the Linux x86-64 and Raspberry Pi ARM64 archives and SHA256SUMS](images/quick-download-assets.png)
 
-   *The actual Alpha release filenames, with architecture labels. Choose one archive for your computer.*
+   *Illustration from Alpha.1. Choose the archive for your architecture from the release you intend to install.*
 
 2. **Launch and open the app.** Open the extracted `Asterielle` folder and run **launch** as your normal user. If the file manager does not run launchers, open a terminal in that folder and run `./launch`. Keep Asterielle running and open the displayed address, normally `http://127.0.0.1:8765/`. **Local Only** requires no access code or certificate. To sign in from another computer or a phone, follow [Private network access](lan-access.md).
 
@@ -22,7 +22,7 @@ Asterielle v0.1.0-alpha.1 runs locally on Linux. The independently qualified tel
 
 ## Prepare and connect
 
-3. **Prepare the telescope once.** Use the Seestar mobile app for factory activation if required. If the onboard control service is off, enable **Seestar Alpaca** in **Me → Device Management → Assistive Features**. Close competing controllers and put the telescope and Asterielle computer on the same accessible network. An already activated telescope with its onboard service enabled can connect independently. [Seestar’s Device Management guide](https://www.seestar.com/blogs/tutorial/feature-navigation-on-the-me-page) shows where to find **Assistive Features**.
+3. **Prepare the telescope once.** Use the Seestar mobile app for factory activation if required. If the onboard control service is off, enable **Seestar Alpaca** in **Me → Device Management → Assistive Features**. Close competing controllers and put the telescope and Asterielle computer on the same accessible network. Once the telescope is activated and its onboard service is enabled, Asterielle connects directly. Standard observing needs no native authorization. [Seestar’s Device Management guide](https://www.seestar.com/blogs/tutorial/feature-navigation-on-the-me-page) shows where to find **Assistive Features**.
 4. **Find and connect.** In Workbench choose **Find my telescope**, then **Find my telescope** in the guided setup. Select the matching device if several respond, then choose **Connect**. In Observe, confirm the source is **Telescope** and the expected device is selected in **Equipment**. If you enter Observe with remembered equipment, use **Connect** there. Wait for equipment state before selecting a hardware action.
 
    ![Find my telescope and Connect on two screens of the guided setup](images/quick-find-connect.png)
@@ -66,7 +66,9 @@ Asterielle v0.1.0-alpha.1 runs locally on Linux. The independently qualified tel
 
 - **No telescope found.** Check power and the shared network, close other controllers, and confirm the onboard service is enabled. A guest network can isolate devices.
 - **Pointing or imaging is unavailable.** Check saved location, mount mode, target visibility, physical clearance and the ongoing operation. Stop if movement or ownership is unclear.
-- **Connection survived a restart.** Once the scope is idle, at home and other controllers are closed, use **Recover Control** when offered. Follow the equipment warnings if its state is uncertain.
+- **Another observatory is already connected.** Disconnect it there first. Asterielle leaves an active controller in charge. If a link was interrupted, follow the offered **Recover Control** or **Check mount position** action after the telescope has stopped.
+- **A capture was interrupted.** Open the session before restarting it. Asterielle checks the camera and storage, preserves completed exposures and reports any remaining uncertainty.
+- **Native authorization is requested.** This applies to optional enhancements. Continue with standard controls, or use the file from your authorized issuer in **Telescope Setup**. See [release notes and limits](alpha-release.md).
 - **Package does not start.** Verify the architecture and extract the entire archive. Asterielle requires glibc 2.34 or newer and a current browser. The portable bundle supplies its own runtime.
 - **Client cannot open HTTPS.** Compare the public CA fingerprint, verify the selected address and follow [Private network access](lan-access.md). Treat certificate and address warnings as reasons to fix trust or renew the certificate.
 

@@ -75,9 +75,24 @@
 <section aria-labelledby="telemetry-other-heading"><h4 id="telemetry-other-heading">Other advertised interfaces</h4><p class="small muted">An advertised Switch does not identify a battery, heater or level sensor. Channel meanings remain unknown.</p><div id="telemetry-other"></div></section>
 <details><summary>Advanced diagnostics</summary><p class="small muted">Validated values and exact Alpaca error numbers are retained. Remote error text is omitted. Last-success values are historical when the latest reading is unavailable.</p><pre id="telemetry-diagnostics" tabindex="0" aria-label="Sanitized telemetry diagnostics"></pre></details>
 </section>
-<section id="credential-readiness" aria-labelledby="credential-heading"><h3 id="credential-heading">Authentication readiness</h3><p id="credential-status"></p><p id="dependency-status" role="status">Checking local cryptography…</p><p>No private key is requested here. Credentials are not bundled or searched for. Legitimate user-controlled provisioning for real devices remains unresolved.</p></section>
+<section id="credential-readiness" aria-labelledby="credential-heading">
+<h3 id="credential-heading">Telescope authorization</h3>
+<p id="credential-status"></p><p id="dependency-status" role="status">Checking local signing support…</p>
+<details id="native-authorize" hidden><summary>Use an issued authorization file</summary>
+<p>If ZWO or an authorized issuer supplied a file for your telescope, choose it here. Asterielle checks it with the telescope before saving it privately on this observatory.</p>
+<p>Disconnect this telescope in Observe and close any other controller before checking the file.</p>
+<form id="native-authorize-form">
+<label for="native-authorization-file">Authorization file</label>
+<input id="native-authorization-file" type="file" required>
+<div id="native-owner-code-row" hidden>
+<label for="native-owner-code">Current observatory access code</label>
+<input id="native-owner-code" type="password" maxlength="128" autocomplete="off">
+</div>
+<button id="native-authorize-submit" type="submit">Verify and save authorization</button>
+</form><p id="native-authorize-result" role="status" aria-live="polite"></p>
+</details></section>
 <details id="simulated-lifecycle-details"><summary>Connection details &amp; actual lifecycle events</summary><p id="capabilities"></p><p id="auth-summary"></p><ol id="connection-events" aria-label="Backend lifecycle events"></ol><p>Fast transitions may arrive together. These are backend events, not timed animations. Ready here describes a synthetic session, not hardware verification.</p></details>
 <details><summary>Rename or forget</summary><form id="rename-form"><label for="rename-telescope">Friendly name</label><input id="rename-telescope" maxlength="80" required><button type="submit">Save name</button></form><button id="forget-telescope" type="button" disabled>Forget telescope</button><p id="forget-explanation">Disconnect first. Discover again restores a forgotten simulator profile; it does not scan your LAN.</p></details>
 </section></div>
-<details class="panel"><summary>What these setup states mean</summary><p><strong>Discovered</strong>: a service answered UDP discovery. <strong>Alpaca verified</strong>: its management replies passed validation. <strong>Remembered</strong>: its profile is saved on this computer. None of these means the device is connected or ready for hardware control.</p><p>Native Alpaca is preferred and needs no proprietary TCP authentication. Experimental proprietary TCP connections remain disabled here. No private key is requested here. Simulator connections are explicitly synthetic. Saved plans, themes and observatory settings are preserved.</p></details>
+<details class="panel"><summary>What these setup states mean</summary><p><strong>Discovered</strong>: a service answered UDP discovery. <strong>Alpaca verified</strong>: its management replies passed validation. <strong>Remembered</strong>: its profile is saved on this computer. None of these means the device is connected or ready for hardware control.</p><p>Native Alpaca is preferred and needs no proprietary TCP authentication. An issued authorization file is optional. Asterielle checks it without moving the telescope. Simulator connections are explicitly synthetic. Saved plans, themes and observatory settings are preserved.</p></details>
 <noscript>JavaScript is required for the connection workflow. No connection has started.</noscript></main></body></html>

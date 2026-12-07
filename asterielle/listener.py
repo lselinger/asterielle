@@ -128,14 +128,32 @@ class Access:
         self.sessions[digest]=now+8*3600
         return token,None
 
-    def login(self,code,*,remember=False):
+    def _confirm_code(self, code, now):
+        while self.attempts and self.attempts[0] <= now-60:
+            self.attempts.popleft()
+        if len(self.attempts) >= 10:
+            return 'rate_limited'
+        self.attempts.append(now)
+        if (not isinstance(code, str) or not code.isascii() or len(code) > 128
+                or not hmac.compare_digest(self._digest(code), self.code_hash)):
+            return 'denied'
+        return None
+
+    def login(self, code, *, remember=False):
         with self.lock:
-            now=self.clock()
-            while self.attempts and self.attempts[0]<=now-60:self.attempts.popleft()
-            if len(self.attempts)>=10:return None,'rate_limited'
-            self.attempts.append(now)
-            if not isinstance(code,str) or not code.isascii() or len(code)>128 or not hmac.compare_digest(self._digest(code),self.code_hash):return None,'denied'
-            return self._grant(now,remember)
+            now = self.clock()
+            error = self._confirm_code(code, now)
+            return (None, error) if error else self._grant(now, remember)
+
+    def confirm_owner(self, header, code):
+        """Require a current session and its owner's access code for protected setup."""
+        token = self.token(header)
+        with self.lock:
+            now = self.clock()
+            if not token or not self._allowed_digest(self._digest(token), now):
+                return 'denied'
+            return self._confirm_code(code, now)
+
     def issue_mobile(self,header,origin):
         """Authenticated, short-lived delegation; never store the bearer token."""
         parent=self.token(header)

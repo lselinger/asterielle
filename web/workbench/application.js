@@ -93,22 +93,42 @@ function paintTelescope(){
  const native=p?.native_arm;
  const stateLabel=telescopeStatus(p,tel?.live_view);
  window.OpenSeestarWorkbenchStatus={title:p?.name||'No telescope selected',detail:stateLabel,readings:[['Battery',fields.battery],['Tracking',fields['telescope:0/tracking']],['Pointing',fields['telescope:0/azimuth']]].filter(([,value])=>fresh(value)).map(([label,value])=>({label,value:sample(value)}))};
- for (const root of [contents.get('telescope'),contents.get('equipment')].filter(Boolean)) {
+ for (const kind of ['telescope','equipment']) {
+ const root=contents.get(kind);
+ if(!root)continue;
  const title=root.querySelector('[data-device-name]'),state=root.querySelector('[data-device-state]'),facts=root.querySelector('dl');
  title.textContent=p?.name||'No telescope selected';state.textContent=stateLabel;
  facts.replaceChildren();
- for(const key of ['battery','telescope:0/tracking','telescope:0/azimuth','telescope:0/altitude','focus','filter']){const field=fields[key];if(fresh(field)){const value=el('dd',sample(field));value.title=[field.source,field.received_at].filter(Boolean).join(' · ');facts.append(el('dt',field.label),value);}}
- const age=native?.observed_at?(Date.now()-Date.parse(native.observed_at))/1000:Infinity;
- if(native?.native_state&&age>=0&&age<30){for(const [key,value]of Object.entries(native.native_state)){if(['close','tracking','equ_mode'].includes(key)){facts.append(el('dt',key==='close'?'Arm stowed':key==='equ_mode'?'EQ mode':'Tracking'),el('dd',String(value)));}}}
- if(age>=0&&age<30&&Number.isInteger(native?.result?.focus_position)){facts.append(el('dt','Focus position'),el('dd',native.result.focus_position+' device steps'));}
+ const mount=kind==='telescope';
+ const keys=mount?['telescope:0/altitude','telescope:0/azimuth','telescope:0/tracking','telescope:0/atpark','telescope:0/slewing']:
+  ['camera:0/camerastate','camera:0/ccdtemperature','filter','focuser:0/position','battery','storage_free','storage_total'];
+ const labels={'telescope:0/atpark':'Park state','camera:0/camerastate':'Camera state','camera:0/ccdtemperature':'Camera temperature','focuser:0/position':'Focus position'};
+ const values={'telescope:0/atpark':['Unparked','Parked'],'telescope:0/tracking':['Off','On'],'telescope:0/slewing':['Stationary','Moving'],
+  'camera:0/camerastate':['Idle','Waiting','Exposing','Reading','Downloading','Needs attention']};
+ for(const key of keys){const field=fields[key];if(fresh(field)){
+  const value=el('dd',values[key]?.[Number(field.value)]??sample(field));
+  value.title=[field.source,field.received_at].filter(Boolean).join(' · ');facts.append(el('dt',labels[key]||field.label),value);
+ }}
+ const owner=tel?.observe_control?.profile_id===p?.id?tel?.observe_control:null;
+ const encoder=owner?.encoder;
+ if(mount&&Date.now()-Date.parse(encoder?.read_at)<30000&&typeof encoder.athome==='boolean')
+  facts.append(el('dt','Arm'),el('dd',encoder.athome?'At home':'Away from home'));
+ else if(mount&&Date.now()-Date.parse(native?.observed_at)<30000&&typeof native.native_state?.close==='boolean')
+  facts.append(el('dt','Arm'),el('dd',native.native_state.close?'At home':'Open'));
+ if(!mount&&owner?.controls_ready){
+  if(!fresh(fields.filter)&&owner.filterwheel?.name)facts.append(el('dt','Last checked filter'),el('dd',owner.filterwheel.name));
+  if(!fresh(fields['focuser:0/position'])&&Number.isInteger(owner.focuser?.position))
+   facts.append(el('dt','Last checked focus'),el('dd',String(owner.focuser.position)));
+ }
  const img=root.querySelector('img');const known=['s30','s30-pro','s50','s50-pro'].includes(p?.model_key);img.hidden=!known;if(known){const src='/visual/'+p.model_key+'.webp';if(img.getAttribute('src')!==src)img.src=src;img.alt=p.model_name+' illustration · not measured pose';}
  }
 }
-function telescope(root){
+function telescope(root,kind){
  const name=el('h3','Loading telescope…');name.dataset.deviceName='';const state=el('p','No command issued');state.dataset.deviceState='';
  const image=el('img');image.hidden=true;image.className='operational-media wb-telescope-art';const facts=el('dl');facts.className='wb-facts';
- const actions=el('div',undefined,'wb-actions');actions.append(link('Connect telescope','/observe'),link('All capture & movement controls','/imaging?source=hardware'));
- actions.append(link('Open Remote Control','/?view=remote&standalone=1'));
+ const actions=el('div',undefined,'wb-actions');
+ if(kind==='telescope')actions.append(link('Connect telescope','/observe'),link('Arm and movement controls','/?view=remote&standalone=1'));
+ else actions.append(link('Equipment readings','/?classic=1#equipment'),link('Camera, filter and focus controls','/?view=remote&standalone=1#independent-camera-controls'));
  const diagnostics=el('details');diagnostics.append(el('summary','Technical diagnostics'),button('Refresh backend state',()=>refresh()));
  root.append(name,state,image,facts,actions,diagnostics);
  paintTelescope();
@@ -223,6 +243,7 @@ function liveView(root){
    status.textContent='';recoveryNote='';automaticRecovery=null;
   }
   const session=p?.observatory,view=tel?.live_view?.profile_id===id?tel.live_view:null;
+  const observeOwns=Boolean(id&&tel?.observe_control?.profile_id===id);
   const streaming=!!liveId||view?.requested===true||['starting','live','stopping','capturing','reconnecting'].includes(view?.phase);
   if(liveId&&!root.isConnected)detachViewer();
   if(id&&view&&streaming&&!liveId&&!pending&&!attaching&&!handoff&&!viewerSuspended&&csrf&&root.isConnected&&!document.hidden)void attachViewer(id);
@@ -258,31 +279,35 @@ function liveView(root){
    ?`${['Alt','Az'][i]} ${coordinates['telescope:0/'+k].value.toFixed(3)}°`:'').filter(Boolean).join(' · ');
   position.hidden=!position.textContent;
   armControls.paint();filterControls.paint();
+  paintIndependentControls(p, streaming||equipmentBusy||recovering);
   if(!connectionRequest&&!streaming){
    connectionStatus.textContent=recovering?(recoveryRequest||view?.recovering?'Checking whether the telescope is idle…':
     recoveryNote||(view?.recovery_error?'Idle could not be verified. Check that the scope is stationary and close any other controller, then check again.':
      armGuard?'Confirm current arm state before continuing.':'Telescope state needs to be checked before continuing.')):
     equipmentBusy?'Telescope operation in progress.':
-    stowed&&connected?'Telescope connected.':
-    connectionFeedback|| (connected?'Telescope connected.':
+    observeOwns?telescopeStatus(p,view)+' · managed in Observe.':
+    connectionFeedback|| (connected?telescopeStatus(p,view)+'.':
     id?'Connect Telescope to get started.':'Select a telescope in Equipment.');
   }
   if(connectionRequest&&!connectionAwaiting&&!streaming&&job?.state!=='running'){
    const disconnecting=connectionRequest==='session_disconnect';
    if(disconnecting&&!connected)connectionFeedback='Telescope disconnected.';
-   else if(!disconnecting&&owned&&!job?.error)connectionFeedback='Telescope connected.';
+   else if(!disconnecting&&owned&&!job?.error)connectionFeedback=telescopeStatus(p,view)+'.';
    else connectionFeedback='Open Equipment to check for another controller or recover the telescope connection.';
    connectionStatus.textContent=connectionFeedback;
    connectionRequest=null;
   }
   connection.hidden=!id;
   chooseTelescope.hidden=!!id;
-  connection.textContent=connected?'Disconnect Telescope':'Connect Telescope';
-  connection.disabled=!csrf||!!connectionRequest||view?.phase==='uncertain'||(!streaming&&(equipmentBusy||recovering&&!connected));
+  connection.textContent=observeOwns?'Manage in Observe':connected?'Disconnect Telescope':'Connect Telescope';
+  connection.disabled=!observeOwns&&(!csrf||!!connectionRequest||view?.phase==='uncertain'||(!streaming&&(equipmentBusy||recovering&&!connected)));
   refreshFrame.disabled=!currentProfile||!csrf||pending||!!liveId;
   startScenery.disabled=refreshFrame.disabled||choose.value!=='1';
+  const independent=!independentControls.hidden;
   const startBlocked=refreshFrame.disabled||streaming||!!connectionRequest||recovering||equipmentBusy||stowed||handoff;
-  startWide.disabled=startTele.disabled=startSkyButton.disabled=startBlocked;
+  startWide.disabled=startTele.disabled=startSkyButton.disabled=startBlocked||independent;
+  independentView.hidden=!independent;
+  skyPanel.hidden=independent;
   checkSkySetup.disabled=!id||!csrf||checkingSkySetup;
   paintLevel(id,arm,streaming||equipmentBusy||recovering);
   const motion=tel?.motion,qualified=tel?.live_view;
@@ -310,10 +335,11 @@ function liveView(root){
   integrationLabel.hidden=!timed;
   stackExposure.disabled=integrationMode.disabled=integrationMinutes.disabled=!canStage;
   skyStackButton.disabled=!canStage||!unlocked||(timed&&!integrationMinutes.checkValidity());
-  startOptions.hidden=streaming||pending||stowed||recovering;
+  startOptions.hidden=independent||streaming||pending||stowed||recovering;
   // Only the explicit arm action can move a stowed telescope.
   viewportAction.hidden=streaming||pending||!stowed||recovering;
   viewportOpen.disabled=equipmentBusy||!arm?.enabled||handoff;
+  if(!independentControls.hidden)viewportAction.hidden=true;
   viewControls.hidden=!liveId||skySession;
   emptyView.hidden=!image.hidden;
   viewport.dataset.streaming=String(!image.hidden);
@@ -321,8 +347,8 @@ function liveView(root){
   stopSkyButton.textContent=skyStage==='focus'?'Stop Autofocus':'Stop Imaging';
   stopLiveButton.disabled=!liveId||skySession||explicitLiveStop;
   choose.disabled=pending||stopping||handoff||filterHandoff||skySession||photoPending||focusPending||!!liveId&&image.hidden||['queued','checking','dispatching','moving'].includes(jog?.phase);
-  mountControls.hidden=skySession;
-  mountStatus.hidden=mountControls.hidden&&!jog;
+  mountControls.hidden=independent||skySession;
+  mountStatus.hidden=independent||skySession&&!jog;
   autoFocus.hidden=!liveId||liveCamera!==0;
   autoFocus.disabled=!canFocus||image.hidden||stopping||focusPending;
   stillControls.hidden=!liveId||liveCamera!==0||skySession;
@@ -436,11 +462,12 @@ function liveView(root){
  }
  async function connectOrDisconnect(){
   if(connection.disabled||!currentProfile)return;
+  if(tel?.observe_control?.profile_id===currentProfile){location.assign('/observe');return;}
   const disconnecting=connection.textContent==='Disconnect Telescope';
-  const action=disconnecting?'session_disconnect':'session_connect';
+  const action=disconnecting?'session_disconnect':'session_guided_connect';
   connectionFeedback='';connectionRequest=action;connectionStatus.textContent=disconnecting?'Stopping and disconnecting…':'Connecting telescope…';
   connection.disabled=true;connectionAwaiting=true;
-  try{const data=await api('/api/telescopes/v1',{action,id:currentProfile,...(!disconnecting?{mount_only:true}:{})});if(!disconnecting)rememberMode('live');connectionAwaiting=false;accept(data);}
+  try{const data=await api('/api/telescopes/v1',{action,id:currentProfile});if(!disconnecting)rememberMode('live');connectionAwaiting=false;accept(data);}
   catch(error){
    connectionAwaiting=false;connectionRequest=null;technical=error.message;
    connectionFeedback='Connection change could not be verified. Check Equipment for details.';paint();
@@ -1068,12 +1095,185 @@ function liveView(root){
    paint();await startLive();
   };
  }});
+ const independentControls=el('section',undefined,'remote-native');
+ independentControls.hidden=true;
+ independentControls.setAttribute('aria-label','Independent telescope controls');
+ const independentStatus=el('p','','small');
+ independentStatus.setAttribute('role','status');
+ let independentPending=false, independentStopPending=false, independentArmRequest='', independentError='';
+ async function independentAction(action,extra={}){
+  const id=profile()?.id;
+  if(!id||independentPending)return;
+  independentPending=true;
+  independentArmRequest=action==='session_open_arm'?'Checking the folded arm':action==='session_close_arm'?'Checking mount before stow':'';
+  independentError='';paint();
+  try{
+   if(tel?.observe_control?.profile_id!==id){
+    await api('/api/observe/v1',{action:'connect',source:'alpaca',profile_id:id});
+    await refresh();
+    await waitFor(()=>tel?.observe_control?.profile_id===id&&!tel.observe_control.busy,
+     'The independent connection is still being checked. Open Observe to check its state.');
+   }
+   if(profile()?.id!==id)throw new Error('The selected telescope changed.');
+   accept(await api('/api/telescopes/v1',{action,id,...extra}));
+  }catch(error){independentError=error.message;}
+  finally{independentPending=false;independentArmRequest='';paint();}
+ }
+ const openIndependent=button('Open Arm',()=>independentAction('session_open_arm',{attended:true}));
+ const closeIndependent=button('Close Arm',()=>independentAction('session_close_arm',{attended:true}));
+ const stopIndependent=button('Stop Arm',async()=>{
+  const id=profile()?.id;
+  if(!id||independentStopPending||!tel?.observe_control?.arm_moving||tel.observe_control.profile_id!==id)return;
+  independentStopPending=true;independentError='';paint();
+  try{accept(await api('/api/telescopes/v1',{action:'session_stop_arm',id}));}
+  catch(error){independentError=error.message;}
+  finally{independentStopPending=false;paint();}
+ });
+ const readAccessory=(kind,selection=null)=>independentAction('session_accessory',{kind,selection});
+ const readFocus=button('Read focus position',()=>readAccessory('focuser'));
+ const focusMinus=button('Focus −10',()=>readAccessory('focuser',-10));
+ const focusPlus=button('Focus +10',()=>readAccessory('focuser',10));
+ const readFilter=button('Read current filter',()=>readAccessory('filterwheel'));
+ const filterChoices=el('select');
+ filterChoices.setAttribute('aria-label','Telephoto filter');
+ const applyFilter=button('Apply filter',()=>readAccessory('filterwheel',filterChoices.value));
+ const accessoryActions=el('div',undefined,'remote-actions');
+ accessoryActions.append(readFocus,focusMinus,focusPlus,readFilter,filterChoices,applyFilter);
+ accessoryActions.id='independent-camera-controls';
+ const directionPad=el('section',undefined,'operational-steering');
+ directionPad.setAttribute('aria-label','Directional movement');
+ const joystickPad=el('div',undefined,'operational-steering-pad');
+ const independentStick=circularControl(joystickPad,{live:true});
+ const joystickPosition=el('p','','small');
+ const directionNote=el('p','Hold the joystick to steer. Release to stop.','small');
+ const steeringAvailability=el('p','','small');
+ const directionStop=button('Stop Motion',async()=>{
+  const owner=tel?.observe_control;
+  if(gesture){independentStick.reset();return;}
+  if(!owner?.directional_moving||owner.profile_id!==profile()?.id)return;
+  try{accept(await api('/api/telescopes/v1',{action:'session_stop_nudge',id:owner.profile_id}));}
+  catch(error){independentError=error.message;paint();}
+ });
+ let gesture=null, joystickInput=null, joystickTimer=null;
+ const sendDirection=(action,session,extra={})=>api('/api/telescopes/v1',{
+  action:'session_steering_'+action,id:session.profile,gesture:session.id,...extra
+ });
+ function endDirection(){
+  const session=gesture;
+  if(!session)return;
+  gesture=null;
+  clearInterval(joystickTimer);
+  joystickTimer=null;
+  if(session.started)sendDirection('stop',session).catch(()=>{});
+ }
+ async function updateDirection(){
+  const session=gesture;
+  if(!session?.started||session.pending)return;
+  session.pending=true;
+  try{
+   const receipt=await sendDirection('update',session,{sequence:session.sequence++,x:joystickInput.x,y:joystickInput.y});
+   if(gesture!==session)return;
+   if(!receipt.active){independentStick.reset();return;}
+   const pose=receipt.position;
+   if(pose)joystickPosition.textContent='Alt '+pose.altitude.toFixed(2)+'° · Az '+pose.azimuth.toFixed(2)+'°';
+  }catch(error){
+   if(gesture===session){independentError=error.message;independentStick.reset();paint();}
+  }finally{session.pending=false;}
+ }
+ joystickPad.addEventListener('openseestar:joystick-intent',async({detail})=>{
+  joystickInput=detail;
+  if(!detail.engaged){endDirection();return;}
+  if(gesture||!detail.strength)return;
+  independentError='';
+  const session={profile:profile()?.id,id:crypto.randomUUID().replaceAll('-',''),sequence:0,started:false,pending:false};
+  if(!session.profile)return;
+  gesture=session;
+  try{
+   const receipt=await sendDirection('start',session);
+   if(!receipt.active)throw new Error('Steering has stopped. Release the joystick before trying again.');
+   if(gesture!==session){await sendDirection('stop',session);return;}
+   session.started=true;
+   await updateDirection();
+   if(gesture===session)joystickTimer=setInterval(updateDirection,140);
+  }catch(error){
+   if(gesture===session){independentError=error.message;independentStick.reset();paint();}
+  }
+ });
+ const checkStop=button('Check mount position',async()=>{
+  const id=profile()?.id;
+  if(!id||independentPending)return;
+  independentPending=true;
+  independentError='';paint();
+  try{accept(await api('/api/telescopes/v1',{action:'session_check_stop',id}));}
+  catch(error){independentError=error.message;}
+  finally{independentPending=false;paint();}
+ });
+ directionPad.append(joystickPad,directionStop,directionNote,steeringAvailability,joystickPosition);
+ const armActions=el('div',undefined,'remote-actions');
+ armActions.append(openIndependent,closeIndependent,stopIndependent,checkStop);
+ const armNote=el('p','Use Open Arm in upright Alt/Az, away from direct sunlight. Keep the arm’s path clear while opening or closing.','small');
+ const eqMotionNote=el('p','In EQ mode, use the Seestar app to deploy the arm and complete polar alignment before connecting here.','small');
+ independentControls.append(armActions,armNote,eqMotionNote,accessoryActions,independentStatus);
+ let filterOptions='';
+ function paintIndependentControls(p,blocked){
+  const enabled=p?.source==='alpaca'&&p.model_key==='s30-pro'&&!p.native_arm?.enabled;
+  independentControls.hidden=!enabled;
+  armHost.hidden=filterHost.hidden=enabled;
+  optics.hidden=enabled;
+  directionPad.hidden=!enabled;
+  if(!enabled){independentStick.setEnabled(false);return;}
+  const owner=tel?.observe_control;
+  const here=owner?.profile_id===p.id&&owner.source==='alpaca';
+  const unavailable=blocked||independentPending||owner?.busy||Boolean(owner&&!here)||p.observatory?.control_state==='attention';
+  const pose=owner?.encoder;
+  const altAz=pose?.alignmentmode===0,eq=[1,2].includes(pose?.alignmentmode);
+  directionPad.hidden=Boolean(pose&&!altAz);
+  steeringAvailability.textContent=p.native_arm?.status_refresh?.credential_configured
+   ?'Timed steering checks your native authorization before moving.'
+   :'Standard steering uses limited speeds. Timed steering and native power readings require a compatible telescope authorization.';
+  const holding=gesture?.profile===p.id;
+  independentStick.setEnabled(Boolean(here&&altAz&&pose.athome===false&&pose.tracking===false&&
+   (holding?(!owner.busy||owner.directional_moving):(!unavailable&&owner.controls_ready))));
+  directionStop.disabled=!holding&&!(here&&owner.directional_moving);
+  if(!holding&&pose&&Number.isFinite(pose.altitude)&&Number.isFinite(pose.azimuth)){
+   joystickPosition.textContent='Alt '+pose.altitude.toFixed(2)+'° · Az '+pose.azimuth.toFixed(2)+'°';
+  }
+  checkStop.hidden=tel?.motion_stop_check!==p.id;
+  checkStop.disabled=independentPending;
+  openIndependent.hidden=closeIndependent.hidden=Boolean(pose&&!altAz);
+  armNote.hidden=Boolean(pose&&!altAz);
+  eqMotionNote.hidden=!eq;
+  const focuser=here&&owner.focuser;
+  const filter=here&&owner.filterwheel;
+  const signature=JSON.stringify(filter||null);
+  if(signature!==filterOptions){
+   filterOptions=signature;
+   filterChoices.replaceChildren(...(filter?.names||[]).map(name=>{const option=el('option',name);option.value=name;return option;}));
+   if(filter)filterChoices.value=filter.name;
+  }
+  openIndependent.disabled=unavailable||Boolean(here&&owner.encoder&&
+   (owner.encoder.alignmentmode!==0||owner.encoder.athome===false));
+  stopIndependent.hidden=!(here&&owner.arm_moving);
+  stopIndependent.disabled=independentStopPending;
+  closeIndependent.disabled=readFocus.disabled=readFilter.disabled=unavailable;
+  focusMinus.disabled=focusPlus.disabled=unavailable||!focuser;
+  filterChoices.hidden=applyFilter.hidden=!filter;
+  filterChoices.disabled=applyFilter.disabled=unavailable;
+  independentStatus.textContent=independentError||(independentStopPending?'Stopping arm':independentArmRequest)||(here?owner.error:null)||
+   (unavailable?(p.observatory?.control_state==='attention'?(tel?.motion_stop_check===p.id?
+     'Check the mount position to restore controls after the interrupted movement.':
+     'If another observatory is connected, disconnect it there first. Then choose Check telescope state.'):here&&owner.status||'Telescope operation in progress.'):
+    [here&&owner.arm_evidence,here&&owner.stow_evidence&&'Last arm close: '+owner.stow_evidence,focuser&&'Focus position '+focuser.position,filter&&'Filter '+filter.name].filter(Boolean).join(' · '));
+ }
  const checkRecovery=button('Check telescope state',recoverTelescope);
  const viewportOpen=button('Open Arm',()=>armHost.querySelector('[data-native-arm] [data-open-arm]')?.click());
  const viewportAction=el('div',undefined,'operational-start');
  viewportAction.append(el('span','The arm is closed.'),viewportOpen);
  const startOptions=el('div',undefined,'operational-start');
  startOptions.append(startWide,startTele);
+ const independentView=el('div',undefined,'operational-start');
+ independentView.hidden=true;
+ independentView.append(el('span','Use Observe to capture an image with this connection.'),link('Open Observe','/observe'));
  const viewControls=controls;
  mountControls.classList.add('operational-motion');mountControls.append(stopMount,stepSize);
  stopMount.classList.add('operational-stop');
@@ -1108,13 +1308,13 @@ function liveView(root){
  const top=el('div',undefined,'operational-top');top.append(connection,chooseTelescope,position,connectionStatus,checkRecovery);
  const grid=el('div',undefined,'operational-grid'),visual=el('div',undefined,'operational-visual'),actions=el('div',undefined,'operational-actions');
  const viewport=el('div',undefined,'operational-viewport'),emptyView=el('div',undefined,'operational-empty');
- emptyView.append(startOptions,viewportAction);
+ emptyView.append(startOptions,viewportAction,independentView);
  viewport.append(image,emptyView);
  visual.append(status,viewport);
  const optics=el('details');optics.append(el('summary','Telephoto filter'),filterHost);
- actions.append(el('h3','Motion'),mountControls,steerPanel,mountStatus,controls,autoFocus,focusStatus,stillControls,cancelPhoto,photoStatus,optics);
+ actions.append(el('h3','Motion'),directionPad,mountControls,steerPanel,mountStatus,controls,autoFocus,focusStatus,stillControls,cancelPhoto,photoStatus,optics);
  grid.append(visual,actions);
- panel.append(top,armHost,grid,photoReview,details,skyPanel);
+ panel.append(top,armHost,independentControls,grid,photoReview,details,skyPanel);
  if(!document.body.classList.contains('standalone-remote'))details.before(link('Open full Remote Control','/?view=remote&standalone=1'));
  root.append(panel);paint();
  liveViewPaints.add(paint);
@@ -1224,7 +1424,7 @@ export function mount(context){
   if(contents.has(id)){host.replaceChildren(contents.get(id));continue;}
   const root=el('div',undefined,'wb-content');contents.set(id,root);host.replaceChildren(root);
   if(id==='remote')liveView(root);
-  if(['telescope','equipment'].includes(id))telescope(root);if(id==='targets')discovery(root);if(id==='catalogue')catalogue(root);if(type==='preview')preview(root,id);if(id==='plan')paintPlan();if(id==='notes')paintNotes();
+  if(['telescope','equipment'].includes(id))telescope(root,id);if(id==='targets')discovery(root);if(id==='catalogue')catalogue(root);if(type==='preview')preview(root,id);if(id==='plan')paintPlan();if(id==='notes')paintNotes();
  }
  if(initialized)return;initialized=true;navigation();
  const requested=new URLSearchParams(location.search).get('view');
