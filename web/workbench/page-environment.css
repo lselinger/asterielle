@@ -50,3 +50,12 @@ body.cosmic-page .equipment-overview{display:grid;grid-template-columns:repeat(a
 body.cosmic-page.observatory-app .shell-header>.lab-status{display:none}
 .equipment-instrument{align-self:start}
 :root[data-theme] body.cosmic-page .equipment-instrument .equipment-tile{min-height:0;height:auto;align-content:start}
+
+@media(min-width:1200px){
+ :root[data-theme] body.cosmic-page .shell-header.topbar{flex-wrap:nowrap;gap:clamp(8px,1vw,14px)}
+ body.cosmic-page .shell-header>.lab-status{flex:0 1 13rem;min-width:0}
+ body.cosmic-page .shell-header>.observatory-hud{flex:0 1 19rem;max-width:19rem}
+ body.cosmic-page .shell-header .theme-picker{font-size:0}
+ body.cosmic-page .shell-header .theme-picker select{font-size:12px;max-width:130px}
+ body.cosmic-page .shell-header>.identity-header-settings{margin-inline-start:0}
+}

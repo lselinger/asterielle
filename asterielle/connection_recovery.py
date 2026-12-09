@@ -10,7 +10,7 @@ from copy import deepcopy
 from threading import Event,current_thread
 import time
 from urllib.parse import urlencode
-from asterielle.alpaca import AlpacaEndpoint, _envelope, _property
+from asterielle.alpaca import AlpacaEndpoint, S30_ALPACA_DRIVERS, _envelope, _property
 from asterielle.alpaca_connection import ack, utc
 from asterielle.alpaca_setup import identity
 
@@ -82,9 +82,11 @@ class ConnectionRecovery:
                 s._begin_hardware();locked = True
             self.transport = s._live.factory()
             connected = {}
+            drivers = S30_ALPACA_DRIVERS if self.coordinated else ('1.3.1-1',)
             for kind,number,_ in self.owners:
                 connected[(kind,number)] = self.get(kind,number,'connected','bool')
-                if self.get(kind,number,'interfaceversion','positive') != 3 or self.get(kind,number,'driverversion','text') != '1.3.1-1':
+                if (self.get(kind,number,'interfaceversion','positive') != 3
+                        or self.get(kind,number,'driverversion','text') not in drivers):
                     raise RecoveryStop('interface_or_driver_unqualified')
                 if kind == 'camera' and connected[(kind,number)] and self.get(kind,number,'camerastate','nonnegative_int') != 0:
                     raise RecoveryStop('camera_not_idle')
@@ -136,7 +138,6 @@ class ConnectionRecovery:
             for _,_,owner in self.owners:self.owner_action(owner,'live_reconcile')
             if not self.release_only:
                 if self.remaining() < 55:raise RecoveryStop('insufficient_connect_budget')
-                if self.coordinated and not self.independent_encoder_recovery():self.native_stowed_proof()
                 self.connect_attempted = True
                 self.owner_action(s._live,'live_connect')
                 if not s._live.owns(self.record):raise RecoveryStop('mount_lease_not_established')
@@ -159,9 +160,6 @@ class ConnectionRecovery:
                     mount_owned=s._live.owns(self.record),mount_pose_basis=getattr(self,'mount_pose_basis',None),rows=self.rows,
                     automatic_cleanup=False,no_motion_or_acquisition=True)
 
-    def independent_encoder_recovery(self):
-        return self.coordinated and (self.release_only or getattr(self.service,'indoor_pointing_proof',False))
-
     def mount_idle_stowed(self):
         # Connected/AtPark/AtHome are driver bookkeeping, not native arm pose.
         for member in ('tracking','slewing'):
@@ -173,43 +171,27 @@ class ConnectionRecovery:
             if parked is not True or home is not True:raise RecoveryStop('mount_not_idle_parked')
             self.mount_pose_basis='legacy_driver_park_home'
             return
-        if self.independent_encoder_recovery():
-            if self.get('telescope',0,'alignmentmode','nonnegative_int') != 0 or not (home or self.release_only and not parked):
-                raise RecoveryStop('encoder_recovery_requires_qualified_altaz_pose')
-            minimum, maximum = (-90, -89) if home else (0, 80)
-            samples = []
-            for _ in range(2):
-                altitude = self.get('telescope',0,'altitude','alt')
-                azimuth = None if home else self.get('telescope',0,'azimuth','az')
-                if not minimum <= altitude <= maximum or self.stop.wait(.35):
-                    raise RecoveryStop('encoder_recovery_stationary_pose_unverified')
-                for name, expected in (('athome',home),('tracking',False),('slewing',False)):
-                    if self.get('telescope',0,name,'bool') is not expected:
-                        raise RecoveryStop('encoder_recovery_stationary_pose_changed')
-                samples.append((altitude,azimuth))
-            if (abs(samples[0][0]-samples[1][0])>.1 or
-                    not home and abs((samples[0][1]-samples[1][1]+180)%360-180)>.1):
-                raise RecoveryStop('encoder_recovery_stationary_pose_changed')
-            pose = 'home' if home else 'deployed'
-            basis = f'two_stationary_altaz_{pose}_encoder_reads'
-            if getattr(self,'mount_pose_basis',None) not in (None,basis):
-                raise RecoveryStop('encoder_recovery_stationary_pose_changed')
-            self.mount_pose_basis=basis
-        else:
-            self.native_stowed_proof()
-
-    def native_stowed_proof(self):
-        from datetime import datetime,timezone
-        with self.service.lock:
-            observed=self.service._native_arm.view(self.service._record(self.key))
-        try:age=(datetime.now(timezone.utc)-datetime.fromisoformat(observed['observed_at'])).total_seconds()
-        except (TypeError,ValueError,KeyError):age=float('inf')
-        if not 0<=age<30:raise RecoveryStop('native_pose_stale')
-        pose=observed.get('native_state') or {}
-        if (observed.get('unsafe') or observed.get('busy') or observed.get('qualified_firmware') is not True
-                or pose.get('close') is not True or pose.get('tracking') is not False or pose.get('equ_mode') is not False):
-            raise RecoveryStop('native_stow_unverified')
-        self.mount_pose_basis='fresh_qualified_native_stowed_altaz'
+        if self.get('telescope',0,'alignmentmode','nonnegative_int') != 0 or not (home or self.release_only and not parked):
+            raise RecoveryStop('encoder_recovery_requires_qualified_altaz_pose')
+        minimum, maximum = (-90, -89) if home else (0, 80)
+        samples = []
+        for _ in range(2):
+            altitude = self.get('telescope',0,'altitude','alt')
+            azimuth = None if home else self.get('telescope',0,'azimuth','az')
+            if not minimum <= altitude <= maximum or self.stop.wait(.35):
+                raise RecoveryStop('encoder_recovery_stationary_pose_unverified')
+            for name, expected in (('athome',home),('tracking',False),('slewing',False)):
+                if self.get('telescope',0,name,'bool') is not expected:
+                    raise RecoveryStop('encoder_recovery_stationary_pose_changed')
+            samples.append((altitude,azimuth))
+        if (abs(samples[0][0]-samples[1][0])>.1 or
+                not home and abs((samples[0][1]-samples[1][1]+180)%360-180)>.1):
+            raise RecoveryStop('encoder_recovery_stationary_pose_changed')
+        pose = 'home' if home else 'deployed'
+        basis = f'two_stationary_altaz_{pose}_encoder_reads'
+        if getattr(self,'mount_pose_basis',None) not in (None,basis):
+            raise RecoveryStop('encoder_recovery_stationary_pose_changed')
+        self.mount_pose_basis=basis
 
     def remaining(self):
         s=self.service

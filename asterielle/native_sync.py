@@ -16,9 +16,10 @@ import stat
 import subprocess
 from threading import Event, RLock, Thread
 from time import monotonic
+from datetime import datetime, timezone
 
 from .config_paths import directory_fd
-from .storage import absolute
+from .storage import absolute, mount_identity, mounts
 
 CHUNK = 1024 * 1024
 MAX_PRODUCT = 192 * CHUNK
@@ -30,6 +31,18 @@ STACK = re.compile(r'Stacked_(\d+)_(.+)', re.I)
 SMB_ROW = re.compile(r'^  (.*?)\s+([A-Z]+)\s+(\d+)\s+((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s+.+)$')
 CONFIG = 'native-preservation.json'
 
+SMB_CAPACITY = re.compile(r'^\s*(\d+) blocks of size (\d+)\. (\d+) blocks available\s*$')
+
+
+def share_capacity(lines):
+    for line in reversed(lines):
+        match = SMB_CAPACITY.fullmatch(line)
+        if match:
+            blocks, size, available = map(int, match.groups())
+            if 0 < blocks and 0 < size and 0 <= available <= blocks:
+                return {'total_bytes': blocks * size, 'available_bytes': available * size}
+    return None
+
 
 def name_ok(name):
     return (0 < len(name) <= 200 and name not in ('.', '..')
@@ -38,22 +51,6 @@ def name_ok(name):
 
 def identity(parts):
     return sha256(json.dumps(parts, ensure_ascii=True).encode()).hexdigest()[:24]
-
-
-def mounts():
-    def decode(field):
-        return re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), field)
-    rows = {}
-    for line in Path('/proc/self/mountinfo').read_text().splitlines():
-        front, back = [side.split() for side in line.split(' - ', 1)]
-        rows[front[0]] = (decode(front[4]), back[0], decode(back[1]))
-    return rows
-
-
-def mount_identity(fd):
-    with open(f'/proc/self/fdinfo/{fd}') as stream:
-        key = next(line.split()[1] for line in stream if line.startswith('mnt_id:'))
-    return mounts()[key]
 
 
 @contextmanager
@@ -187,6 +184,7 @@ class SambaWorks:
             raise OSError('Use a mounted EMMC Images share, or make smbclient available on this host.')
         self.command = [cmd, '//'+str(IPv4Address(host))+'/EMMC Images', '-N', '-t', '8', '-E', '-d', '0']
         self.env = dict(os.environ, LC_ALL='C.UTF-8')
+        self.reported_capacity = None
 
     def listing(self, parts):
         query = '\\'.join(parts)+'\\*'
@@ -198,8 +196,10 @@ class SambaWorks:
         raw = result.stderr.decode('utf-8', 'replace')
         if result.returncode or 'NT_STATUS_' in raw or len(raw) > CHUNK:
             raise OSError('The telescope image share could not be listed.')
+        lines = raw.splitlines()
+        self.reported_capacity = share_capacity(lines)
         entries = []
-        for line in raw.splitlines():
+        for line in lines:
             matched = SMB_ROW.match(line)
             if matched:
                 name, flags, size, stamp = matched.groups()
@@ -415,6 +415,9 @@ class NativeSync:
         self.state = {}
         self.inventory = {}
         self.registry = {}
+        self.share_observation = None
+        self.capacity_worker = None
+        self.capacity_due = 0
         self.settings = dict(policy='telescope', source='', destination='', mount='')
         try:
             with anchored(self.directory) as (fd,_), file_at(fd,CONFIG) as stream:
@@ -469,6 +472,7 @@ class NativeSync:
             os.replace(name,CONFIG,src_dir_fd=fd,dst_dir_fd=fd)
             os.fsync(fd)
         self.settings = entry
+        self.share_observation = None
         self.inventory = {}
         self.registry = {}
         self.load_registry()
@@ -516,6 +520,49 @@ class NativeSync:
             result = dict(settings={k:self.settings[k] for k in ('policy','source','destination','mount')},
                           sessions=rows, busy=bool(self.worker and self.worker.is_alive()), **self.state)
         return result
+
+    def storage_observation(self, profile_id):
+        with self.lock:
+            reading = self.share_observation
+            return dict(reading) if reading and reading['profile_id'] == profile_id else None
+
+    def refresh_share_capacity(self, profile):
+        """Schedule one read-only SMB capacity query independently of the Alpaca wire."""
+        from time import monotonic
+        if profile.get('model_key') != 's30-pro':
+            return
+        with self.lock:
+            if (monotonic() < self.capacity_due or self.capacity_worker and self.capacity_worker.is_alive()
+                    or self.worker and self.worker.is_alive()):
+                return
+            self.capacity_due = monotonic() + 60
+            self.capacity_worker = Thread(target=self._read_share_capacity,args=(profile,),
+                                          daemon=True,name='telescope-share-capacity')
+            self.capacity_worker.start()
+
+    def _read_share_capacity(self, profile):
+        try:
+            with onboard_share(profile['ip']) as share:
+                if isinstance(share, SambaWorks):
+                    share.listing(())
+                    capacity = share.reported_capacity
+                else:
+                    # A filesystem query on the SMB URI avoids measuring the
+                    # local filesystem hosting the GVfs mount.
+                    remote = f"smb://{IPv4Address(profile['ip'])}/EMMC%20Images"
+                    result = subprocess.run([shutil.which('gio'), 'info', '-f', '-a',
+                        'filesystem::size,filesystem::free', remote],capture_output=True,
+                        text=True,timeout=10,check=True,env=dict(os.environ,LC_ALL='C.UTF-8'))
+                    values = dict(re.findall(r'^\s*filesystem::(size|free):\s*(\d+)\s*$',
+                                             result.stdout,re.MULTILINE))
+                    capacity = dict(total_bytes=int(values['size']),available_bytes=int(values['free']))
+            if capacity:
+                with self.lock:
+                    self.share_observation = dict(profile_id=profile['id'],
+                        observed_at=datetime.now(timezone.utc).isoformat(),**capacity)
+        except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+            # Keep the previous timestamp. The shared UI ages it out normally.
+            return
 
     def telemetry(self):
         with self.lock:
@@ -579,6 +626,10 @@ class NativeSync:
                         inventory = discover(source,origin,self.stop)
                         with self.lock:
                             self.inventory = inventory
+                            capacity = getattr(source, 'reported_capacity', None)
+                            self.share_observation = dict(
+                                profile_id=origin, observed_at=datetime.now(timezone.utc).isoformat(),
+                                **capacity) if capacity else None
                     if action=='auto':
                         target, windows, profile_id = key
                         normal = lambda name: ''.join(c for c in name.casefold() if c.isalnum())
@@ -601,6 +652,8 @@ class NativeSync:
             status = dict(state='paused',message=str(error))
             self.event('deferred')
         except (OSError,RuntimeError,ValueError,ImportError,KeyError) as error:
+            with self.lock:
+                self.share_observation = None
             status = dict(state='failed',message=str(error) if not isinstance(error,OSError) or not error.errno
                           else 'Native storage or transfer is unavailable. Existing originals were preserved.')
             self.event('failed')
@@ -696,3 +749,5 @@ class NativeSync:
         self.stop.set()
         if self.worker:
             self.worker.join(20)
+        if self.capacity_worker:
+            self.capacity_worker.join(1)

@@ -9,8 +9,13 @@ import logging
 import time
 
 from .alpaca import AlpacaError
+from .config_paths import HardwareInterlock
 
 def utc():return datetime.now(timezone.utc).isoformat()
+
+
+class TelescopeStartupUnavailable(AlpacaError):
+    """The initial read-only contact failed before any equipment was opened."""
 
 
 class OperationBudget:
@@ -30,9 +35,10 @@ class OperationBudget:
         allowed=method in ('GET','PUT') and bool(management or telescope or camera)
         if self.action=='session_field_camera':
             from .acquisition import allowed as acquisition_allowed
-            allowed=(acquisition_allowed(method,base,0,workbench=True) or
-                     (method,base) in {('GET','/api/v1/camera/0/canabortexposure'),
-                                      ('PUT','/api/v1/camera/0/abortexposure'),
+            number = self.preview_camera if self.preview_camera is not None else 0
+            allowed=(acquisition_allowed(method,base,number,workbench=True) or
+                     (method,base) in {('GET',f'/api/v1/camera/{number}/canabortexposure'),
+                                      ('PUT',f'/api/v1/camera/{number}/abortexposure'),
                                       ('GET','/api/v1/filterwheel/0/names'),('GET','/api/v1/filterwheel/0/position')})
         if self.action=='session_acquire':
             from .acquisition import allowed as acquisition_allowed
@@ -166,7 +172,8 @@ class ObservatorySession:
                              safety_stop=link['phase']=='safety_stop',error=link['error']))
         safety=(self.profile_id==key and self.safety) or any(r['safety_stop'] for r in rows)
         unknown=any(r['ownership']=='unknown' for r in rows)
-        failed=bool(self.profile_id==key and self.error and not self.owned(record))
+        preflight_unavailable=bool(self.job and self.job['record_id']==key and self.job.get('preflight_unavailable'))
+        failed=bool(self.profile_id==key and self.error and not self.owned(record) and not preflight_unavailable)
         other=[r['interface'] for r in rows if r['interface'] not in ('telescope:0','camera:0')]
         from .camera_observation import wide_camera_identity
         unhandled=[name for name in other if name!='camera:1' or not wide_camera_identity(record)]
@@ -245,7 +252,6 @@ class ObservatorySession:
         action=value.get('action');fields={'session_connect':{'action','id'},'session_disconnect':{'action','id'},
             'session_refresh':{'action','id'},'session_stop':{'action','id'},'session_auto':{'action','id','enabled'},
             'session_view':{'action','id','view_id','visible'},'session_reconcile':{'action','id'},
-            'session_arm_open':{'action','id','supervised','no_other_controller'},'session_arm_close':{'action','id','supervised','no_other_controller'},
             'session_recover_idle':{'action','id','supervised','no_other_controller'},
             'session_review':{'action','id','confirmed_idle'},'session_guided_connect':{'action','id'},
             'session_guided_continue':{'action','id','after_restart'},'session_inspect':{'action','id'},'session_read_state':{'action','id'},
@@ -278,9 +284,6 @@ class ObservatorySession:
                 self.paused=True;self.automatic=False;self.cancel.set()
                 for owner in [self.service._live,*self.service._equipment.owners.values()]:
                     if owner.busy():owner.cancel.set()
-                arm=self.service._native_arm
-                if self.busy() and self.job['action'] in ('session_arm_open','session_arm_close') and arm.busy() and arm.state['profile_id']==key:
-                    arm.action(dict(action='native_arm_cancel',id=key,operation_id=arm.state['operation_id']))
                 self._event('Automatic observation paused. No motor stop or disconnect sent.')
                 return self.service.snapshot()
             if action=='session_end_observation':
@@ -317,10 +320,6 @@ class ObservatorySession:
                 self._start(action,key)
                 return self.service.snapshot()
             if self.safety and action!='session_connect':raise PermissionError('Safety stop: inspect the telescope; no blind cleanup')
-            if action in ('session_arm_open','session_arm_close'):
-                if value['supervised'] is not True or value['no_other_controller'] is not True:raise PermissionError('Explicit attended arm request and no competing controller required')
-                if not (self.service.experimental_motion or observing) or record['model_key']!='s30-pro':raise PermissionError('S30 Pro arm controls are not armed')
-                if self.service._native_arm.unsafe():raise PermissionError('Resolve the previous uncertain arm operation before a new request')
             if action=='session_recover_idle':
                 if independent_recovery:
                     from threading import current_thread
@@ -402,19 +401,38 @@ class ObservatorySession:
         link=owner.links.get(record['id'],{})
         if link.get('phase')=='safety_stop':self.safety=True;raise AlpacaError(link.get('error') or 'safety_stop')
         return link
-    def _ensure_management(self,record,*,fresh_for=0):
+    def _ensure_management(self,record,*,fresh_for=0,wait_for_startup=False):
         key=record['id']
-        current=self.service._setup.current_for(record['ip'],record['port'])
+        setup=self.service._setup
+        current=setup.current_for(record['ip'],record['port'])
         age=(datetime.now(timezone.utc)-datetime.fromisoformat(record['alpaca']['last_verified_at'])).total_seconds()
-        if not current or not current['management_verified'] or not 0 <= age < 300 - fresh_for:
-            self.service._setup.action(dict(action='reverify_alpaca',id=key));self.service._setup.thread.join(24)
-            current=self.service._setup.current_for(record['ip'],record['port'])
+        if current and current['management_verified'] and 0 <= age < 300 - fresh_for:
+            return record
+        transient={'connection_refused','network_unreachable','timeout','transport_error','not_connected'}
+        failures=None
+        for delay in ((0,1,3) if wait_for_startup else (0,)):
+            if delay:
+                if failures not in transient:
+                    break
+                self._stage(record,'verifying','Waiting for the telescope to finish starting…')
+                if self.cancel.wait(delay):
+                    raise AlpacaError('Telescope connection check cancelled.')
+            if self.cancel.is_set():
+                raise AlpacaError('Telescope connection check cancelled.')
+            setup.action(dict(action='reverify_alpaca',id=key))
+            setup.thread.join(24)
+            if setup.thread.is_alive():
+                setup.cancel.set()
+                raise AlpacaError('The telescope verification is still finishing. No equipment was connected.')
+            current=setup.current_for(record['ip'],record['port'])
             record=deepcopy(self._record(key))
             age=(datetime.now(timezone.utc)-datetime.fromisoformat(record['alpaca']['last_verified_at'])).total_seconds()
-            if (not current or not current['management_verified'] or not 0 <= age < 300 - fresh_for
-                    or self.service._setup.job.get('error')):
-                raise AlpacaError('management_verification_required')
-        return record
+            failures=(setup.job or {}).get('error')
+            if current and current['management_verified'] and 0 <= age < 300 - fresh_for and not failures:
+                return record
+        if wait_for_startup and failures in transient:
+            raise TelescopeStartupUnavailable('The telescope did not respond. Wait for it to finish starting, then choose Connect.')
+        raise AlpacaError('management_verification_required')
 
     def _stage(self,record,phase,message):
         with self.service.lock:
@@ -428,7 +446,7 @@ class ObservatorySession:
             self._stage(record, 'checking', 'Verifying the telescope is folded and idle…')
             motion.reconcile_released(record, cancelled=self.cancel.is_set)
         self._stage(record,'verifying','Finding your saved telescope…')
-        record=self._ensure_management(record)
+        record=self._ensure_management(record,wait_for_startup=True)
         self._stage(record,'checking','Checking your telescope…')
         try:self._reconcile(record)
         except AlpacaError:
@@ -502,63 +520,6 @@ class ObservatorySession:
         if self.safety or self.cancel.is_set():raise AlpacaError('operator_safety_stop')
         self._observe(record,target=('camera',0) if self.service._acquisition.enabled else None)
 
-    def _arm_stage(self,message):
-        with self.service.lock:self.job['stage']=message
-        if self.cancel.is_set():raise AlpacaError('Arm preparation cancelled; no new arm command sent')
-        if self.budget.deadline<=time.monotonic():raise AlpacaError('Arm preparation timed out; inspect retained receipts before retry')
-
-    def _arm_native_step(self,record,action,**extra):
-        arm=self.service._native_arm
-        observing=self.job.get('observing',False)
-        arm.action(dict(action=action,id=record['id'],**extra),coordinated=True,observing=observing)
-        deadline=min(time.monotonic()+145,self.budget.deadline)
-        cancelled=False
-        while arm.thread and arm.thread.is_alive():
-            if (self.cancel.is_set() or time.monotonic()>=deadline) and not cancelled:
-                arm.action(dict(action='native_arm_cancel',id=record['id'],operation_id=arm.state['operation_id']),observing=observing)
-                cancelled=True
-            arm.thread.join(.05)
-            if time.monotonic()>deadline+6:raise AlpacaError('Arm reader did not finish; keep clear and inspect its receipt. No retry sent')
-        if self.cancel.is_set():raise AlpacaError('Arm request cancelled. Read the original arm receipt; cancellation is not a motor emergency stop')
-        if arm.unsafe() or arm.state.get('error'):raise AlpacaError(arm.state.get('error') or 'Arm outcome uncertain; use the existing read/reconcile controls')
-        return arm.view(record)
-
-    def _prepare_arm(self,record,*,closing):
-        self.profile_id=record['id'];self.automatic=False;self.paused=True;self.error=None
-        self._arm_stage('Reading fresh native arm state')
-        pose=self._arm_native_step(record,'native_arm_inspect')
-        state=pose.get('native_state') or {}
-        if not pose.get('qualified_firmware') or state.get('equ_mode') is not False or state.get('tracking') is not False or type(state.get('close')) is not bool:
-            raise AlpacaError('Arm preparation requires qualified Alt/Az state with tracking off. Read arm state and resolve the reported mode/activity')
-        if state['close'] is (not closing):
-            if not self.service._live.owns(record):raise AlpacaError('Mount is connected without current local authority. Use explicit Recover idle connections; this arm request will not take over or release unowned links')
-            self._arm_stage('Checking idle mount and both camera interfaces')
-            record=self._ensure_management(record)
-            arm=self.service._native_arm
-            # Validate every connected camera before disconnecting any of them.
-            arm._admission(record,allow_owned_idle_cameras=True,purpose='arm preparation')
-            connected={g['number']:g['device_connected'] for g in self.service._inspector.view(record)['groups'] if g['device_type']=='camera' and g['number'] in (0,1)}
-            if connected.get(1) is True:
-                self._arm_stage('Disconnecting owned idle Camera 1; mount preserved')
-                self._wide_camera(record,disconnect=True)
-            if connected.get(0) is True:
-                self._arm_stage('Disconnecting owned idle Camera 0; mount preserved')
-                self._camera_disconnect(record)
-            self._arm_stage('Verifying deployment prerequisites')
-            if self.cancel.is_set():raise AlpacaError('Arm preparation cancelled before movement')
-            # Refresh again if cleanup took long enough to age the native read.
-            if not 0<=time.time()-arm.state.get('observed_epoch',0)<20:self._arm_native_step(record,'native_arm_inspect')
-            if self.budget.deadline-time.monotonic()<140:raise AlpacaError('Not enough bounded time remains for arm completion; cameras left in their verified state. No arm command sent')
-            if not self.service._live.owns(record):raise AlpacaError('Mount authority expired during preparation. Read/recover ownership; no arm command sent')
-            self._arm_stage('Closing arm' if closing else 'Opening arm')
-            result=self._arm_native_step(record,'native_arm_close' if closing else 'native_arm_open',supervised=True,no_other_controller=True,confirmation='CLOSE ARM' if closing else 'OPEN ARM')
-            phases=('complete','telemetry_verified','reconciled_by_telemetry')
-            if result.get('phase') not in phases or result.get('native_state')!=dict(close=closing,tracking=False,equ_mode=False):raise AlpacaError('Arm did not reach the requested verified pose. Inspect the preserved arm receipt; no retry sent')
-            self._arm_stage('Arm pose verified by readback; original receipt preserved' if result.get('phase')=='reconciled_by_telemetry' else 'Arm operation finished; inspect verified pose and receipt')
-        else:
-            self._arm_stage('Arm already reported stowed; no movement sent' if closing else 'Arm already reported open; no movement sent')
-        self.active=bool(self.owned(record))
-
     def _camera_disconnect(self,record,*,sky_handoff=False):
         """Explicit attended cleanup; retain the mount owner needed for Park."""
         from .alpaca import AlpacaEndpoint,AlpacaDevice,ReadPermit,confirmation_token
@@ -591,11 +552,10 @@ class ObservatorySession:
         with self.service.lock:self.service._inspector.connection_readback(record,'camera',0,link)
         if link.get('error') or link.get('connected') is not False or link.get('intent')!='none':
             raise AlpacaError('camera_disconnect_unverified')
-        # A previous background read can exhaust its budget. The camera
-        # release and mount sentinel just passed their own bounded checks.
+        # This release and its mount sentinel passed their own bounded checks.
+        # A prior operation's error cannot turn that verified release into a failure.
         with self.service.lock:
-            if self.error == 'bounded_partial':
-                self.error = None
+            self.error = None
         self._event('Telephoto camera disconnected and checked. Mount connection retained for supervised Park.')
 
     def _wide_core_check(self,record):
@@ -683,7 +643,9 @@ class ObservatorySession:
             if any(h['method']=='PUT' and h['path']=='/api/v1/camera/1/connected' for h in self.budget.history):self.safety=True
             if owner.owns(record):owner._lose(record['id'],owner.links[record['id']],'wide_camera_preservation_unverified')
             raise
-        with self.service.lock:self.service._inspector.connection_readback(record,'camera',1,link)
+        with self.service.lock:
+            self.service._inspector.connection_readback(record,'camera',1,link)
+            self.error = None
         if disconnect:
             self.active=bool(self.owned(record)) or self.observation
             self._event('Wide-angle camera disconnected and checked. Core connections were left unchanged.')
@@ -745,11 +707,20 @@ class ObservatorySession:
         try:
             result=collect(copy,client_factory=self.service._setup.client_factory,previous=self.samples.get(record['id']),
                 cancel=self.cancel,deadline=self.budget.deadline,progress=lambda *args:None,
-                observatory=True,include_static=static,skip_paths=self.unsupported)
+                observatory=True,include_static=static,skip_paths=self.unsupported,
+                retry_connected=not static and self.automatic and not self.paused)
         finally:
             with self.service.lock:self.service._end_hardware()
         with self.service.lock:
             self.samples[record['id']]=result;soft=False
+            for group in result['groups']:
+                for member, reading in group['properties'].items():
+                    stamp = reading.get('attempted_at')
+                    if reading['network_attempted'] and stamp and reading['outcome'] in ('success','not_implemented','not_connected'):
+                        sample = reading['last_success'] if reading['outcome']=='success' else None
+                        self.service._inspector.record_readback(record,group['device_type'],group['number'],member,
+                            sample['value'] if sample else None,sample['received_at'] if sample else stamp,reading['source'],
+                            error=reading['error_number'] or None)
             for group in result['groups']:
                 owner=self.service._live if group['device_type']=='telescope' else self.service._equipment.owner(group['device_type'],group['number'])
                 link=owner.links[record['id']];props=group['properties'];connected=props['connected']
@@ -757,6 +728,8 @@ class ObservatorySession:
                     link.update(connected=connected['last_success']['value'],observed_at=connected['last_success']['received_at'],source=connected['source'])
                     if link['connected'] is False:owner._clear(record['id']);link.update(intent='none',phase='idle')
                     else:owner._renew(record,link)
+                    if link['connected'] is True and connected.get('retried_after'):
+                        self._event('The connection reading recovered automatically.')
                 elif connected['network_attempted']:owner._lose(record['id'],link,'connection_read_failed')
                 for p in props.values():
                     if p['error_number']==1024:self.unsupported.add(p['path'])
@@ -858,51 +831,12 @@ class ObservatorySession:
                     link=owner.links.get(key)
                     if link and link.get('connected') is not False:link.update(phase='safety_stop',intent='uncertain')
             self.active=bool(self.owned(record))
-    def _workbench_photo(self, record, duration):
-        service=self.service
-        key=record['id']
-        tracked=self.job.get('observing_photo')=='outdoor'
-        self.profile_id=key
-        self.error=None
-        self.automatic=False
-        self.paused=True
-        camera=service._equipment.owner('camera',0)
-        record=self._ensure_management(record)
-        self._connect_interface(record,camera,camera=True)
-        if not camera.owns(record):
-            raise AlpacaError('Telephoto connection could not be verified')
-        with service.lock:
-            self.active=True
-            self.observation=False
-            service._inspector.connection_readback(record,'camera',0,camera.links[key])
-        try:
-            with service.lock:target=service._acquisition.prepare_workbench(record,duration)
-            service._acquisition.run(record,target,self.budget)
-        finally:
-            report=service._acquisition.report or {}
-            if (tracked or report.get('exposure_started')) and not report.get('final_state_verified'):
-                self.safety=True
-            else:
-                if not report.get('final_state_verified'):
-                    with service.lock:service._begin_hardware()
-                    try:
-                        service._native_arm._admission(record,allow_owned_idle_cameras=True,
-                            purpose='photo cleanup',allow_disconnected_mount=True,require_owned_mount=True,
-                            allow_cancelled=True)
-                    finally:
-                        with service.lock:service._end_hardware()
-                link=self._owner_action(camera,record,'live_disconnect',camera=True)
-                if link.get('connected') is not False or link.get('intent')!='none':
-                    raise AlpacaError('Telephoto disconnect could not be verified')
-                with service.lock:
-                    service._inspector.connection_readback(record,'camera',0,link)
-                    self.active=bool(self.owned(record))
-
     def _run(self,action,key,preview=None,prepare_live_view=False,photo_duration=.05,mount_only=False,sky_handoff=False):
         capability_automatic=self.active and self.automatic and not self.paused
         capability_revision=self._automatic_revision
         arm_policy=(self.automatic,self.paused)
         record=deepcopy(self._record(key));limit,seconds=(80,150) if action in ('session_guided_connect','session_guided_continue','session_camera_connect') else (68,135) if action=='session_inspect' else (28,60) if action=='session_observe_poll' else (20,45) if action=='session_capabilities' else (32,90) if action=='session_connect' else (8,45) if action=='session_disconnect' else (15,45) if action=='session_refresh' else (4,25) if action in ('session_reconcile','session_review') else (10,25)
+        if action=='session_poll':limit+=1  # Reserve one read for a lost Connected reply.
         if action=='session_read_state':limit,seconds=64,90
         if action=='session_wide_camera_connect':limit,seconds=44,210
         elif action in ('session_arm_open','session_arm_close'):limit,seconds=90,240
@@ -927,9 +861,7 @@ class ObservatorySession:
                                     preview_camera=preview.number if preview is not None else None,preview_native=native,
                                     prepare_live_view=prepare_live_view)
         try:
-            if action in ('session_arm_open','session_arm_close'):
-                self._prepare_arm(record,closing=action=='session_arm_close')
-            elif action=='session_recover_idle':
+            if action=='session_recover_idle':
                 self.profile_id=key
                 from .connection_recovery import ConnectionRecovery,AUTHORIZATION
                 runner=ConnectionRecovery(self.service,key,stop=self.cancel,coordinated=True)
@@ -947,7 +879,6 @@ class ObservatorySession:
                 for owner in (self.service._live,self.service._equipment.owner('camera',0),self.service._equipment.owner('camera',1)):
                     self.service._inspector.connection_readback(record,owner.kind,owner.number,owner.links.get(key,owner.empty()))
             elif action in ('session_acquire','session_field_camera'):self.service._acquisition.run(record,preview,self.budget)
-            elif action=='session_workbench_photo':self._workbench_photo(record,photo_duration)
             elif action=='session_image_status':self.service._first_light.run_status(record,preview,self.budget)
             elif action=='session_qualify_exposure':self.service._first_light.run_qualification(record,preview,self.budget)
             elif preview is not None:self.service._preview.run(record,preview,self.budget)
@@ -963,32 +894,34 @@ class ObservatorySession:
                         auto=capability_automatic if self._automatic_revision==capability_revision else self.automatic and not self.paused
                         self._observe(record,mode='capabilities',target=self.target,automatic=auto)
                         if self.cancel.is_set() or self.safety or self.budget.requests>=self.budget.limit:break
-                else:self._observe(record,mode='state' if action=='session_read_state' else 'details' if action=='session_capabilities' else 'poll' if action=='session_observe_poll' else 'summary',automatic=action!='session_read_state')
+                else:self._observe(record,mode='state' if action=='session_read_state' else 'details' if action=='session_capabilities' else 'poll' if action=='session_observe_poll' else 'summary',
+                                   automatic=action!='session_read_state' or capability_automatic)
             elif action=='session_disconnect':
-                if prepare_live_view:
-                    pose=self._arm_native_step(record,'native_arm_inspect')
-                    state=pose.get('native_state') or {}
-                    if not pose.get('qualified_firmware') or state.get('tracking') is not False or state.get('equ_mode') is not False:
-                        raise AlpacaError('Live View needs a stationary telescope in Alt/Az mode with tracking off.')
-                    if state.get('close') is not False:
-                        raise AlpacaError('Open the telescope arm before starting Live View.')
-                    with self.service.lock:self.service._begin_hardware()
-                    try:
-                        self.service._native_arm._admission(record,allow_owned_idle_cameras=True,
-                            purpose='Live View',allow_disconnected_mount=True,require_owned_mount=True,
-                            allow_cancelled=True)
-                    finally:
-                        with self.service.lock:self.service._end_hardware()
-                    if self.cancel.is_set():raise AlpacaError('Live View preparation cancelled')
                 self._disconnect(record)
             elif action in ('session_reconcile','session_review'):self._reconcile(record,review=action=='session_review')
             else:self._cycle(record,static=action=='session_refresh')
         except Exception as exc:
-            if action in ('session_arm_open','session_arm_close') and self.cancel.is_set():self.error='Arm request cancelled. Inspect state and receipts before continuing; no movement was repeated.'
-            else:self.error=str(exc) if (isinstance(exc,(PermissionError,RuntimeError)) and (prepare_live_view or action in ('session_arm_open','session_arm_close','session_workbench_photo')
-                    or action == 'session_guided_connect' and self.service._motion.unsafe())) or isinstance(exc,AlpacaError) else 'session_operation_failed'
-            if action in ('session_guided_connect','session_guided_continue'):self._stage(record,'assistance' if self.safety or any(o.marker.exists() or o.marker.is_symlink() for o in [self.service._live,*self.service._equipment.owners.values()]) else 'unavailable',"Couldn’t connect — here’s what to try.")
-            self.paused=True;self.automatic=False;self.active=bool(self.owned(record)) or (self.observation and self.profile_id==key);self._event('Connection needs attention. Review Equipment for recovery.')
+            arm_action=action in ('session_arm_open','session_arm_close')
+            safe_context=(prepare_live_view or arm_action or action=='session_workbench_photo'
+                          or action=='session_guided_connect' and self.service._motion.unsafe())
+            if arm_action and self.cancel.is_set():
+                self.error='Arm request cancelled. Inspect state and receipts before continuing; no movement was repeated.'
+            elif isinstance(exc,(AlpacaError,HardwareInterlock)) or safe_context and isinstance(exc,(PermissionError,RuntimeError)):
+                self.error=str(exc)
+            else:
+                self.error='session_operation_failed'
+            if action in ('session_guided_connect','session_guided_continue'):
+                has_owner_guard=any(owner.marker.exists() or owner.marker.is_symlink()
+                                    for owner in [self.service._live,*self.service._equipment.owners.values()])
+                phase='assistance' if self.safety or has_owner_guard else 'unavailable'
+                message=self.error if isinstance(exc,(HardwareInterlock,TelescopeStartupUnavailable)) else 'Couldn’t connect — here’s what to try.'
+                self._stage(record,phase,message)
+            self.paused=True;self.automatic=False;self.active=bool(self.owned(record)) or (self.observation and self.profile_id==key)
+            if isinstance(exc,TelescopeStartupUnavailable):
+                self.job['preflight_unavailable']=True
+                self._event('The telescope did not respond to the startup check.')
+            else:
+                self._event('Connection needs attention. Review Equipment for recovery.')
         finally:
             with self.service.lock:
                 self.job.update(state='complete',requests=self.budget.requests,error=self.error if preview is None else None,finished_at=utc(),requests_detail=self.budget.history)
@@ -996,39 +929,10 @@ class ObservatorySession:
                 if action in ('session_poll','session_observe_poll'):self.poll_count+=1
                 if self.poll_limit is not None and self.poll_count>=self.poll_limit:
                     self.automatic=False;self.paused=True
-                if (action in ('session_arm_open','session_arm_close') and not self.error and not self.cancel.is_set()
-                        and not self.service._native_arm.unsafe() and not self.safety and not self.service._stopped
-                        and not self.service._resetting and self._automatic_revision==capability_revision):
-                    self.automatic,self.paused=arm_policy
-                    self.due=self.clock()
                 pending,self.pending_disconnect=self.pending_disconnect,None
                 if pending and not self.safety:
                     self._start('session_disconnect',pending)
-                # Observe still needs the lease for its encoder check. It requests
-                # the same optional sample after that check releases the lease.
-                if (not pending and action in ('session_connect','session_guided_connect','session_guided_continue','session_read_state')
-                        and not (self.job.get('observing') and action in ('session_guided_connect','session_read_state'))
-                        and self.error in (None,'bounded_partial') and not self.safety and not self.cancel.is_set()
-                        and not self.stop.is_set() and self.profile_id==key
-                        and self.native_status_ready(record)):
-                    self.service._native_arm.observe_after_connection(record)
-                elif (not pending and action in ('session_poll','session_observe_poll')
-                        and self.error in (None,'bounded_partial') and not self.safety
-                        and not self.cancel.is_set() and not self.stop.is_set()
-                        and self.active and self.automatic and not self.paused and self.visible()
-                        and self.native_status_ready(record)):
-                    self.service._native_arm.observe_after_connection(record,periodic=True)
                 if self.active:self.ensure_ticker()
-    def native_status_ready(self,record):
-        """A read-only source need not be a locally owned control interface."""
-        if self.service._live.owns(record):return True
-        if not self.observation or not self.active or self.profile_id!=record['id']:return False
-        for group in self.service._inspector.view(record)['groups']:
-            if (group['device_type'],group['number'])!=('telescope',0):continue
-            prop=group.get('properties',{}).get('connected',{});age=prop.get('age_seconds')
-            return (prop.get('value') is True and prop.get('state') in ('available','cached')
-                    and type(age) in (int,float) and 0<=age<(prop.get('fresh_for_seconds') or 30))
-        return False
 
     def ensure_ticker(self):
         if self.scheduler and not self.stop.is_set() and (not self.ticker or not self.ticker.is_alive()):
@@ -1045,9 +949,10 @@ class ObservatorySession:
 
     def tick(self):
         with self.service.lock:
+            if self.service._context.saved['mode']=='simulator':
+                return False
             if self.poll_limit is not None and self.poll_count>=self.poll_limit:self.automatic=False;self.paused=True
             if self.stop.is_set() or not self.active or not self.automatic or self.paused or self.safety or self.busy() or not self.visible() or self.clock()<self.due:return False
-            if self.service._scenery_live.state['phase'] in ('starting','live','stopping','capturing','reconnecting'):return False
             observe=getattr(self.service,'immediate_observing',None)
             if (observe and observe.state.get('source')=='alpaca' and observe.hardware_reserved.is_set()
                     and observe.worker and observe.worker.is_alive()):return False

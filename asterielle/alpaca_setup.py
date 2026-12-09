@@ -144,7 +144,7 @@ class AlpacaSetup:
                 raise RuntimeError('Telescope setup stopped')
             if self.job and self.job['state'] in ('running', 'cancelling'):
                 raise RuntimeError('A discovery, verification or telemetry refresh is already running')
-            self.service._begin_hardware()
+            self.service._begin_hardware(read_only=True)
             self.cancel = Event()
             telemetry = action == 'refresh_telemetry'
             if endpoint and not telemetry:self.current.pop((endpoint.host,endpoint.port),None)

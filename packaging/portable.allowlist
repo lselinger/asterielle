@@ -27,6 +27,8 @@ data/sources/astronexus-LICENSE.html
 data/sources/astronexus-README.md
 data/sources/openngc-.reuse-dep5.gz
 README.md
+docs/branding.md
+docs/alpha-1.2.md
 docs/catalogue.md
 docs/gallery.md
 docs/images/**
@@ -42,6 +44,7 @@ packaging/launch
 bin/asterielle
 docs/clean-slate.md
 docs/independent-observing.md
+docs/s30-pro-capabilities.md
 LICENSE
 NOTICE.md
 docs/alpha-release.md

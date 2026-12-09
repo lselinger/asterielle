@@ -4,6 +4,7 @@
 import os
 from dataclasses import replace
 from datetime import datetime, timezone
+from itertools import count
 from threading import Event
 from time import sleep
 
@@ -11,6 +12,7 @@ from .acquisition import FIELD_SECONDS
 from .acquisition_parameters import FIELDS
 from .captures import CaptureStore
 from .fits_export import write
+from .mount_recovery import manual_mount_driver, s30_alpaca_v3
 from .recorded_acquisition import Exposure, ExposureSource
 
 
@@ -27,7 +29,7 @@ class CameraSource(ExposureSource):
         self.discovered = count
 
     def frames(self):
-        for _ in range(self.discovered):
+        for _ in count() if self.discovered is None else range(self.discovered):
             if self.stop.is_set():
                 break
             yield self.take()
@@ -43,6 +45,7 @@ class AlpacaCamera:
         self.managing_mount = False
         self.mount_support = False
         self.stopped_arm_altitude = None
+        self.last_originals = {}
 
     @property
     def catalogue_pointing(self):
@@ -52,7 +55,7 @@ class AlpacaCamera:
     def record(self):
         return self.service._record(self.key)
 
-    def unsafe(self, *, connecting=False):
+    def unsafe(self, *, connecting=False, terrestrial_camera=0):
         service = self.service
         with service.lock:
             camera = service._equipment.owner('camera', 0)
@@ -61,6 +64,10 @@ class AlpacaCamera:
             owners = [service._live, *service._equipment.owners.values()]
             if self.managing_mount and service._live.owns(self.record):
                 owners.remove(service._live)
+            if terrestrial_camera == 1:
+                wide = service._equipment.owner('camera', 1)
+                if wide in owners and wide.owns(self.record):
+                    owners.remove(wide)
             def unresolved(owner):
                 # A true GET by this backend does not confer ownership. Connect
                 # can recheck that observation; active operations cannot use it.
@@ -72,9 +79,7 @@ class AlpacaCamera:
             if any(unresolved(owner) for owner in owners if owner is not camera):
                 return True
             return (unresolved(camera) and not camera.owns(self.record)
-                    or service._motion.unsafe() or service._native_arm.unsafe()
-                    or service._native_filter.unsafe() or service._native_autofocus.unsafe()
-                    or service._scenery_live.state['phase'] == 'uncertain')
+                    or service._motion.unsafe() or service.retired_operation_pending())
 
     def link_state(self, *, mount=False, wait_for_lock=False):
         service = self.service
@@ -97,7 +102,8 @@ class AlpacaCamera:
         """Read onboard encoders only on connection or an explicit status check."""
         from .alpaca import AlpacaDevice, AlpacaEndpoint, ReadPermit, confirmation_token, property_path
         record = self.record
-        members = ('driverversion','alignmentmode','athome','altitude','slewing','tracking','atpark')
+        members = ('driverversion','alignmentmode','athome','altitude','azimuth','slewing','tracking','atpark','interfaceversion',
+                   'equatorialsystem','canslewasync','cansettracking','canpark','canpulseguide')
         if include_site:
             members += ('sitelatitude','sitelongitude','siteelevation')
         endpoint = AlpacaEndpoint(record['ip'], record['port'])
@@ -107,7 +113,7 @@ class AlpacaCamera:
         mount = next(device for device in inventory if (device.device_type,device.number)==('telescope',0))
         observations = {}
         with self.service.lock:
-            self.service._begin_hardware()
+            self.service._begin_hardware(read_only=True)
         try:
             with self.service._setup.client_factory(endpoint,permit=permit) as client:
                 client.use_verified_inventory(inventory,tuple(record['alpaca']['api_versions']))
@@ -117,12 +123,16 @@ class AlpacaCamera:
                         observations[member] = result.value
                     elif result.outcome not in ('not_implemented','not_connected'):
                         break
+                    with self.service.lock:
+                        self.service._inspector.property_readback(record,'telescope',0,member,result)
         finally:
             with self.service.lock:
                 self.service._end_hardware()
         self.mount_support = (record.get('model_key') == 's30-pro'
-                              and observations.get('driverversion') == '1.3.1-1'
-                              and observations.get('alignmentmode') == 0)
+                              and s30_alpaca_v3(observations.get('driverversion'), observations.get('interfaceversion'))
+                              and observations.get('alignmentmode') == 0
+                              and observations.get('equatorialsystem') == 1
+                              and all(observations.get(member) is True for member in ('canslewasync','cansettracking','canpark')))
         observations['read_at'] = datetime.now(timezone.utc).isoformat()
         self.observing.publish(encoder_report=observations)
         return observations
@@ -142,14 +152,6 @@ class AlpacaCamera:
         if self.observing.state['phase'] == 'action_required' and self.managing_mount:
             self.observing.hardware_reserved.set()
             self.observing.publish(phase='ready', error=None, status=None)
-        self.sample_power()
-
-    def sample_power(self):
-        with self.service.lock:
-            session = self.service._session
-            if (not self.observing.stop.is_set() and not session.cancel.is_set()
-                    and session.profile_id == self.key and session.native_status_ready(self.record)):
-                self.service._native_arm.observe_after_connection(self.record)
 
     def _action(self, action, *, camera_handoff=False, independent_recovery=False, **fields):
         session = self.service._session
@@ -173,7 +175,7 @@ class AlpacaCamera:
             self._action('session_reconcile')
         with self.service.lock:
             owned = set(session.owned(self.record))
-            if owned - core or self.service._scenery_live.state['phase'] not in ('idle', 'stopped', 'failed'):
+            if owned - core or self.service.retired_operation_pending():
                 raise PermissionError('Finish the existing equipment operation before using Observe.')
             self.managing_mount = ('telescope', 0) in owned
             if self.unsafe(connecting=True):
@@ -350,33 +352,34 @@ class AlpacaCamera:
         home = current = limits['position']
         if not 20 <= home <= limits['max_step']-20 or limits['max_increment'] < 40:
             raise RuntimeError('The existing focus position cannot accommodate a complete bounded stellar sweep.')
-        samples = []
-        for offset in (-20, -10, 0, 10, 20):
+        try:
+            samples = []
+            for offset in (-20, -10, 0, 10, 20):
+                if self.observing.stop.is_set():
+                    return False
+                requested = home+offset
+                current = focus(requested-current)
+                if current != requested:
+                    raise RuntimeError('The focus encoder did not reach the sampling position.')
+                width = measure()
+                if width is None:
+                    return False
+                samples.append((current, width))
+            solution = stellar_focus(samples)
             if self.observing.stop.is_set():
                 return False
-            requested = home+offset
-            current = focus(requested-current)
-            if current != requested:
-                raise RuntimeError('The focus encoder did not reach the sampling position.')
-            width = measure()
-            if width is None:
+            current = focus(solution['position']-current)
+            final = measure()
+            if final is None:
                 return False
-            samples.append((current, width))
-        try:
-            solution = stellar_focus(samples)
-        except ValueError:
-            if not self.observing.stop.is_set():
-                focus(home-current)
+            if current != solution['position'] or final > min(width for _, width in samples)+.12:
+                raise RuntimeError('A new exposure did not confirm the fitted stellar focus.')
+        except (OSError, RuntimeError, ValueError):
+            if not self.observing.stop.is_set() and not self.unsafe():
+                measured = focus()
+                if measured != home and focus(home-measured) != home:
+                    raise RuntimeError('Autofocus failed and the previous position could not be restored.')
             raise
-        if self.observing.stop.is_set():
-            return False
-        current = focus(solution['position']-current)
-        final = measure()
-        if final is None:
-            return False
-        if current != solution['position'] or final > min(width for _, width in samples)+.12:
-            focus(home-current)
-            raise RuntimeError('A new exposure did not confirm the fitted stellar focus.')
         self.observing.publish(focus_evidence=f'Measured stellar focus · position {current} · FWHM {final:.2f} px',
                                focus_samples=samples)
         return True
@@ -390,6 +393,15 @@ class AlpacaCamera:
             self.tracked = False
             self.observing.publish(tracking=False, encoder_report=None)
             self.observe_mount()
+
+    def dither(self, target, direction):
+        if not self.tracked or self.observing.stop.is_set():
+            return
+        status = self._pointing('motion_pointing_dither', target_id=target['id'], direction=direction)
+        if status.get('verification') != 'guide_pulse_finished_tracking_readback':
+            raise RuntimeError('The mount did not verify that the dither had settled.')
+        previous = self.observing.state.get('dither_pulses', 0)
+        self.observing.publish(dither_pulses=previous+1)
 
     def disconnect(self):
         with self.service.lock:
@@ -407,7 +419,8 @@ class AlpacaCamera:
     def arm_readback(report):
         """Calibrated encoder signatures for this Alt/Az driver. No motion authority."""
         altitude = report.get('altitude')
-        if (report.get('driverversion') != '1.3.1-1' or report.get('alignmentmode') != 0 or report.get('slewing') is not False
+        if (not manual_mount_driver(report.get('driverversion'), report.get('interfaceversion'))
+                or report.get('alignmentmode') != 0 or report.get('slewing') is not False
                 or report.get('tracking') is not False or type(altitude) not in (int,float)):
             return None
         if report.get('athome') is True and -90 <= altitude <= -89:
@@ -432,13 +445,28 @@ class AlpacaCamera:
                 self.connect()
         return result
 
-    def steer(self, intent):
+    def steer(self, intent, *, preview_camera=None):
+        from .mount_recovery import UPDATED_MANUAL_DRIVER
+
         service = self.service
-        if (self.tracked or self.unsafe()
-                or service._session.owned(self.record) != [('telescope', 0), ('camera', 0)]):
+        expected = [('telescope',0),('camera',0)]
+        if preview_camera == 1:
+            expected += [('camera',1)]
+        if (self.tracked or self.unsafe(terrestrial_camera=preview_camera)
+                or service._session.owned(self.record) != expected):
             raise PermissionError('Connect the telescope and stop tracking before steering.')
         if intent.read() is None or self.observing.stop.is_set():
             return
+        report = self.observing.state.get('encoder_report') or {}
+        if report.get('driverversion') == UPDATED_MANUAL_DRIVER:
+            # The shared worker excludes exposure and telemetry jobs during
+            # steering. Verify the connected camera is idle on the wire.
+            pose = service._motion.steer(self, intent, keep_idle_camera=True,keep_idle_wide=preview_camera == 1)
+            if pose is not None:
+                self.observing.publish(encoder_report={**report, **pose, 'read_at':datetime.now(timezone.utc).isoformat()})
+            return
+        if preview_camera == 1:
+            self._action('session_wide_camera_disconnect')
         self._action('session_camera_disconnect', camera_handoff=True)
         try:
             service._motion.steer(self, intent)
@@ -446,6 +474,8 @@ class AlpacaCamera:
         finally:
             if not service._motion.unsafe():
                 self.connect()
+                if preview_camera == 1 and not self.observing.stop.is_set():
+                    self._action('session_wide_camera_connect')
 
     def nudge(self, axis, degrees):
         service = self.service
@@ -473,7 +503,8 @@ class AlpacaCamera:
         altitude = report.get('altitude')
         if (stopped_at is not None and report.get('atpark') is False and type(altitude) in (int,float)
                 and abs(altitude-stopped_at)<.15 and report.get('alignmentmode')==0
-                and report.get('driverversion')=='1.3.1-1' and report.get('tracking') is False
+                and manual_mount_driver(report.get('driverversion'), report.get('interfaceversion'))
+                and report.get('tracking') is False
                 and report.get('slewing') is False):
             return 'away'
         return pose
@@ -543,40 +574,11 @@ class AlpacaCamera:
             raise RuntimeError('Mount release could not be verified.')
 
     def frame(self, seconds, destination, *, display=True):
-        if seconds not in FIELD_SECONDS:
-            raise ValueError('Select a qualified camera exposure duration.')
-        service = self.service
-        session = service._session
-        selection = dict.fromkeys(FIELDS)
-        selection.update(camera=0, duration_seconds=seconds)
-        with service.lock:
-            if self.observing.stop.is_set():
-                return None
-            expected = {('camera', 0)}
-            if self.managing_mount or self.tracked:
-                expected.add(('telescope', 0))
-            if (self.unsafe() or session.busy()
-                    or service._hardware_lease is not None or set(session.owned(self.record)) != expected):
-                raise RuntimeError('Camera ownership or availability changed. Check Equipment.')
-            context = 'field_tracking' if self.tracked else 'field_idle' if self.managing_mount else 'field'
-            target = service._acquisition.prepare(self.record, selection, True, preserve_existing=True,
-                                                  workbench=True, observing=context)
-            target = replace(target,field_stop=self.observing.stop,field_abort=self.abort)
-            service._acquisition.report = None
-            session._start('session_field_camera', self.key, preview=target, observing=True)
-            worker = session.thread
-        # Stop drains a single bounded exposure. A cancelled network transaction
-        # could leave a physically active sensor and must never trigger a retry.
-        worker.join()
-        result = service._acquisition.report or {}
-        if result.get('state')=='cancelled_before_start' or result.get('abort_verified') and result.get('final_state_verified'):
+        self.observing.storage.require_products_space(destination)
+        result = self.capture_frame(seconds)
+        if result is None:
             return None
-        if (session.error or result.get('state') not in ('complete','inconclusive_constant_pixels')
-                or not result.get('final_state_verified') or not result.get('original_preserved')
-                or result.get('warning') or result.get('source') != 'native_alpaca'):
-            raise RuntimeError(result.get('error') or session.error or
-                               'The camera could not verify a new exposure. Inspect the retained original and Equipment.')
-        store = CaptureStore(service.directory)
+        store = CaptureStore(self.service.directory)
         identifier = result['capture_id']
         path = destination / (identifier+'.fits')
         with store.root() as fd:
@@ -584,11 +586,69 @@ class AlpacaCamera:
         frame = preserve_camera_fits(path, pixels, meta)
         if not display:
             return frame
+        # The estimate includes the files actually written by this capture
+        # and the independently preserved FITS copy.
+        try:
+            with store.root() as fd:
+                capture_bytes = sum(os.stat(identifier+suffix, dir_fd=fd, follow_symlinks=False).st_size
+                                    for suffix in ('.pixels', '.json', '.preview.png'))
+            self.observing.storage.note_frame(self.key, 0, seconds, capture_bytes, path.stat().st_size)
+        except OSError:
+            pass  # A missing size must not change the preserved exposure's result.
         with self.observing.lock:
             self.observing.state.setdefault('captures', []).append(
                 dict(id=identifier,camera=0,width=pixels.width,height=pixels.height,source='alpaca'))
             self.observing.publish(preview_id=identifier)
         return frame
+
+    def capture_frame(self, seconds, *, camera=0, terrestrial=False, interrupt=None):
+        """Acquire one verified preview or original through the shared owner."""
+        if seconds not in FIELD_SECONDS:
+            raise ValueError('Select a qualified camera exposure duration.')
+        service = self.service
+        session = service._session
+        selection = dict.fromkeys(FIELDS)
+        selection.update(camera=camera, duration_seconds=seconds)
+        with service.lock:
+            if self.observing.stop.is_set() or interrupt is not None and interrupt.is_set():
+                return None
+            expected = {('camera', 0)}
+            if self.managing_mount or self.tracked:
+                expected.add(('telescope', 0))
+            if terrestrial and camera == 1:
+                expected.add(('camera', 1))
+            if (self.unsafe(terrestrial_camera=camera if terrestrial else 0) or session.busy()
+                    or service._hardware_lease is not None or set(session.owned(self.record)) != expected):
+                raise RuntimeError('Camera ownership or availability changed. Check Equipment.')
+            context = ('field_terrestrial' if terrestrial else 'field_tracking' if self.tracked
+                       else 'field_idle' if self.managing_mount else 'field')
+            target = service._acquisition.prepare(self.record, selection, True, preserve_existing=True,
+                                                  workbench=True, observing=context)
+            target = replace(target,field_stop=interrupt if interrupt is not None else self.observing.stop,field_abort=self.abort,
+                             prior_original=self.last_originals.get(camera))
+            service._acquisition.report = None
+            session._start('session_field_camera', self.key, preview=target, observing=True)
+            worker = session.thread
+        # Stop drains a single bounded exposure. A cancelled network transaction
+        # could leave a physically active sensor and must never trigger a retry.
+        worker.join()
+        result = service._acquisition.report or {}
+        if (result.get('state') == 'cancelled_before_start'
+                or result.get('final_state_verified') and
+                (result.get('abort_verified') or result.get('state') == 'preview_yielded')):
+            return None
+        if (terrestrial and not session.error and result.get('state') == 'preview_unchanged'
+                and result.get('final_state_verified') and result.get('source') == 'native_alpaca'):
+            return result
+        if (session.error or result.get('state') not in ('complete','inconclusive_constant_pixels')
+                or not result.get('final_state_verified')
+                or not result.get('transient' if terrestrial else 'original_preserved')
+                or result.get('warning') or result.get('source') != 'native_alpaca'):
+            raise RuntimeError(result.get('error') or session.error or
+                               'The camera could not verify a new exposure. Inspect the retained original and Equipment.')
+        if not terrestrial:
+            self.last_originals[camera] = result['capture_id']
+        return result
 
 
 def preserve_camera_fits(path, pixels, meta):

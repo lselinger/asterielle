@@ -20,7 +20,8 @@ export async function installDeveloperModels(){
   const caption=node('figcaption');figure.append(image,svg,caption);const facts=node('div'),specs=node('dl'),capabilities=node('dl'),source=node('a','Existing published specification source');source.rel='noreferrer';
   facts.append(node('h3','Published reference · not an observation'),specs,source,node('h3','Isolated simulation capabilities'),capabilities,node('p','Model identity cannot establish an Alpaca interface or hardware permission. Synthetic previews and published sensor geometry are templates only. No motion, exposure, tracking or discovery is dispatched.'));
   grid.append(figure,facts);lab.append(grid);lab.dataset.workspace='observatory';document.getElementById('simulator-connect').before(lab);
-  const mode=document.getElementById('operating-mode');lab.hidden=mode.value!=='simulator';mode.addEventListener('change',()=>{lab.hidden=mode.value!=='simulator';});
+  const renderMode=()=>{lab.hidden=document.body.dataset.mode!=='simulator'||document.body.dataset.workspace!=='observatory';};
+  new MutationObserver(renderMode).observe(document.body,{attributes:true,attributeFilter:['data-mode','data-workspace']});renderMode();
   installModelArt({image,figure:lab});
   function rows(target,items){target.replaceChildren(...items.map(([name,value])=>{const row=node('div');row.append(node('dt',name),node('dd',value));return row;}));}
   function paint(){

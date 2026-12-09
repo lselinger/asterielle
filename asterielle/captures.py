@@ -14,7 +14,7 @@ from threading import Lock
 from uuid import uuid4
 
 from .config_paths import directory_fd
-from .preview import Pixels, PIXEL, IMAGE_BYTES, MAX_PIXELS, MAX_SIDE, MAX_PNG_BYTES, display_png, display_description
+from .preview import Pixels, PIXEL, IMAGE_BYTES, MAX_PIXELS, MAX_SIDE, MAX_NATIVE_DISPLAY_BYTES, MAX_PNG_BYTES, display_png, display_description
 from . import fits_export
 
 ID=re.compile(r'[0-9a-f]{32}\Z')
@@ -37,7 +37,7 @@ def details(value):
         if type(name) is not str or not 0<len(name)<=32 or not name.isascii() or not name.isprintable():
             raise CaptureError('Invalid filter readback.')
     if out.get('model') not in (None,'Seestar S30 Pro','Seestar S30','Seestar S50','Seestar S50 Pro'):raise CaptureError('Capture model is invalid')
-    if out.get('driver_version') is not None and out['driver_version']!='1.3.1-1':raise CaptureError('Capture driver version is invalid')
+    if out.get('driver_version') is not None and not fits_export.valid_camera_driver(out['driver_version']):raise CaptureError('Capture driver version is invalid')
     for key in ('requested_exposure_seconds','actual_exposure_seconds'):
         v=out.get(key)
         if v is not None and (type(v) not in (int,float) or not 0<v<=86400 or not math.isfinite(v)):raise CaptureError('Capture duration is invalid')
@@ -179,11 +179,12 @@ class CaptureStore:
         if len(data)!=raw['bytes'] or hashlib.sha256(data).hexdigest()!=raw['sha256']:raise CaptureError('Original pixel integrity check failed; files preserved')
         return Pixels(raw['width'],raw['height'],memoryview(data),struct.Struct(raw['element']),raw.get('channels',1)),meta
 
-    def preview(self,identifier):
+    def preview(self, identifier, *, native=False):
         with self.operation(),self.root() as fd:
             image,meta=self.image(fd,identifier)
-            png=display_png(image,lambda:None,colour=meta)
-            if len(png)>MAX_PNG_BYTES:raise CaptureError('Local preview exceeds its size limit')
+            png = display_png(image, lambda: None, colour=meta, native=native)
+            if len(png) > (MAX_NATIVE_DISPLAY_BYTES if native else MAX_PNG_BYTES):
+                raise CaptureError('Local preview exceeds its size limit')
             return png
 
     def fits(self,identifier):

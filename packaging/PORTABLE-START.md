@@ -7,7 +7,7 @@ user. The server requires no desktop environment. Use a browser on the
 server or a separate trusted device.
 
 1. Run `./launch --check` in the extracted directory. It checks the bundled
-   runtime, decoder and profile without touching the telescope or installing
+   runtime and profile without touching the telescope or installing
    anything.
 2. Run `./launch`. Open the printed localhost URL, then choose Simulator.
    See the included LAN access guide for the existing HTTPS setup.
@@ -33,26 +33,7 @@ Use an explicit, reviewed First Light launch only within the established
 attended operating envelope. The existing flags are passed to the server.
 Run `./launch --help` for launcher options and server arguments.
 
-A new install has no telescope authorization or browser/HTTPS identity.
-Expose the onboard Alpaca interface from your own Seestar and add the endpoint
-for ordinary discovery and eligible onboard operations. Signed native controls
-require a device-trusted private credential under your own control. This
-candidate includes no credential and does not enroll a signer on the scope.
-An independently supported enrollment/provisioning workflow remains open.
-
-The bundled decoder is built from FFmpeg 8.0.1 for the required RTSP profiles.
-Review all notices and provenance before considering redistribution. The
-decorative art and application licence remain under review.
-
-For a Linux desktop launcher, use the extracted bundle's `web/pocket/icon-512.png`
-as its icon. Point the launcher at `launch` and use the name **Asterielle**.
-
-For local management from the extracted directory use `./bin/asterielle --help`.
-For an installed release, link that command into `~/.local/bin`. Use
-`asterielle status` and `asterielle access-code` from the same operating-system
-account as the backend. The browser code lives in memory and changes on restart.
-`asterielle logs` shows the current lifecycle events. For a foreground profile,
-`asterielle stop` from another terminal checks for active work and telescope
-ownership. An optional systemd user service named `asterielle.service` adds
-`start` and `restart` using its configured launch arguments. To manage an
-explicit standalone profile, pass `--config-dir` before the command.
+A new install starts with an empty equipment profile. Enable Seestar Alpaca
+on your telescope, then use the Telescope Setup guide to discover and remember
+it. Connect from Observe or Workbench. Browser access and optional HTTPS
+are managed separately in the observatory settings.

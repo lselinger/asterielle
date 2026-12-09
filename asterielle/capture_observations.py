@@ -9,7 +9,7 @@ import os
 from .captures import CaptureError, ID, HASH, regular
 from .device_registry import _unique
 from .fits_export import timestamp
-from .seestar_protocol import _check_depth
+from .wire_json import _check_depth
 
 FIELDS = {'schema_version', 'source_sha256', 'label', 'scene', 'note', 'pointing'}
 POINTING = {'altitude_degrees', 'azimuth_degrees', 'measured_at',

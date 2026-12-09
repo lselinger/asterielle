@@ -81,9 +81,7 @@ ASSETS = {
     '/circular-control.js': ('circular-control.js','text/javascript; charset=utf-8'),
     '/circular-control.css': ('circular-control.css','text/css; charset=utf-8'),
     '/remote-control.js': ('remote-control.js','text/javascript; charset=utf-8'),
-    '/native-arm.js': ('native-arm.js','text/javascript; charset=utf-8'),
-    '/native-filter.js': ('native-filter.js','text/javascript; charset=utf-8'),
-    '/native-autofocus.js': ('native-autofocus.js','text/javascript; charset=utf-8'),
+    '/observatory-storage.js': ('observatory-storage.js', 'text/javascript; charset=utf-8'),
     '/status-workbench.js': ('status-workbench.js','text/javascript; charset=utf-8'),
     '/status-workbench.css': ('status-workbench.css','text/css; charset=utf-8'),
     '/observing-weather.js': ('observing-weather.js','text/javascript; charset=utf-8'),
@@ -160,6 +158,7 @@ ASSETS = {
     "/existing-preview.js": ("existing-preview.js", "text/javascript; charset=utf-8"),
     "/session-presence.js": ("session-presence.js", "text/javascript; charset=utf-8"),
     "/connection-journey.js": ("connection-journey.js", "text/javascript; charset=utf-8"),
+    "/observatory-mode.js": ("observatory-mode.js", "text/javascript; charset=utf-8"),
     "/observatory-preferences.js": ("observatory-preferences.js", "text/javascript; charset=utf-8"),
     "/instrument.css": ("instrument.css", "text/css; charset=utf-8"),
     "/instrument.js": ("instrument.js", "text/javascript; charset=utf-8"),
@@ -411,8 +410,7 @@ class Handler(BaseHTTPRequestHandler):
             if not hasattr(self.server, 'immediate_observing'):
                 from .immediate_observing import ImmediateObserving
                 self.server.immediate_observing = ImmediateObserving(
-                    telescope, imaging, indoor=getattr(self.server, 'indoor_observing', False),
-                    eq_qualification=getattr(self.server, 'eq_qualification', False),
+                    telescope, imaging,
                     recorded_datasets=getattr(self.server, 'recorded_datasets', None),
                     pulse=getattr(self.server, 'pulse', None),
                     preservation=getattr(self.server,'native_sync',None))
@@ -767,7 +765,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path=='/api/captures/v1' or url.path.startswith('/api/captures/v1/'):
             from .captures import CaptureError,ID
             try:
-                if url.query:raise CaptureError('Capture query parameters are not supported')
+                native = url.query == 'resolution=native' and url.path.endswith('/preview')
+                if url.query and not native:raise CaptureError('Capture query parameters are not supported')
                 if url.path=='/api/captures/v1':self.reply(200,self.captures().list());return
                 parts=url.path.split('/')
                 if len(parts)!=6 or not ID.fullmatch(parts[4]) or parts[5] not in ('preview','fits','original','metadata','analysis'):
@@ -777,7 +776,7 @@ class Handler(BaseHTTPRequestHandler):
                 if asset=='metadata':
                     self.response_headers={'Content-Disposition':f'attachment; filename="Asterielle-{identifier}.json"'}
                     self.reply(200,self.captures().export_metadata(identifier));return
-                if asset=='preview':self.reply(200,self.captures().preview(identifier),'image/png');return
+                if asset=='preview':self.reply(200,self.captures().preview(identifier,native=native),'image/png');return
                 stream=self.captures().fits(identifier) if asset=='fits' else self.captures().original(identifier)
                 self.response_headers={'Content-Disposition':f'attachment; filename="Asterielle-{identifier}.{ "fits" if asset=="fits" else "pixels"}"'}
                 self.reply(200,stream,'application/fits' if asset=='fits' else 'application/octet-stream')
@@ -786,16 +785,17 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path.startswith('/api/preview/v1/frame/'):
             identifier=url.path.rsplit('/',1)[-1]
-            if (not url.query and url.path=='/api/preview/v1/frame/'+identifier
+            if (url.query in ('', 'resolution=native') and url.path=='/api/preview/v1/frame/'+identifier
                     and len(identifier)==32 and all(c in '0123456789abcdef' for c in identifier)):
-                png=self.telescopes().preview_bytes(identifier)
+                service = self.telescopes()
+                png = (service._acquisition.native_preview(identifier) if url.query
+                       else service.preview_bytes(identifier))
                 if png is not None:
                     self.reply(200,png,'image/png');return
             self.reply(404,{'error':'Preview frame unavailable'});return
         if url.path == '/api/onboarding/v1/readiness' and not url.query:
             from .onboarding import readiness
-            self.reply(200,dict(readiness(),csrf_token=self.settings().csrf,
-                                native_authorization=self.telescope_authorization_mode()));return
+            self.reply(200,dict(readiness(),csrf_token=self.settings().csrf));return
         if url.path == '/api/settings/v1' and not url.query:
             from .listener import snapshot,validate_listener
             data=self.settings().snapshot()
@@ -881,6 +881,13 @@ class Handler(BaseHTTPRequestHandler):
     def post_authorized(self):
         token=self.headers.get('X-OpenSeestar-CSRF','')
         return self.same_origin(required=True) and token.isascii() and hmac.compare_digest(token,self.settings().csrf)
+
+    def reject_operation_csrf(self, message):
+        # This response is sent before reading the command or invoking a handler.
+        error = {'error':message}
+        if self.same_origin(required=True):
+            error['code'] = 'csrf_refresh_required'
+        self.reply(403,error)
 
     def guard(self):
         self._auth_rejection=None  # Per request, including future keep-alive reuse.
@@ -984,58 +991,8 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,UnicodeError,TypeError,KeyError,RecursionError):self.reply(400,{'error':'Local HTTPS could not be prepared. Check your selected address, private storage and complete application package. Existing certificates are preserved.' if action=='generate' else 'Certificate import was not accepted. Use valid, matching, unexpired server files covering the selected local IPs. Existing certificates are preserved.'})
         except OSError:self.reply(409,{'error':'Private certificate storage is unavailable or unsafe. Existing files are preserved; use a private directory outside the repository.'})
 
-    def telescope_authorization_mode(self):
-        if self.certificate_admin():
-            return 'local'
-        if (getattr(self.server, 'tls_enabled', False) and getattr(self.server, 'access', None)
-                and not any(self.headers.get(name) for name in ('Forwarded', 'X-Forwarded-For', 'X-Forwarded-Host'))):
-            return 'owner_code'
-        return 'unavailable'
-
-    def telescope_authorization(self):
-        mode = self.telescope_authorization_mode()
-        if mode == 'unavailable' or not self.post_authorized():
-            self.reply(403, {'error': 'Open Asterielle locally or sign in through trusted HTTPS.'})
-            return
-        try:
-            size = int(self.headers.get('Content-Length', '0'))
-            if self.headers.get('Content-Type') != 'application/json' or not 0 < size <= 140000:
-                raise ValueError()
-            from .device_registry import _unique
-            value = json.loads(self.rfile.read(size), object_pairs_hook=_unique)
-            fields = {'id', 'authorization'} | ({'code'} if mode == 'owner_code' else set())
-            if type(value) is not dict or set(value) != fields or type(value['authorization']) is not str:
-                raise ValueError()
-            if mode == 'owner_code':
-                error = self.server.access.confirm_owner(self.headers.get('Cookie'), value['code'])
-                if error:
-                    self.reply(429 if error == 'rate_limited' else 403,
-                               {'error': 'Check the observatory’s current access code or try again shortly.'})
-                    return
-            credential = value['authorization'].encode('ascii')
-            if not 0 < len(credential) <= 65536:
-                raise ValueError()
-        except (ValueError, TypeError, RecursionError):
-            self.reply(400, {'error': 'Choose a valid telescope authorization file.'})
-            return
-        from .native_grants import import_grant
-        try:
-            with self.local_imaging_lock():
-                if local_session_conflicts(self.server):
-                    raise RuntimeError('Finish any active imaging session first.')
-                import_grant(self.telescopes(), value['id'], credential)
-        except (ValueError, RuntimeError) as error:
-            self.reply(409, {'error': str(error)})
-            return
-        except (OSError, StopIteration):
-            self.reply(409, {'error': 'Equipment or private storage is unavailable. Existing authorization is preserved.'})
-            return
-        self.reply(200, {'verified': True})
-
     def do_POST(self):
         if not self.guard():return
-        if self.path == '/api/onboarding/v1/telescope-authorization':
-            return self.telescope_authorization()
         if self.path == '/api/preservation/v1':
             if not self.post_authorized():
                 self.reply(403,{'error':'Sign in before changing Storage settings.'})
@@ -1058,7 +1015,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == '/api/observe/v1':
             if not self.post_authorized():
-                self.reply(403, {'error':'Sign in before controlling the observatory.'})
+                self.reject_operation_csrf('Sign in before controlling the observatory.')
                 return
             try:
                 size = int(self.headers.get('Content-Length', '0'))
@@ -1250,73 +1207,11 @@ class Handler(BaseHTTPRequestHandler):
             except OSError:
                 self.reply(503, {'error':'Stop could not be verified. Check observatory state'})
             return
-        if self.path == '/api/preview/v1/live':
-            if not self.post_authorized():
-                self.reply(403, {'error':'Same-origin CSRF-protected preview request required'});return
-            from .device_registry import _unique
-            try:
-                size = int(self.headers.get('Content-Length','0'))
-                if self.headers.get('Content-Type') != 'application/json' or not 0 < size <= 256:
-                    raise ValueError()
-                value = json.loads(self.rfile.read(size), object_pairs_hook=_unique)
-                state, png = self.telescopes()._scenery_live.action(value)
-                if png is not None and value.get('action')=='sky_frame':
-                    self.reply(200,png,'image/jpeg')
-                elif png is not None:
-                    self.response_headers = {'X-OpenSeestar-Frame':str(state['sequence']),
-                                             'X-OpenSeestar-Frame-Time':str(state['received_at']),
-                                             'X-OpenSeestar-Frame-Queue-Ms':str(state.get('frame_queue_ms','')),
-                                             'X-OpenSeestar-Frame-Camera':str(state['camera']),
-                                             'X-OpenSeestar-Can-Focus':'1' if state['can_focus'] else '0',
-                                             'X-OpenSeestar-Can-Photo':'1' if state['can_photo'] else '0',
-                                             'X-OpenSeestar-Mount-Mode':state['mount_mode'],
-                                             'X-OpenSeestar-Imaging-Mode':state['imaging_mode'],
-                                             'X-OpenSeestar-Focus':json.dumps(state.get('focus'),separators=(',',':')),
-                                             'X-OpenSeestar-Can-Jog':'1' if state['can_jog'] else '0',
-                                             'X-OpenSeestar-Can-Arm-Steering':'1' if state.get('can_arm_steering') else '0',
-                                             'X-OpenSeestar-Steering':json.dumps(state.get('steering'),separators=(',',':')),
-                                             'X-OpenSeestar-Steering-Owner':state.get('steering_owner') or '',
-                                             'X-OpenSeestar-Jog':json.dumps(state.get('jog'),separators=(',',':'))}
-                    self.reply(200,png,'image/png')
-                else:
-                    self.reply(200,state)
-            except PermissionError as error:self.reply(403, {'error':str(error)})
-            except (ValueError,TypeError,UnicodeError,RecursionError):self.reply(400, {'error':'Invalid live preview request'})
-            except RuntimeError as error:self.reply(409, {'error':str(error)})
-            except OSError:self.reply(503, {'error':'Local hardware guard or live preview unavailable'})
-            return
-        if self.path == '/api/preview/v1/native-sample':
-            if not self.post_authorized():
-                self.reply(403, {'error':'Same-origin CSRF-protected preview request required'});return
-            from .device_registry import _unique
-            from .stack_reader import StackReadError
-            try:
-                size = int(self.headers.get('Content-Length','0'))
-                if self.headers.get('Content-Type') != 'application/json' or not 0 < size <= 256:
-                    raise ValueError()
-                value = json.loads(self.rfile.read(size), object_pairs_hook=_unique)
-                if type(value) is not dict or set(value) not in ({'id','camera'},{'id','camera','start_scenery'}):
-                    raise ValueError()
-                start_scenery=value.get('start_scenery',False)
-                png,width,height = self.telescopes().native_preview_sample(value['id'],value['camera'],start_scenery=start_scenery)
-                self.response_headers = {'X-OpenSeestar-Image-Size':f'{width}x{height}',
-                                         'X-OpenSeestar-Preview-Source':'scenery-rtsp' if start_scenery else 'native-intensity'}
-                self.reply(200,png,'image/png')
-            except StackReadError as error:
-                message = ('No frame is ready for this camera. Open its Scenery preview, then try again.'
-                           if str(error) == 'no_preview_frame' else
-                           'The telescope did not return a complete supported preview frame.')
-                self.reply(409, {'error':message})
-            except PermissionError as error:self.reply(403, {'error':str(error)})
-            except RuntimeError as error:self.reply(409, {'error':str(error)})
-            except (ValueError,TypeError,UnicodeError,RecursionError):self.reply(400, {'error':'Select a saved telescope and camera'})
-            except OSError:self.reply(503, {'error':'Preview or local operation guard unavailable'})
-            return
         if self.path=='/api/telescopes/v1':
             host=self.headers.get('Host');port=self.server.server_port
             token=self.headers.get('X-OpenSeestar-CSRF','')
             if not self.post_authorized():
-                self.reply(403,{'error':'Same-origin CSRF-protected action required'});return
+                self.reject_operation_csrf('Same-origin CSRF-protected action required');return
             if self.headers.get('Content-Type')!='application/json':
                 self.reply(415,{'error':'JSON required'});return
             try:
@@ -1486,9 +1381,6 @@ def argument_parser(*, prog=None):
     parser.add_argument('--horizontal-movement-test','--supervised-horizontal-test',dest='supervised_horizontal_test',action='store_true',help='Arm one owner-authorized axis-0 test at 0.25 deg/s for at most 40 seconds; telemetry-only verification, no acquisition or automatic movement')
     parser.add_argument('--manual-control',action='store_true',help='Arm attended finite manual Alt/Az control; requires experimental motion, no automatic movement or acquisition')
     parser.add_argument('--indoor-rehearsal',action='store_true',help='Explicit Camera 1 indoor qualification: seven manually initiated exposures, short qualification before up to 30 s; no celestial acquisition')
-    parser.add_argument('--indoor-observing',action='store_true',help='Enable isolated indoor Observe rehearsal with a separate loopback profile')
-    parser.add_argument('--eq-qualification',action='store_true',
-                        help='Enable attended native EQ preparation in a separate, loopback outdoor qualification profile')
     parser.add_argument('--recorded-sky-config', type=Path, help='Private JSON list of named, read-only FITS replay directories')
     parser.add_argument('--http-log',choices=('quiet','verbose'),default='quiet',help='HTTP access logging: errors only by default; verbose includes successful requests')
     parser.add_argument('--debug',action='store_true',help='Enable detailed application and HTTP request logging')
@@ -1508,8 +1400,6 @@ def main():
             parser.error(f'Could not read Recorded Sky configuration: {error}')
         if recorded_datasets and not supported():
             parser.error('Recorded Sky requires compatible Astropy, NumPy and OpenCV in the application Python environment.')
-    if args.eq_qualification and args.indoor_observing:
-        parser.error('Native EQ qualification and Indoor Hybrid use separate profiles')
     if args.indoor_rehearsal and (args.first_light_acquisition_camera!=1 or args.supervised_pointing or args.tracked_first_light_camera is not None or args.supervised_survey):parser.error('Indoor rehearsal requires --first-light-acquisition-camera 1 and excludes pointing/tracking/automated-survey gates')
     if args.first_light_acquisition and args.first_light_acquisition_camera is not None:parser.error('Choose one camera-specific gate or the legacy Camera 0 gate')
     if args.indoor_pointing_proof and not args.independent_pointing_proof:
@@ -1564,7 +1454,7 @@ def main():
             from .https_certificates import crypto, covers
             if not covers(crypto()[0].load_pem_x509_certificate(args.tls_cert.read_bytes()),names):raise ValueError('Certificate does not cover the selected hostnames')
         listener=startup_listener(listener,tls=tls_context is not None)
-        if (args.indoor_observing or args.eq_qualification or args.independent_pointing_proof) and (listener['mode']!='loopback' or args.data_dir is None
+        if args.independent_pointing_proof and (listener['mode']!='loopback' or args.data_dir is None
                 or store.directory.resolve() == SettingsStore().directory.resolve()):
             raise ValueError('Observing qualification requires loopback and a separate explicit configuration directory')
     except (ValueError,OSError,ssl.SSLError) as error:parser.error(str(error))
@@ -1593,8 +1483,6 @@ def main():
         server.observatory_poll_limit=args.observatory_poll_limit
         server.http_log='verbose' if args.debug else args.http_log
         server.indoor_rehearsal=args.indoor_rehearsal
-        server.indoor_observing=args.indoor_observing
-        server.eq_qualification=args.eq_qualification
         server.recorded_datasets=recorded_datasets
         server.recorded_native_products=recorded_native_products
         if recorded_native_products:

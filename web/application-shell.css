@@ -144,3 +144,12 @@ body.app-shell[data-task=images] .imaging-grid { grid-template-columns:minmax(0,
 .library-picture {margin-block:.8rem}
 .library-browser .picture-frame {width:min(calc(100% - 10px),calc((100dvh - 12rem)*var(--picture-ratio,.5625)))}
 @media(max-width:800px){.library-browser{grid-template-columns:minmax(0,1fr);gap:.6rem}.library-browser aside>div{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}}
+
+.shell-utilities{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:.7rem}
+.shell-utilities .guide-menu-body{position:static;width:100%;max-width:100%;box-shadow:none}
+.shell-utilities .guide-menu[open]{flex-basis:100%}
+@media(min-width:951px){
+ :root[data-theme] body.app-shell .shell-header:has(.observatory-hud){gap:clamp(6px,1vw,14px);padding-inline:clamp(12px,1.6vw,24px)}
+ .shell-header>.observatory-hud{flex:0 1 auto;min-width:8rem}
+ .shell-header .theme-control label{display:none}
+}

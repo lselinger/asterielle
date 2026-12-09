@@ -34,7 +34,7 @@ export function circularControl(pad,{deadZone=.1,live=false}={}){
   stick.dataset.deadZone=String(deadZone);stick.classList.toggle('deflected',clamped>0);
   const direction=arrows[(Math.round(Math.atan2(y,x)/(Math.PI/4))+8)%8];
   note.textContent=strength?`${direction} ${Math.round(strength*100)}% INTENT · NO MOTOR COMMAND`:'JOYSTICK · LIVE CONTROL UNQUALIFIED';
-  stick.dispatchEvent(new CustomEvent('openseestar:joystick-intent',{bubbles:true,detail:{x:Number(stick.dataset.intentX),y:Number(stick.dataset.intentY),strength,engaged:pointer!==null||keyActive}}));
+  stick.dispatchEvent(new CustomEvent('openseestar:joystick-intent',{bubbles:true,detail:{x:clamped?x/clamped*strength:0,y:clamped?y/clamped*strength:0,strength,engaged:pointer!==null||keyActive}}));
  }
  function reset(){
   // Intent reaches zero synchronously. Only the decorative knob animates;

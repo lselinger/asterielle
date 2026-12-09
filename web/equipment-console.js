@@ -3,7 +3,7 @@
 import {cameraLabel,telescopeStatus} from '/observatory-preferences.js';
 import {statusWorkbench} from '/status-workbench.js';
 import {weatherWidget} from '/workbench/weather-widget.js';
-import {weatherModel} from '/workbench/weather-data.js';
+import {demoWeather,weatherModel} from '/workbench/weather-data.js';
 import {observingWeather} from '/observing-weather.js';
 import {identifiedModel,paintModelArt,installModelArt} from '/model-artwork.js';
 import {captureStatus} from '/existing-preview.js';
@@ -22,17 +22,17 @@ const savePrefs=()=>{try{localStorage.setItem(WEATHER_KEY,JSON.stringify(prefs))
 function available(p){return ['available','cached'].includes(p?.state)&&p.value!==null&&p.age_seconds+elapsed<(p.fresh_for_seconds??(p.cache_policy==='static'?600:30));}
 function expired(p){return p?.state==='stale'||p?.last_success&&p.age_seconds+elapsed>=(p.fresh_for_seconds??(p.cache_policy==='static'?600:30));}
 function value(p,f=String){return available(p)?f(p.value):p?.state==='unsupported'?'Unsupported':p?.state==='disconnected'?'Disconnected':p?.state==='stale'||p?.value!==null&&p?.value!==undefined&&p?.age_seconds+elapsed>=p?.fresh_for_seconds?'Stale':p?.state==='connection_required'?'Connection required':p?.state==='not_verified'?'Not yet verified':p?.state==='not_exposed'?'Not exposed':'Unavailable';}
-const source=p=>p?.last_success?`${p.source==='synthetic_fixture'?'Synthetic peer':p.source==='native_authenticated_status'?'Native Seestar status':'Native Alpaca'} · ${p.last_success.received_at} · ${Math.floor(p.age_seconds+elapsed)}s old${p.error_number!==null?' · ErrorNumber '+p.error_number:''}`:'No verified reading';
+const source=p=>p?.last_success?`${p.source==='synthetic_fixture'?'Synthetic peer':'Onboard Alpaca'} · ${p.last_success.received_at} · ${Math.floor(p.age_seconds+elapsed)}s old${p.error_number!==null?' · ErrorNumber '+p.error_number:''}`:'No verified reading';
 function rows(target,items){
  const signature=JSON.stringify(items);
  if($(target).dataset.rows===signature)return;$(target).dataset.rows=signature;
  $(target).replaceChildren(...items.map(([label,display,origin])=>{const row=node('div'),dt=node('dt',label),dd=node('dd',display);dd.title=origin||'No verified source';if(origin==='Manufacturer specification')dd.append(node('small','SPEC'));row.append(dt,dd);return row;}));
 }
-function group(kind,number=0){return (current?.inspection?.groups?.length&&current.inspection.generation?current.inspection.groups:current?.observatory?.telemetry?.groups||[]).find(g=>g.device_type===kind&&g.number===number);}
+function group(kind,number=0){return (current?.inspection?.groups?.length&&current.inspection.groups.some(group=>Object.keys(group.properties).length)?current.inspection.groups:current?.observatory?.telemetry?.groups||[]).find(g=>g.device_type===kind&&g.number===number);}
 function properties(kind,number=0){return group(kind,number)?.properties||{};}
 function extra(key){return current?.device_telemetry?.fields?.[key];}
 function extraValue(key){const p=extra(key);return available(p)?`${typeof p.value==='number'?Number(p.value.toFixed(2)):typeof p.value==='boolean'?(p.value?'Yes':'No'):p.value}${p.unit?' '+p.unit:''}`:p?.status_label&&['not_exposed','not_verified','unavailable','connection_required'].includes(p.state)?p.status_label:value(p);}
-function extraSource(key){const p=extra(key);return p?.received_at?`${p.source==='synthetic_fixture'?'Synthetic peer':p.source==='native_authenticated_status'?'Native Seestar status':'Native Alpaca'} · ${p.path} · ${p.received_at} · ${Math.floor(p.age_seconds+elapsed)}s old · ErrorNumber ${p.error_number}${p.reason?' · '+p.reason:''}`:p?.reason||'No verified reading';}
+function extraSource(key){const p=extra(key);return p?.received_at?`${p.source==='synthetic_fixture'?'Synthetic peer':'Onboard Alpaca'} · ${p.path} · ${p.received_at} · ${Math.floor(p.age_seconds+elapsed)}s old · ErrorNumber ${p.error_number}${p.reason?' · '+p.reason:''}`:p?.reason||'No verified reading';}
 function sourcePaint(){
  const fields=current?.device_telemetry?.fields||{};
  rows('eq-source-readings',Object.entries(fields).filter(([key])=>!key.includes('/')||key.startsWith('switch:')).map(([key,p])=>[key.includes('/')?`${key} · ${p.label}`:p.label,extraValue(key),extraSource(key)]));
@@ -41,6 +41,20 @@ function sourcePaint(){
 function modelKey(){return identifiedModel(current);}
 function specValue(property,field,spec){return available(property)&&property.value!==''?[value(property),source(property)]:spec?.[field]?[spec[field],'Manufacturer specification']:['Unavailable','No verified source'];}
 function weatherPaint(){
+ const simulated=current?.source==='simulated';
+ if(simulated&&current.simulated_site){
+  const selected=current.simulated_site;
+  text('eq-weather-status','Synthetic conditions · '+selected.name);
+  $('eq-weather-enable').hidden=$('eq-weather-disable').hidden=true;
+  const host=$('eq-weather-values'),signature=JSON.stringify(selected);
+  if(host.dataset.values!==signature){
+   host.dataset.values=signature;
+   const demo=demoWeather('night',selected);
+   const paint=()=>weatherWidget(host,demo,statusWeatherView,paint);
+   paint();
+  }
+  return;
+ }
  const weatherHost=$('eq-weather-values'),instrument=document.body.dataset.workspace==='equipment';weatherHost.classList.toggle('eq-weather-values',!instrument);if(instrument)weatherHost.dataset.kind='weather';else{weatherHost.classList.remove('wx-widget');delete weatherHost.dataset.kind;}
  const config=window.OpenSeestarConfig,site=config?.sites?.find(s=>s.id===config.active_site_id),zone=site?.timezone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
  if($('weather-location'))text('weather-location',site?`Forecast location: ${site.name} · ${zone}`:'No observing site selected.');
@@ -128,7 +142,7 @@ function cameraPaint(busy){
 
   const sensor=node('p',p.ccdtemperature?.state==='not_verified'&&p.ccdtemperature?.measurement_qualification==='unverified'?'Sensor temperature: Not yet verified':available(p.ccdtemperature)?`Camera sensor: ${p.ccdtemperature.value.toFixed(1)} °C`:p.ccdtemperature?.state==='unsupported'?'Sensor temperature unsupported':p.ccdtemperature?.state==='stale'?'Sensor temperature stale':closed?'Connect this camera to read its sensor temperature.':'Sensor temperature unavailable');sensor.title=source(p.ccdtemperature);card.append(sensor);
   const stamp=p.ccdtemperature?.last_success?p.ccdtemperature:p.connected;
-  if(stamp?.last_success)card.append(node('small',`${stamp.source==='synthetic_fixture'?'Synthetic peer':stamp.source==='native_authenticated_status'?'Native Seestar status':'Native Alpaca'} · ${Math.floor(stamp.age_seconds+elapsed)}s since ${stamp===p.ccdtemperature?'sensor reading':'connection check'}`));
+  if(stamp?.last_success)card.append(node('small',`${stamp.source==='synthetic_fixture'?'Synthetic peer':'Onboard Alpaca'} · ${Math.floor(stamp.age_seconds+elapsed)}s since ${stamp===p.ccdtemperature?'sensor reading':'connection check'}`));
   const capabilities=current.hardware_capabilities?.devices.find(d=>d.device_type==='camera'&&d.number===g.number);
   const readings=node('dl');readings.className='camera-readings';
   const good=name=>available(p[name])&&(!capabilities?.properties[name]||capabilities.properties[name].state==='supported');
@@ -265,25 +279,28 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true,read
  statusWorkbench(equipment);
  if(weatherVisible)weatherPaint();
  const fields=profile?.device_telemetry?.fields||{};
- window.OpenSeestarWorkbenchStatus={title:profile?.name||'No telescope selected',detail:telescopeStatus(profile,data?.live_view),readings:[['Battery','battery'],['Tracking','telescope:0/tracking'],['Pointing','telescope:0/azimuth']].map(([label,key])=>({label,value:value(fields[key])+((available(fields[key])&&fields[key].unit)?' '+fields[key].unit:'')}))};
+ window.OpenSeestarWorkbenchStatus={title:profile?.name||'No telescope selected',detail:telescopeStatus(profile,data?.observe_control||data?.live_view),readings:[['Battery','battery'],['Tracking','telescope:0/tracking'],['Pointing','telescope:0/azimuth']].map(([label,key])=>({label,value:value(fields[key])+((available(fields[key])&&fields[key].unit)?' '+fields[key].unit:'')}))};
  window.dispatchEvent(new Event('openseestar-status'));
  if(!visible)return;
  if(!active){
-  const key=modelKey(),spec=modelSpecs[key];
+  const key=profile.model_key,spec=modelSpecs[key];
   text('eq-name',spec?.name||profile.model_name||'Configured telescope');
   text('eq-model-line','Configured equipment · Simulator is the acquisition source');
   paintModelArt({image:$('eq-model-render'),use:$('eq-model-use'),figure:$('eq-model-render').closest('figure'),caption:$('eq-art-caption')},key,spec?.name);
   text('eq-status','Simulator selected');
-  text('eq-status-note','Your telescope identity is kept here. No current hardware readings are shown while using Simulator.');
+  text('eq-status-note','Telemetry and observations in this mode are simulated.');
   $('eq-status').parentElement.parentElement.dataset.state='waiting';
-  text('eq-link','Configured telescope');
+  text('eq-link','Simulated telescope');
   text('eq-storage',spec?.storage?'Published capacity · '+spec.storage:'Storage capacity unavailable');
-  text('eq-battery','Battery unavailable');text('eq-charge','Hardware readings paused');text('eq-free-storage','Free storage unavailable');
+  const readings=data.operating_context?.simulator_telemetry;
+  text('eq-battery',Number.isFinite(readings?.battery_percent)?readings.battery_percent+'%':'Battery unavailable');
+  text('eq-charge','Simulated telemetry');
+  text('eq-free-storage',Number.isFinite(readings?.storage_free_gb)?readings.storage_free_gb+' GB simulated':'Free storage unavailable');
   for(const id of ['eq-battery','eq-charge','eq-free-storage'])$(id).removeAttribute('title');
   rows('eq-details',[['Model',spec?.name||profile.model_name,'Configured equipment'],
    ...[['Aperture','aperture'],['Focal length','focal'],['Sensor','sensor'],['Resolution','resolution'],['Field of view','fov']]
       .filter(([,field])=>spec?.[field]).map(([label,field])=>[label,spec[field],'Manufacturer specification'])]);
-  rows('eq-live',[['Acquisition source','Simulator','Synthetic capture mode'],['Hardware state','Unavailable','Switch to Live Telescope for current device readings']]);
+  rows('eq-live',[['Acquisition source','Simulator','Synthetic capture mode'],['Hardware state','Unavailable','Switch to Live Observatory for current device readings']]);
   text('eq-reading-age','Published specifications describe the configured model.');
   $('eq-spec-source').href=spec?.url||'https://www.seestar.com/';
   $('eq-sensor-source').hidden=!spec?.pixel_source;
@@ -301,9 +318,9 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true,read
  const measured=(profile.inspection?.groups||[]).filter(g=>g.device_type==='telescope'&&g.number===0||g.device_type==='camera'&&[0,1].includes(g.number)).flatMap(g=>Object.values(g.properties)).filter(p=>available(p)).length;
  const updatesNotStarted=s.owned_interfaces.length>0&&!s.active&&!s.safety_stop;
  const expired=!responding&&[m.connected,c.connected].some(p=>p?.state==='stale');
- const armRecovery=profile.native_arm?.unsafe&&!profile.native_arm?.busy;
+ const armRecovery=false;
  const observe=data?.observe_control?.profile_id===profile.id?data.observe_control:null;
- const working=profile.native_arm?.busy||s.job?.state==='running'||observe?.busy;
+ const working=s.job?.state==='running'||observe?.busy;
  text('eq-status',armRecovery?'Recovery required':working?'Busy':s.safety_stop?'Observation paused':s.control_blocked?'Control needs attention':responding===2?(s.owned_interfaces.includes('telescope:0')&&s.owned_interfaces.includes('camera:0')?'Connected':'Responding · control not connected'):connected&&available(m.slewing)?'Mount responding':camConnected&&available(c.camerastate)?'Camera responding':expired?'Readings expired':updatesNotStarted?'Backend connected':profile.alpaca.service_reachable?'Service reachable':'Connect to your telescope');
  text('eq-status-note',armRecovery?'Check the arm before telescope control.':s.control_blocked?'Open Observe and use Check equipment. If another observatory is connected, disconnect it there first.':working?'Equipment operation in progress.':s.safety_stop?'Equipment safety check required · no physical command sent':expired?(s.polling==='paused'?'Automatic updates are paused · last readings are historical':'Last readings are historical · read device state to check again'):updatesNotStarted?'Observatory telemetry updates have not been started':s.observation_session&&!s.owned_interfaces.length?'Read-only session · existing connections unchanged':'Physical preparation and imaging are not verified');
  const statusNote=$('eq-status-note');
@@ -313,10 +330,11 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true,read
  $('eq-status').parentElement.parentElement.dataset.state=armRecovery||s.safety_stop||s.control_blocked||s.control_state==='attention'?'attention':responding===2?'responding':'waiting';
  text('eq-link',responding||profile.alpaca.service_reachable?'◉ Native service reachable':'◌ Service not checked');text('eq-storage',spec?.storage?`Published capacity: ${spec.storage} · specification`:'Total capacity not verified');
  text('eq-battery',available(extra('battery'))?`Battery · ${extraValue('battery')}`:`Camera sensor · ${value(c.ccdtemperature,v=>v.toFixed(1)+' °C')}`);
+ const telescopeStorage=data.storage?.telescope;
  const charge=extra('charging'),chargeInput=extra('external_power');
  const powerReading=available(charge)?`Charge status · ${charge.value}`:available(chargeInput)?`Charge input · ${chargeInput.value?'Online':'Offline'}`:null;
  text('eq-charge',powerReading??`Telephoto · ${value(c.camerastate,v=>['Idle','Waiting','Exposing','Reading','Downloading','Error'][v])}`);
- text('eq-free-storage',available(extra('storage_free'))?`Free storage · ${extraValue('storage_free')}`:available(c.cameraxsize)&&available(c.cameraysize)?`Sensor · ${c.cameraxsize.value} × ${c.cameraysize.value} px`:'Camera dimensions await a reading');
+ text('eq-free-storage',telescopeStorage?.state==='available'?`${(telescopeStorage.available_bytes/1024**3).toFixed(1)} GiB available on telescope image share`:'');
  $('eq-battery').title=available(extra('battery'))?extraSource('battery'):source(c.ccdtemperature);
  $('eq-charge').title=available(charge)?extraSource('charging'):available(chargeInput)?extraSource('external_power'):source(c.camerastate);
  $('eq-free-storage').title=available(extra('storage_free'))?extraSource('storage_free'):source(c.cameraxsize);
@@ -349,7 +367,7 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true,read
  const automatic=s.active&&s.automatic&&!s.paused,capped=s.supervised_poll_limit!=null&&s.automatic_cycles>=s.supervised_poll_limit;
  $('eq-auto-updates').disabled=busy||s.safety_stop||!s.active||capped||Boolean(observe&&observe.source!=='alpaca');
  text('eq-auto-updates',capped?'Automatic updates capped':automatic?'Pause auto-refresh':'Start auto-refresh');
- text('eq-read-state-note',readError||observe?.error||(observe?.busy?'Waiting for Observe to finish its equipment check…':observe&&observe.source!=='alpaca'?'Use Observe to check the telescope it controls.':automatic?'Read-only auto-refresh is enabled while this view is visible. Read device state takes one sample and pauses automatic updates.':s.job?.action==='session_read_state'?s.job.state==='running'?'Reading available device properties…':s.job.error==='bounded_partial'?'Device state updated with partial results. Automatic updates are paused.':s.job.error?'Some readings could not be updated. Available results retain their source and age.':'Device state updated. Automatic updates are paused.':'Read once without reconnecting. Automatic updates will stay paused.'));
+ text('eq-read-state-note',readError||observe?.error||(observe?.busy?'Waiting for the observatory operation to finish…':observe&&observe.source!=='alpaca'?'Use Observe to check the telescope it controls.':automatic?'Read-only auto-refresh is enabled while this view is visible. Read device state takes one sample and pauses automatic updates.':s.job?.action==='session_read_state'?s.job.state==='running'?'Reading available device properties…':s.job.error==='bounded_partial'?'Device state updated with partial results. Automatic updates are paused.':s.job.error?'Some readings could not be updated. Available results retain their source and age.':'Device state updated. Automatic updates are paused.':'Read once without reconnecting. Automatic updates will stay paused.'));
  $('eq-inspect').disabled=busy||Boolean(observe);inventoryPaint();sourcePaint();cameraPaint(busy);networkPaint();pointingPaint(busy);
  if(s.observation_session&&!s.safety_stop){
   $('connection-recovery').hidden=true;$('consumer-help').hidden=true;$('journey-panel').hidden=true;
@@ -359,7 +377,7 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true,read
  if(observe){
   $('session-toggle').dataset.action='open_observe';
   text('session-toggle','Manage in Observe');$('session-toggle').disabled=false;
-  text('session-hint','Observe owns this connection. Read device state uses the existing idle session.');
+  text('session-hint','This equipment connection is shared with Workbench, Observe and Pocket.');
  }
 }
 export function installConsole(dispatch){

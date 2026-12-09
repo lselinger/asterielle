@@ -149,7 +149,7 @@ def stage_public_opencv(revision, stage, site, module, sources, machine):
                 required_glibc=spec['required_glibc'][machine])
 
 
-def stage_runtime(revision, stage, inputs, wheelhouse, decoder, pins, scratch, runner, opencv=None):
+def stage_runtime(revision, stage, inputs, wheelhouse, pins, scratch, runner, opencv=None):
     python = pins['python_artifact']
     with tarfile.open(verified(inputs / python['file'], python['sha256'])) as archive:
         archive.extractall(stage, filter='data')
@@ -157,8 +157,8 @@ def stage_runtime(revision, stage, inputs, wheelhouse, decoder, pins, scratch, r
     (stage / 'python').rename(runtime)
     machine = pins['machine']
     interpreter = runtime / 'bin/python3.14'
-    if elf_machine(interpreter) != machine or decoder is not None and elf_machine(decoder) != machine:
-        raise ValueError(f'The bundled Python and decoder must both target {machine}')
+    if elf_machine(interpreter) != machine:
+        raise ValueError(f'The bundled Python must target {machine}')
     site = runtime / 'lib/python3.14/site-packages'
     index = json.loads(source_file(revision, f'data/installation/wheels-{machine}.json'))
     if opencv:
@@ -206,34 +206,6 @@ def stage_runtime(revision, stage, inputs, wheelhouse, decoder, pins, scratch, r
         for prefix in ('/tools/host', '/build', '/workspace'):
             data = data.replace(prefix, '/usr/local')
         path.write_text(data)
-    if decoder is not None:
-        ffmpeg = pins['ffmpeg']
-        source = verified(inputs / ffmpeg['file'], ffmpeg['sha256'])
-        version = subprocess.check_output([*runner, decoder, '-version'], text=True)
-        if (not version.startswith('ffmpeg version ' + ffmpeg['version'] + ' ')
-                or '--enable-demuxer=' not in version or '--enable-gpl' in version or '--enable-nonfree' in version):
-            raise ValueError('Use the reviewed portable FFmpeg build recipe')
-        encoders = subprocess.check_output([*runner, decoder, '-hide_banner', '-encoders'], text=True)
-        if not any(line.split()[1:2] == ['png'] for line in encoders.splitlines()):
-            raise ValueError('The reviewed decoder build must also provide PNG output')
-        target = runtime / 'bin/ffmpeg'
-        shutil.copyfile(decoder, target)
-        target.chmod(0o755)
-        ffmpeg.update(binary_sha256=sha(target), build_configuration=version.splitlines()[2])
-        notice = stage / 'data/licenses/portable'
-        notice.mkdir()
-        with tarfile.open(source) as archive:
-            for name in ('COPYING.LGPLv2.1', 'COPYING.LGPLv3', 'LICENSE.md'):
-                with archive.extractfile(f"ffmpeg-{ffmpeg['version']}/{name}") as body:
-                    (notice / ('FFmpeg-' + name)).write_bytes(body.read())
-        if zlib := pins.get('zlib_artifact'):
-            if f"../zlib-{zlib['version']}" not in ffmpeg['build_configuration']:
-                raise ValueError('Use the pinned zlib source for the ARM64 decoder')
-            with tarfile.open(verified(inputs / zlib['file'], zlib['sha256'])) as archive:
-                with archive.extractfile(f"zlib-{zlib['version']}/LICENSE") as body:
-                    (notice / 'zlib-LICENSE.txt').write_bytes(body.read())
-        (notice / 'FFmpeg-build-recipe.sh').write_bytes(source_file(revision, 'scripts/build-portable-decoder.sh'))
-
     crypto = {}
     for dist in metadata.distributions(path=[str(site)]):
         name = dist.metadata['Name'].lower()
@@ -269,10 +241,10 @@ def build(args):
         roots = git('rev-list', '--max-parents=0', revision).decode().splitlines()
         if roots not in ([revision], [PUBLIC_ALPHA_ROOT]):
             raise ValueError('Build public bundles from an audited source export or the published Alpha lineage')
-        if args.decoder is not None or args.opencv is None or args.opencv_source is None:
+        if args.opencv is None or args.opencv_source is None:
             raise ValueError('Public Alpha requires the audited still-image OpenCV build and its corresponding source')
-    elif args.decoder is None or args.opencv is not None or args.opencv_source is not None:
-        raise ValueError('The private bundle requires the reviewed decoder')
+    elif args.opencv is not None or args.opencv_source is not None:
+        raise ValueError('The reviewed OpenCV inputs are for public bundles')
     timestamp = int(git('show', '-s', '--format=%ct', revision))
     pins = json.loads(source_file(revision, f'packaging/linux-{args.arch}.json'))
     if pins['machine'] != args.arch or (not args.runner and platform.machine() != args.arch):
@@ -289,14 +261,13 @@ def build(args):
         if args.public_version:
             # The public template has links relative to the archive root.
             (stage / 'QUICK-START.md').write_bytes(source_file(revision, 'packaging/PUBLIC-START.md'))
-        wheels, crypto = stage_runtime(revision, stage, args.inputs, args.wheels, args.decoder, pins, scratch, args.runner, args.opencv)
+        wheels, crypto = stage_runtime(revision, stage, args.inputs, args.wheels, pins, scratch, args.runner, args.opencv)
         release = dict(schema=1, release=revision[:12], **pins, wheels=wheels, crypto_files=crypto)
         if args.public_version:
             opencv = stage_public_opencv(revision, stage, stage/'runtime/lib/python3.14/site-packages',
                                          args.opencv, args.opencv_source, args.arch)
             release.update(version=args.public_version, application_license='GPL-3.0-or-later',
-                           required_glibc=opencv['required_glibc'], opencv=opencv, ffmpeg=None)
-            release.pop('zlib_artifact',None)
+                           required_glibc=opencv['required_glibc'], opencv=opencv)
         (stage / 'portable-release.json').write_text(json.dumps(release, sort_keys=True, indent=2)+'\n')
         prefix = args.public_version or f'private-{revision[:12]}'
         archive = args.output / f'asterielle-{prefix}-linux-{args.arch}.tar.gz'
@@ -315,7 +286,6 @@ def main():
     parser.add_argument('--runner', action='append', default=[],
                         help='Optional build-time emulator prefix, one argument per use')
     parser.add_argument('--public-version', help='Build from the audited public Alpha tree')
-    parser.add_argument('--decoder',type=lambda path:Path(path).expanduser().resolve())
     parser.add_argument('--opencv',type=lambda path:Path(path).expanduser().resolve())
     parser.add_argument('--opencv-source',type=lambda path:Path(path).expanduser().resolve())
     for option in ('inputs', 'wheels', 'output'):

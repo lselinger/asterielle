@@ -6,6 +6,7 @@ Hardware evidence identifies a tested API scope, never seeds current readings.
 Presentation quality is independent from transport success and connection health.
 """
 import re
+from .alpaca import S30_ALPACA_DRIVERS
 
 EVIDENCE = 'phase-1am-camera1-connection'
 LIMITS = frozenset(('exposuremin', 'exposuremax', 'exposureresolution', 'maxbinx', 'maxbiny'))
@@ -30,7 +31,7 @@ def _fresh_value(properties, member):
 def qualified_wide_camera(record, properties):
     return (wide_camera_identity(record)
             and _fresh_value(properties, 'interfaceversion') == 3
-            and _fresh_value(properties, 'driverversion') == '1.3.1-1')
+            and _fresh_value(properties, 'driverversion') in S30_ALPACA_DRIVERS)
 
 
 def wide_camera_identity(record):
@@ -50,7 +51,8 @@ def project_camera_groups(record, groups):
         group.update(interface_role=role, role_source='management_inventory' if role else 'unidentified',
                      read_only_qualification='qualified' if number == 1 and qualified_wide_camera(record, props)
                      else 'advertised_unverified',
-                     qualification_evidence=EVIDENCE if number == 1 and qualified_wide_camera(record, props) else None)
+                     qualification_evidence=(EVIDENCE if _fresh_value(props, 'driverversion') == '1.3.1-1'
+                         else 'clean-horizon-camera1-readback') if number == 1 and qualified_wide_camera(record, props) else None)
         uncertain_temperature = (record.get('source') == 'alpaca' and number == 1
                                  and (record.get('model_key') == 's30-pro'
                                       or record.get('alpaca', {}).get('model') == 'Seestar S30 Pro'))

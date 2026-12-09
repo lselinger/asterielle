@@ -163,6 +163,10 @@ async function json(url) {
 }
 
 async function poll() {
+  const contextId=live.context()?.simulator_device_id;
+  if(contextId&&deviceStates.has(contextId)&&contextId!==selectedDeviceId){
+   selectedDeviceId=contextId;$('device-selector').value=contextId;generation++;
+  }
   if(live.active()||!selectedDeviceId)return;
   const requestGeneration = generation;
   const deviceId = selectedDeviceId;
@@ -205,7 +209,8 @@ async function start() {
     }));
     $('scenario').disabled = false;
     $('scenario').value = deviceStates.get(selectedDeviceId).scenario;
-    $('device-selector').disabled = false;
+    $('device-selector').disabled = true;
+    $('device-selector').closest('.scenario-field').hidden=true;
     const refreshSelection = () => {
       generation++;
       $('dashboard').hidden = true;

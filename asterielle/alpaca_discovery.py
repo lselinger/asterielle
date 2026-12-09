@@ -5,7 +5,7 @@ import json
 import socket
 import time
 from .alpaca import AlpacaEndpoint
-from .seestar_protocol import _object
+from .wire_json import _object
 
 
 def discover(*, cancel, socket_factory=None, clock=time.monotonic):

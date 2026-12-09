@@ -3,7 +3,7 @@
 import {sessionFetch as fetch,sessionExpired} from '/browser-session.js';
 import {newBrowserId} from '/browser-id.js';
 import {paintJourney,selectedCandidate,chooseCandidate} from '/connection-journey.js';
-import {preferredMode,rememberMode,telescopeStatus} from '/observatory-preferences.js';
+import {telescopeStatus} from '/observatory-preferences.js';
 import {paintEquipment,describeOwnership} from '/equipment-status.js';
 import {renderLive} from '/observatory.js';
 import {sampleAge} from '/sample-age.js';
@@ -16,7 +16,7 @@ const cameraStates = ['Idle','Waiting','Exposing','Reading','Downloading','Error
 const $ = id => document.getElementById(id);
 const write = (id,value) => {if($(id).textContent!==value)$(id).textContent=value;};
 export function createLiveDashboard(modeChanged) {
-  let mode='simulator', data=null, selected=null, token=null, pending=false, poll=null,polling=false, request=0,actionError='',uncertainAction=false,fetchedAt=performance.now(),optionsSignature='',readError='';
+  let mode='live', data=null, selected=null, token=null, pending=false, poll=null,polling=false, request=0,actionError='',uncertainAction=false,fetchedAt=performance.now(),optionsSignature='',readError='';
   const profile=()=>data?.devices.find(d=>d.id===selected&&d.source==='alpaca');
   const active=()=>mode==='live';
   let userConfig=window.OpenSeestarConfig,availabilityStarted=false;
@@ -37,7 +37,6 @@ export function createLiveDashboard(modeChanged) {
   }
   async function restoreExperience(){
     if(!data||!userConfig?.completed)return;
-    if(preferredMode(userConfig.welcome_mode||'simulator')==='live')enterLive();
     if(active()&&userConfig.check_availability&&userConfig.welcome_mode==='live'&&!availabilityStarted&&profile()&&!profile()?.observatory?.active&&!busy()){
       availabilityStarted=true;await sendAction({action:'availability_observatory',id:selected});
     }
@@ -48,16 +47,21 @@ export function createLiveDashboard(modeChanged) {
   const busy=()=>document.body.dataset.versionMismatch==='true'||pending||data?.observe_control?.busy||data?.observatory_operation?.state==='running'||data?.live_operation?.state==='running'||['running','cancelling'].includes(data?.alpaca_setup?.state);
   function readingText(p) {
     if(!p)return 'Unavailable · not read';
-    if(p.state!=='available')return ({stale:'Stale · refresh required',unsupported:'Unsupported by this interface',connection_required:'Unavailable · interface not connected',unverified:'Unverified · reverify profile'})[p.state]||'Unavailable · not read';
+    if(!['available','cached'].includes(p.state))return ({not_verified:'Not yet read or verified',unavailable:'Temporarily unavailable',stale:'Stale · refresh required',unsupported:'Unsupported by this interface',connection_required:'Unavailable · interface not connected',unverified:'Unverified · reverify profile'})[p.state]||'Unavailable · not read';
     const source=p.source==='synthetic_fixture'?'SIMULATED FIXTURE':'native Alpaca';
     let value=p.value;
     if(typeof value==='boolean')value=value?'Yes':'No';
     return `${value}${p.unit?' '+p.unit:''} · ${source} · ${p.age_seconds}s ago`;
   }
   function paint() {
-    const current=profile();document.dispatchEvent(new CustomEvent('openseestar:source',{detail:{simulation:!active(),name:current?.name,state:telescopeStatus(current,data?.live_view)}}));
+    const current=profile();document.dispatchEvent(new CustomEvent('openseestar:source',{detail:{simulation:!active(),name:current?.name,state:telescopeStatus(current,data?.observe_control||data?.live_view)}}));
     if(sessionExpired()){write('connection-banner','Browser sign-in is no longer accepted. Sign in again; no operation will be replayed.');$('connection-banner').hidden=false;return;}
-    if(!active()){placeExistingPreview(false);$('preview-tools').hidden=true;paintJourney(data,profile(),busy(),false);paintConsumer(profile());paintConsole(profile(),data,busy(),0,sendAction,false);return;}
+    if(!active()){
+     const key=data?.operating_context?.simulator_model;
+     const simulated=key?{id:'simulator',source:'simulated',model_key:key,model_name:data.operating_context.simulator_name,name:data.operating_context.simulator_name,simulated_site:data.operating_context.simulated_site}:null;
+     placeExistingPreview(false);$('preview-tools').hidden=true;paintJourney(data,profile(),busy(),false);
+     paintConsumer(profile());paintConsole(simulated,data,busy(),0,sendAction,false);return;
+    }
     write('workspace-mode-caption','Live Telescope · v0.1');
     const p=profile(),b=p?.dashboard?structuredClone(p.dashboard):null,link=b?.link;
     const elapsed=Math.max(0,(performance.now()-fetchedAt)/1000);
@@ -102,16 +106,22 @@ export function createLiveDashboard(modeChanged) {
     const reasons={owner_lease_expired_or_context_lost:'The local backend lease expired or its context changed. A true readback cannot restore ownership; no takeover or automatic disconnect.',previous_session_unreconciled:'The backend restarted with an unresolved connection. Saved profiles and markers cannot restore ownership.',unowned_telescope_connection:'The telescope reports connected, but its owner is unknown. Read-only equipment checks may continue without changing either link.'};
     write('live-action-status',actionError||(busy()?'Operation pending. No duplicate requests will be sent.':link.error?`${reasons[link.error]||link.error}${link.error_number!==null?' · Alpaca ErrorNumber '+link.error_number:''}. Check the telescope; use Check connection for read-only reconciliation. No automatic retry.`:'Individual checks pause automatic observation. Use the Observatory connection bar for a unified session.'));
     write('telescope-title',p.name);write('device-model',p.model_name);write('backend',`${p.ip}:${p.port} · native Alpaca · ${b.link.source}`);
-    const groups=b.telemetry.groups, mount=groups.find(g=>g.device_type==='telescope'&&g.number===0),props=mount?.properties||{};
+    const shared=p.inspection;
+    const groups=shared.groups, mount=groups.find(g=>g.device_type==='telescope'&&g.number===0),props=mount?.properties||{};
     write('camera-profile','Camera interfaces have independent connection checks; no exposure or image request is sent.');
-    const rows=[['Tracking',readingText(props.tracking)],['Right ascension',readingText(props.rightascension)],['Declination',readingText(props.declination)],['Slewing',readingText(props.slewing)],['AtPark',readingText(props.atpark)],['EquatorialSystem',props.equatorialsystem?.state==='available'?`${props.equatorialsystem.value} · ${systems[props.equatorialsystem.value]}`:readingText(props.equatorialsystem)],['Battery','Unavailable · no confirmed source'],['Free storage','Unavailable · no confirmed source'],['Ambient temperature','Unavailable · no confirmed source']];
+    const rows=[['Tracking',readingText(props.tracking)],['Right ascension',readingText(props.rightascension)],['Declination',readingText(props.declination)],['Slewing',readingText(props.slewing)],['AtPark',readingText(props.atpark)],['EquatorialSystem',['available','cached'].includes(props.equatorialsystem?.state)?`${props.equatorialsystem.value} · ${systems[props.equatorialsystem.value]}`:readingText(props.equatorialsystem)]];
+    rows.splice(3,0,['Altitude',readingText(props.altitude)],['Azimuth',readingText(props.azimuth)]);
+    const capacity=data.storage?.telescope;
+    if(capacity?.state==='available')rows.push(['Telescope storage',`${(capacity.available_bytes/1024**3).toFixed(1)} GiB available · SMB image share`]);
     for(const g of groups.filter(g=>g.device_type==='camera')){
       const c=g.properties.camerastate;rows.push([g.name+' · acquisition',c?.state==='available'?`${cameraStates[c.value]} · ${readingText(c)}`:readingText(c)]);
       rows.push([g.name+' · CCD temperature',readingText(g.properties.ccdtemperature)]);
     }
     $('telemetry').replaceChildren(...rows.map(([name,value])=>{const row=document.createElement('div'),dt=document.createElement('dt'),dd=document.createElement('dd');dt.textContent=name;dd.textContent=value;row.append(dt,dd);return row;}));
-    write('telemetry-freshness',mount?.freshness?.toUpperCase()||'NOT READ');
-    write('telemetry-time',`Source: ${mount?.source||'not observed'} · last successful reading ${mount?.last_success_at||'none'}. Values expire after 30 seconds; AtPark does not verify arm position.`);
+    const latest=Object.values(props).map(p=>p.last_success).filter(Boolean)
+      .sort((a,b)=>b.received_at.localeCompare(a.received_at))[0];
+    write('telemetry-freshness',Object.values(props).some(p=>p.state==='available')?'CURRENT':latest?'HISTORICAL':'NOT READ');
+    write('telemetry-time',latest?`Last mount reading · ${latest.source==='synthetic_fixture'?'Synthetic fixture':'Onboard Alpaca'} · ${latest.received_at}`:'No successful mount reading yet.');
     write('preview-title','No live preview');write('preview-provenance','NO LIVE IMAGE');$('preview').hidden=true;$('preview-warning').hidden=true;$('preview-empty').hidden=false;
     $('preview').parentElement.classList.add('unavailable');document.querySelector('.watermark').hidden=true;
     write('preview-reason','No camera image yet. Plan your next target while live image capture is being integrated.');write('preview-kind','Image unavailable');write('preview-camera','No synthetic image substituted');write('preview-freshness','UNAVAILABLE');write('preview-time','No genuine capture timestamp.');
@@ -126,7 +136,7 @@ export function createLiveDashboard(modeChanged) {
       item.append(stamp,message);return item;
     }));
     document.querySelector('.activity-panel .tag').textContent='APPLICATION LINK LOG';document.querySelector('.fixture-clock span').textContent='Latest link observation';write('clock',link.observed_at||'Not observed');
-    write('live-diagnostics',JSON.stringify(p.preview?{...b,preview:p.preview}:b,null,2));$('dashboard').dataset.deviceId=p.id;$('dashboard').hidden=false;
+    write('live-diagnostics',JSON.stringify({link:b.link,telemetry:shared,fields:p.device_telemetry?.fields,preview:p.preview},null,2));$('dashboard').dataset.deviceId=p.id;$('dashboard').hidden=false;
     renderLive(p,data,busy(),uncertainAction,actionError);paintExistingPreview(p,busy(),elapsed);paintJourney(data,p,busy(),true);paintConsumer(p);paintConsole(p,data,busy(),elapsed,sendAction,true,readError);
   }
   async function sendAction(value){
@@ -145,19 +155,23 @@ export function createLiveDashboard(modeChanged) {
     const result=await response.json();if(!response.ok)throw new Error(result.error||'Local telescope service unavailable');
     if(generation!==request)return;
     if(!Array.isArray(result.devices))throw new Error('Invalid local inventory');data=result;fetchedAt=performance.now();uncertainAction=false;
-    if(['connect_discovered','observe_discovered'].includes(value?.action)&&result.devices.some(d=>d.source==='alpaca'&&d.id===result.selected_id))selected=result.selected_id;
-    if(!profile())selected=result.devices.find(d=>d.source==='alpaca'&&d.observatory?.active)?.id||result.devices.find(d=>d.source==='alpaca'&&d.id===result.selected_id)?.id||result.devices.find(d=>d.source==='alpaca'&&d.id===result.live_operation?.record_id)?.id||result.devices.find(d=>d.source==='alpaca')?.id||null;
-    if(selected&&data.observe_control?.profile_id===selected)enterLive();
+    const liveProfiles=result.devices.filter(d=>d.source==='alpaca');
+    selected=result.observe_control?.profile_id||liveProfiles.find(d=>d.observatory?.active)?.id||
+     liveProfiles.find(d=>d.id===result.selected_id)?.id||null;
+    applyMode(result.operating_context?.mode||'live');
     paint();
     if(active()&&busy()&&!poll){const until=performance.now()+(data?.observatory_operation?.action==='session_acquire'?245000:160000);poll=setInterval(async()=>{if(polling)return;if(performance.now()>until){clearInterval(poll);poll=null;write('live-action-status','Local operation outcome unavailable. Reload/check explicitly; no hardware retry.');return;}polling=true;try{await load();}catch{clearInterval(poll);poll=null;}finally{polling=false;}},400);}
     if(!busy()&&poll){clearInterval(poll);poll=null;}
     return result;
   }
-  $('operating-mode').addEventListener('change',async()=>{
-    if($('operating-mode').value==='simulator'&&(busy()||uncertainAction||data?.live_reset_blocked)){$('operating-mode').value=mode;write('live-action-status','Disconnect or resolve uncertain ownership before changing modes.');return;}
-    mode=$('operating-mode').value;rememberMode(mode);$('simulator-connect').hidden=active();$('journey-panel').hidden=!active();document.body.dataset.mode=mode;if(!active()){$('connection-recovery').hidden=true;$('equipment-status').hidden=true;$('motion-preparation').hidden=true;}$('live-controls').hidden=!active();$('simulator-controls').hidden=active();modeChanged();
-    if(active()){try{await load();await register(!document.hidden);await load();}catch{write('connection-banner','Local device service unavailable. No live values or simulated substitute.');}}
-  });
+  document.addEventListener('asterielle:operating-context',()=>load().catch(()=>{}));
+  function applyMode(next){
+    const changed=mode!==next;mode=next;
+    $('simulator-connect').hidden=active();$('journey-panel').hidden=!active();document.body.dataset.mode=mode;
+    if(!active()){$('connection-recovery').hidden=true;$('equipment-status').hidden=true;$('motion-preparation').hidden=true;}
+    $('live-controls').hidden=!active();$('simulator-controls').hidden=active();
+    if(changed)modeChanged();
+  }
   $('live-device-selector').addEventListener('change',async()=>{
     const next=$('live-device-selector').value;
     if(busy()||profileLocked()){$('live-device-selector').value=selected;return;}
@@ -179,10 +193,8 @@ export function createLiveDashboard(modeChanged) {
     }catch{/* Registration expires after 20 seconds. Failure cannot grant ownership. */}finally{registering=false;}
   }
   function enterLive(){
-    if(active())return;
-    mode='live';rememberMode(mode);$('operating-mode').value=mode;document.body.dataset.mode=mode;
-    $('live-controls').hidden=false;$('simulator-controls').hidden=true;$('simulator-connect').hidden=true;
-    modeChanged();paint();register(!document.hidden).then(()=>load()).catch(()=>{});
+    if(!active())location.assign('/observe');
+    else load().catch(()=>{});
   }
   async function primary(){
     if(pending)return;
@@ -252,12 +264,12 @@ export function createLiveDashboard(modeChanged) {
   // Snapshot reads are local only. There is one hardware scheduler in the backend,
   // regardless of how many tabs fetch this cached state.
   setInterval(async()=>{
-    if(!active()||document.hidden||pending||poll||polling)return;
+    if(document.hidden||pending||poll||polling)return;
     polling=true;try{await load();}catch{actionError='Local service unavailable. Readings keep aging; no reconnect attempted.';paint();}finally{polling=false;}
   },2000);
   // Cached-state GET only. This also reveals unresolved server ownership after a page reload.
-  load().then(()=>{if(preferredMode(userConfig?.welcome_mode||'simulator')==='live')enterLive();restoreExperience();if(data?.live_reset_blocked&&!active())write('connection-banner','The local service has an active or uncertain live link. Select Live Telescope to inspect it; no hardware request has been sent.');}).catch(()=>{});
+  load().then(async()=>{await restoreExperience();if(active())await register(!document.hidden);}).catch(()=>{write('connection-banner','Observatory status unavailable.');});
   setInterval(paint,1000);
   window.addEventListener('beforeunload',event=>{if(!sessionExpired()&&(uncertainAction||profile()?.observatory?.safety_stop||busy())){event.preventDefault();event.returnValue='';}});
-  return {active,warning:()=>data?.live_reset_blocked?'The local service has an active or uncertain live link. Select Live Telescope to inspect it. This view remains simulated.':null};
+  return {context:()=>data?.operating_context,active,warning:()=>data?.live_reset_blocked?'The local service has an active or uncertain live link. Select Live Telescope to inspect it. This view remains simulated.':null};
 }

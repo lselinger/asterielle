@@ -16,6 +16,7 @@ from urllib.parse import urlencode
 from .alpaca import AlpacaDevice, AlpacaEndpoint, AlpacaError, HTTPTransport, COMMON, PROPERTIES, _devices, _envelope, _property
 from .alpaca_connection import BASE, ack, utc
 from .config_paths import directory_fd
+from .mount_recovery import s30_alpaca_v3
 
 
 class MotionTransport(HTTPTransport):
@@ -29,6 +30,11 @@ class MotionTransport(HTTPTransport):
         elif command=='slewtocoordinatesasync':
             if set(parameters)!={'RightAscension','Declination'}:raise ValueError('Exact equatorial coordinates required')
             validate_coordinates(dict(ra_hours=parameters['RightAscension'],dec_degrees=parameters['Declination'],frame=1))
+        elif command == 'pulseguide':
+            if (set(parameters) != {'Direction','Duration'} or type(parameters['Direction']) is not int
+                    or parameters['Direction'] not in range(4) or type(parameters['Duration']) is not int
+                    or not 1 <= parameters['Duration'] <= 1000):
+                raise ValueError('A single bounded guide pulse is required')
         elif command not in ('abortslew', 'unpark') or parameters:raise ValueError('Unsupported pointing command')
         return self._exchange(endpoint,'PUT',BASE+command,timeout,urlencode(dict(ClientID=4262,ClientTransactionID=transaction,**parameters)))
 
@@ -43,7 +49,7 @@ class MotionTransport(HTTPTransport):
 
 
 class Motion:
-    def __init__(self, service, *, transport_factory=MotionTransport,native_process_factory=None,native_command_factory=None):
+    def __init__(self, service, *, transport_factory=MotionTransport):
         self.service, self.factory = service, transport_factory
         self.marker = service.directory/'motion-session.json'
         self.state = dict(phase='idle', profile_id=None, command=None, error=None,
@@ -57,9 +63,6 @@ class Motion:
         self.abort_thread=None;self.abort_receipt=None
         self.pointing_dispatch = Lock()
         self.pointing_receipts=[]
-        self.native_process_factory=native_process_factory;self.native_command_factory=native_command_factory
-        self.native_process=None;self.native_cancel_requested=Event()
-        self.native_cancel_delivered=False
         if self.marker.exists() or self.marker.is_symlink():
             self.state.update(phase='uncertain',error='previous_motion_unreconciled')
 
@@ -68,11 +71,7 @@ class Motion:
 
     def view(self):
         state = deepcopy(self.state)
-        if state['phase'] != 'uncertain' or state['command'] not in ('manual_axis', 'open_arm'):
-            state.pop('native_mount_witness', None)
         return dict(enabled=self.service.experimental_motion,pointing_enabled=getattr(self.service,'supervised_pointing',False),
-                    native_initialization_enabled=getattr(self.service,'supervised_pointing',False) and self.service.experimental_motion
-                    and not getattr(self.service,'independent_pointing_proof',False),
                     independent_pointing_proof=getattr(self.service,'independent_pointing_proof',False),
                     indoor_pointing_proof=getattr(self.service,'indoor_pointing_proof',False),
                     pointing_preparation=deepcopy(self.pointing_preparation),pointing_used=self.pointing_used,
@@ -130,7 +129,7 @@ class Motion:
 
     def reconcile_released(self, record, *, cancelled):
         """Reconcile a previous local arm/joystick motion after a verified folded reboot."""
-        from .mount_recovery import stationary_pose
+        from .mount_recovery import stationary_pose, verify_manual_driver
         from .survey import AxisPulse
 
         service, key = self.service, record['id']
@@ -150,8 +149,9 @@ class Motion:
         probe = None
         try:
             probe = AxisPulse(endpoint, factory=self.factory)
-            observed = probe.identity()
-            if set(observed) != inventory or probe.get('telescope', 0, 'driverversion') != '1.3.1-1':
+            driver = verify_manual_driver(probe)
+            observed = probe.identity(driver=driver)
+            if set(observed) != inventory:
                 raise PermissionError('Telescope identity changed. The previous movement is still unresolved.')
 
             def released_pose():
@@ -184,21 +184,6 @@ class Motion:
                     self.state['history'] = probe.rows
                 service._end_hardware()
 
-    def _read_uncertain_mount(self, record, error):
-        from .mount_recovery import MountStopUnverified
-        from .native_mount_witness import native_mount_witness
-
-        missing = (isinstance(error, MountStopUnverified) and error.missing_readback
-                   or isinstance(error, OSError) and not isinstance(error, PermissionError))
-        if not missing or self.service._stopped:
-            return
-        # This witness neither adopts the other transport nor clears its guard.
-        witness = native_mount_witness(record, self.service.directory)
-        with self.service.lock:
-            if (self.state['phase'] == 'uncertain' and self.state['profile_id'] == record['id']
-                    and self.state['command'] in ('manual_axis', 'open_arm')):
-                self.state['native_mount_witness'] = witness
-
     def deploy_arm(self, adapter):
         from threading import current_thread
         from .arm_deployment import ArmDeployment
@@ -213,8 +198,7 @@ class Motion:
                 raise PermissionError('Arm preparation requires the owning idle Observe worker.')
             service._begin_hardware()
             self.state.update(phase='executing',kind='stage_b',profile_id=adapter.key,command='open_arm',
-                              verification=None,physically_confirmed=False,logical_complete=False,error=None,history=[],
-                              native_mount_witness=None)
+                              verification=None,physically_confirmed=False,logical_complete=False,error=None,history=[])
         marked = False
         def mark():
             nonlocal marked
@@ -236,8 +220,6 @@ class Motion:
         except Exception as error:
             with service.lock:
                 self.state.update(phase='uncertain' if marked else 'preflight_failed',error=str(error))
-            if marked:
-                self._read_uncertain_mount(record, error)
             raise
         finally:
             with service.lock:
@@ -272,7 +254,6 @@ class Motion:
             if not detached:
                 return self._check_owned_stop(observing, endpoint, owned)
         except (OSError, RuntimeError, ValueError) as error:
-            self._read_uncertain_mount(adapter.record, error)
             raise
         finally:
             with service.lock:
@@ -284,16 +265,19 @@ class Motion:
     def _check_owned_stop(self, observing, endpoint, owned):
         from .arm_deployment import ArmDeployment
         from .axis_steering import AxisSteering, SteeringIntent
+        from .mount_recovery import verify_manual_driver
 
         arm = self.state['command'] == 'open_arm'
         if arm:
             worker = ArmDeployment(endpoint, stop=observing.stop, owned=owned, progress=lambda _: None)
-            worker.identity()
+            verify_manual_driver(worker, verify_identity=True)
             pose = worker.settled(None)
         else:
+            record = observing.adapter.record
             worker = AxisSteering(endpoint, stop=observing.stop, intent=SteeringIntent(''),
-                                  owned=owned, position=lambda _: None)
-            worker.identity()
+                                  owned=owned, position=lambda _: None,
+                                  keep_idle_camera=self.service._equipment.owner('camera',0).owns(record))
+            verify_manual_driver(worker, verify_identity=True)
             pose = worker.settle()
         with self.service.lock:
             if not owned():
@@ -303,24 +287,25 @@ class Motion:
                               verification='two_stationary_encoder_readbacks')
         return pose
 
-    def steer(self, adapter, intent):
+    def steer(self, adapter, intent, *, keep_idle_camera=False, keep_idle_wide=False):
         from threading import current_thread
         from .axis_steering import AxisSteering
-        from .native_joystick_control import NativeJoystickControl
-        from .native_signer import credential_configured
 
         service = self.service
         observing = service.immediate_observing
         record = adapter.record
+        expected = [('telescope', 0), ('camera', 0)] if keep_idle_camera else [('telescope', 0)]
+        if keep_idle_wide:
+            expected.append(('camera',1))
         with service.lock:
             if (observing.adapter is not adapter or observing.worker is not current_thread()
                     or observing.state['phase'] != 'nudging' or self.unsafe() or service._session.safety
                     or record['model_key'] != 's30-pro'
-                    or service._session.owned(record) != [('telescope', 0)]):
+                    or service._session.owned(record) != expected):
                 raise PermissionError('Steering requires the owning idle Observe worker.')
             service._begin_hardware()
             self.state.update(phase='executing', kind='stage_b', profile_id=adapter.key,
-                              command='manual_axis', error=None, history=[], native_mount_witness=None,
+                              command='manual_axis', error=None, history=[],
                               after=None, verification=None, api_accepted=False, logical_complete=False,
                               physically_confirmed=False)
         marked = False
@@ -329,6 +314,9 @@ class Motion:
             nonlocal marked
             if not service._live.owns(record):
                 raise PermissionError('Telescope control changed hands.')
+            if any(not service._equipment.owner('camera',number).owns(record)
+                   for kind,number in expected if kind == 'camera'):
+                raise PermissionError('Camera control changed hands before steering.')
             self._mark(adapter.key, 'manual_axis')
             marked = True
 
@@ -339,48 +327,35 @@ class Motion:
             observing.publish(steering_position={key: pose[key] for key in ('altitude', 'azimuth')},
                               status='Steering mount')
 
+        def readback(kind, number, member, value, stamp, fixture):
+            if type(fixture) is not bool or not service.lock.acquire(blocking=False):
+                return
+            try:
+                service._inspector.record_readback(record,kind,number,member,value,stamp,
+                    'synthetic_fixture' if fixture else 'native_http_observation')
+            finally:
+                service.lock.release()
+
         worker = AxisSteering(AlpacaEndpoint(record['ip'], record['port']), stop=observing.stop,
-                              intent=intent, owned=owned, position=position)
-        history = []
+                              intent=intent, owned=owned, position=position,
+                              keep_idle_camera=keep_idle_camera, keep_idle_wide=keep_idle_wide, readback=readback)
         try:
             pose = None
-            if credential_configured(service.directory, host=record['ip']) and intent.read() is not None:
-                try:
-                    command = service._native_arm.command_factory('timed-steering', record['ip'])
-                except (OSError, ValueError, RuntimeError):
-                    command = None
-                if command is not None:
-                    if worker.get('telescope', 0, 'driverversion') != '1.3.1-1':
-                        raise PermissionError('Steering rates are unqualified for this telescope driver.')
-                    start = worker.pose_checked()
-                    if start['slewing']:
-                        raise PermissionError('Wait for the mount to stop before steering.')
-                    native = NativeJoystickControl(command, start=start, intent=intent, owned=owned,
-                                                   stop=observing.stop, position=position)
-                    history = native.rows
-                    pose = native.run(mark)
-            if pose is None:
-                pose = worker.run(mark)
+            pose = worker.run(mark)
             if marked:
                 self._clear()
-            native_stop = next((entry for entry in reversed(history) if entry.get('phase') == 'stop'), {})
-            evidence = None
-            if native_stop.get('stationary_verified'):
-                evidence = 'fresh_native_stationary_encoder_readbacks'
-            elif marked and not native_stop:
-                evidence = 'two_stationary_encoder_readbacks'
+            evidence = 'two_stationary_encoder_readbacks' if marked else None
             with service.lock:
                 self.state.update(phase='complete', after=pose, verification=evidence)
         except Exception as error:
             with service.lock:
                 self.state.update(phase='uncertain' if marked else 'preflight_failed', error=str(error))
-            if marked:
-                self._read_uncertain_mount(record, error)
             raise
         finally:
             with service.lock:
-                self.state['history'] = worker.rows + history
+                self.state['history'] = worker.rows
                 service._end_hardware()
+        return pose
 
     def nudge(self, adapter, axis, degrees):
         from threading import current_thread
@@ -432,8 +407,7 @@ class Motion:
         if action.startswith('motion_pointing_'):return self._pointing_action(value)
         fields = {'motion_prepare':{'action','id','command'},'motion_execute':{'action','id','confirmation'},
                   'motion_confirm':{'action','id','observation'},'motion_cancel':{'action','id'},
-                  'motion_reconcile':{'action','id','observation','confirmed'},
-                  'motion_reconcile_native':{'action','id'}}
+                  'motion_reconcile':{'action','id','observation','confirmed'}}
         if action not in fields or set(value)!=fields[action]:raise ValueError('Exact experimental motion action required')
         with self.service.lock:
             s = self.state
@@ -454,21 +428,18 @@ class Motion:
                         or value['id'] != field_recovery.key or action != 'motion_reconcile'
                         or s.get('kind') != 'pointing' or value.get('observation') != 'encoder_stationary'):
                     raise PermissionError('Independent Stop recovery requires its owning Observe worker.')
-            if field_stow is None and not self.service.experimental_motion and action not in ('motion_reconcile','motion_reconcile_native'):raise PermissionError('Experimental motion is disabled')
+            if field_stow is None and not self.service.experimental_motion and action != 'motion_reconcile':raise PermissionError('Experimental motion is disabled')
             if self.stopped or self.service._stopped or self.service._resetting:raise RuntimeError('Service unavailable')
             if self.abort_thread and self.abort_thread.is_alive():raise RuntimeError('Wait for the pending abort receipt before another motion action')
             record = deepcopy(self.service._record(value['id']))
             if record['source']!='alpaca':raise PermissionError('Native Alpaca profile required')
-            if action in ('motion_reconcile','motion_reconcile_native'):
-                native_recovery = action=='motion_reconcile_native'
+            if action == 'motion_reconcile':
                 encoder_only = ((field_recovery is not None or getattr(self.service, 'indoor_pointing_proof', False))
                                 and value.get('observation') == 'encoder_stationary')
-                if ((not native_recovery and (value['confirmed'] is not True or (not encoder_only and value['observation'] not in ('arm_stowed_stationary','arm_deployed_stationary'))))
+                if (value['confirmed'] is not True or (not encoder_only and value['observation'] not in ('arm_stowed_stationary','arm_deployed_stationary'))
                         or record.get('model_key')!='s30-pro' or s['phase'] not in ('uncertain','awaiting_observer')
                         or self.service._session.busy() or self.service._live.busy() or self.service._equipment.busy()
-                        or s.get('job') and s['job']['state']=='running'
-                        or native_recovery and (self.service._hardware_lease is not None
-                                                or self.service._scenery_live.state['phase']!='idle')):
+                        or s.get('job') and s['job']['state']=='running'):
                     raise PermissionError('A current stationary-arm observation and unresolved S30 Pro motion record are required')
                 fd=directory_fd(self.service.directory)
                 try:
@@ -479,11 +450,11 @@ class Motion:
                         saved=json.loads(source.read(4097))
                 finally:os.close(fd)
                 if (type(saved) is not dict or saved!={'schema_version':1,'profile_id':record['id'],'command':saved.get('command')}
-                        or type(saved['schema_version']) is not int or saved['command'] not in (('native_initialization',) if native_recovery else ('park','unpark','open_arm','manual_axis','target_goto','tracking_on','tracking_off'))):
+                        or type(saved['schema_version']) is not int or saved['command'] not in ('park','unpark','open_arm','manual_axis','target_goto','tracking_on','tracking_off')):
                     raise PermissionError('Motion record differs; no reconciliation requests sent')
                 self.service._begin_hardware()
                 s.update(phase='reconciling',profile_id=record['id'],command=saved['command'],error=None,
-                         kind='pointing' if saved['command'] in ('target_goto','tracking_on','tracking_off','native_initialization') else 'stage_b',
+                         kind='pointing' if saved['command'] in ('target_goto','tracking_on','tracking_off') else 'stage_b',
                          api_accepted=False,logical_complete=False,physically_confirmed=False,
                          reconciliation_observation=value.get('observation'),encoder_recovery=encoder_only,history=[],
                          before=None,after=None,verification=None,
@@ -571,19 +542,9 @@ class Motion:
                 s['job']['requests']=count
         try:
             transport=self.factory()
-            if action=='motion_reconcile_native':
-                if query('interfaceversion')!=3 or query('driverversion')!='1.3.1-1':
-                    raise AlpacaError('unqualified_reconciliation_driver')
-                if query('slewing') is not False or query('tracking') is not False:
-                    raise AlpacaError('activity_during_reconciliation')
-                checked = self._native_idle_recovery(record)
-                if query('slewing') is not False or query('tracking') is not False or self.cancel.is_set():
-                    raise AlpacaError('activity_during_reconciliation')
-                self._clear()
-                s.update(phase='reconciled',error=None,reconciled_at=utc(),
-                         reconciliation=dict(source='native_and_alpaca_readback',**checked))
-            elif action=='motion_reconcile':
-                if query('interfaceversion')!=3 or query('driverversion')!='1.3.1-1':raise AlpacaError('unqualified_reconciliation_driver')
+            if action=='motion_reconcile':
+                interface = query('interfaceversion')
+                if not s30_alpaca_v3(query('driverversion'), interface):raise AlpacaError('unqualified_reconciliation_driver')
                 if query('connected') is not True:raise AlpacaError('connection_lost')
                 if query('tracking') is not False or query('slewing') is not False:raise AlpacaError('activity_during_reconciliation')
                 home=query('athome');parked=query('atpark')
@@ -599,17 +560,16 @@ class Motion:
                             or query('tracking') is not False or query('athome') is not home
                             or abs(query('altitude')-altitude)>.1):
                         raise AlpacaError('stationary_encoder_evidence_unverified')
-                elif s['command'] in ('target_goto','tracking_on','tracking_off') and getattr(self.service,'independent_pointing_proof',False):
+                elif s['command'] in ('target_goto','tracking_on','tracking_off','guide_pulse'):
+                    if query('alignmentmode') != 0:
+                        raise AlpacaError('stationary_recovery_requires_altaz')
                     altitude = query('altitude')
                     stowed = s['reconciliation_observation'] == 'arm_stowed_stationary'
                     if home is not stowed or not ((-90 <= altitude <= -89) if stowed else (0 <= altitude <= 80)):
                         raise AlpacaError('physical_observation_and_home_readback_differ')
-                elif s['command'] in ('target_goto','tracking_on','tracking_off'):
-                    native=self.service._native_arm.state
-                    if (native.get('profile_id')!=record['id'] or not 0<=time.time()-native.get('observed_epoch',0)<30
-                            or (native.get('native_state') or {}).get('tracking') is not False
-                            or native['native_state'].get('close') is not (s['reconciliation_observation']=='arm_stowed_stationary')):
-                        raise AlpacaError('fresh_native_pose_and_matching_observation_required')
+                    if (self.cancel.wait(.35) or query('slewing') or query('tracking')
+                            or abs(query('altitude')-altitude)>.1):
+                        raise AlpacaError('stationary_encoder_evidence_unverified')
                 elif home is not (s['reconciliation_observation']=='arm_stowed_stationary'):
                     raise AlpacaError('physical_observation_and_home_readback_differ')
                 if self.cancel.is_set():raise AlpacaError('operator_stop_no_motor_abort_sent')
@@ -664,46 +624,11 @@ class Motion:
                 s['job'].update(state='complete',finished_at=utc(),requests=count)
                 self.state=s
 
-    def _native_idle_recovery(self, record, *, tracking_target=None):
-        """Verify native idle state or a stationary canceled view before stopping tracking."""
-        from pathlib import Path
-        from subprocess import DEVNULL, PIPE, run
-        from .native_arm_control import provider_command
-        command=provider_command('scenery-readback',record['ip'],directory=self.service.directory)
-        worker=run(command,cwd=Path(__file__).resolve().parent.parent,stdin=DEVNULL,stdout=PIPE,
-                   stderr=DEVNULL,text=True,timeout=28,check=True)
-        result=next((row.get('result',{}) for line in worker.stdout.splitlines()
-                     if (row:=json.loads(line)).get('type')=='result'),{})
-        if result.get('outcome')!='OBSERVED' or result.get('qualified_firmware') is not True:
-            raise AlpacaError('native_idle_readback_unverified')
-        raw=result.get('readings',{})
-        def read(key):
-            item=raw.get(key,{}).get('result')
-            if type(item) is not dict:
-                raise AlpacaError('native_idle_readback_unverified')
-            return item
-        first,last=[read(key).get('mount') for key in ('device_before','device_after')]
-        if (not all(isinstance(m,dict) and type(m.get('tracking')) is bool and m.get('move_type')=='none'
-                    and type(m.get('close')) is bool and type(m.get('equ_mode')) is bool for m in (first,last))
-                or any(first[key]!=last[key] for key in ('close','equ_mode','tracking'))
-                or last['tracking'] and tracking_target is None):
-            raise AlpacaError('native_mount_idle_unverified')
-        views=read('view')
-        if set(views)-{'View','SecondView'} or any(
-                not isinstance(view,dict) or view.get('state') not in ('idle','cancel','complete')
-                for view in views.values()) or read('camera').get('state')!='idle':
-            raise AlpacaError('native_view_or_camera_not_idle')
-        if last['tracking']:
-            view=views.get('View',{})
-            if view.get('state')!='cancel' or view.get('mode')!='none' or view.get('target_name')!=tracking_target:
-                raise AlpacaError('native_canceled_target_unverified')
-        return dict(arm_stowed=last['close'],tracking=last['tracking'],equatorial=last['equ_mode'],camera_idle=True)
-
     def _pointing_action(self,value,*,observing=False,equatorial=False,independent_observe=False,correction=None):
         from uuid import uuid4
         action=value['action'];service=self.service
         common={'action','id','supervised','no_other_controller','clearance_confirmed','outdoor_setup_confirmed'}
-        independent = independent_observe or not observing and getattr(service,'independent_pointing_proof',False)
+        independent = True
         indoor = not observing and independent and getattr(service,'indoor_pointing_proof',False)
         setup = 'indoor_setup_confirmed' if indoor else 'outdoor_setup_confirmed'
         common.remove('outdoor_setup_confirmed')
@@ -711,14 +636,12 @@ class Motion:
         fields={'motion_pointing_prepare':common|{'target_id'},
                 'motion_pointing_tracking':common|{'enabled','confirmation'},
                 'motion_pointing_execute':common|{'target_id','review_id','confirmation'},
-                'motion_pointing_initialize':common|{'target_id','review_id','confirmation','native_effects_confirmed'},
+                'motion_pointing_dither':common|{'target_id','direction'},
                 'motion_pointing_stop':{'action','id'},
                 'motion_pointing_confirm':{'action','id','operation_id','observation'}}
         if action not in fields or set(value)!=fields[action]:raise ValueError('Exact attended pointing fields required')
         if correction is not None and (not independent_observe or action not in ('motion_pointing_prepare','motion_pointing_execute')):
             raise PermissionError('Sky correction requires the owning independent pointing worker.')
-        if independent and action == 'motion_pointing_initialize':
-            raise PermissionError('This profile qualifies onboard Alpaca only.')
         with service.lock:
             if equatorial and not observing:raise PermissionError('EQ pointing requires the verified Observe alignment workflow')
             if not observing and (not getattr(service,'supervised_pointing',False) or not service.experimental_motion):
@@ -732,39 +655,18 @@ class Motion:
                         or value['observation']!='stationary_expected_position_no_warning'):
                     raise PermissionError('Matching reported completion and current Human observation required')
                 self._clear();self.state.update(phase='complete',physically_confirmed=True,observed_at=utc())
-                if self.state.get('command')=='native_initialization' and service._live.owns(record):
-                    # Explicit Human confirmation resumes the existing visible-view
-                    # GET observer; no hidden polling or renewed authority is invented.
-                    service._session.automatic=True;service._session.paused=False
                 for receipt in self.pointing_receipts:
-                    if receipt.get('operation_id')==value['operation_id'] and receipt.get('action') in ('motion_pointing_execute','motion_pointing_initialize'):
+                    if receipt.get('operation_id')==value['operation_id'] and receipt.get('action') == 'motion_pointing_execute':
                         receipt.update(physically_confirmed=True,observed_at=self.state['observed_at'])
                 return service.snapshot()
             if action=='motion_pointing_stop':
-                native_stop=self.state.get('command')=='native_initialization'
-                phases=('preparing','executing','observing_target','awaiting_pointing_confirmation','uncertain') if native_stop else ('executing','observing_target','awaiting_pointing_confirmation','uncertain')
-                if (self.state.get('profile_id')!=record['id'] or self.state.get('command') not in ('target_goto','native_initialization')
+                phases=('executing','observing_target','awaiting_pointing_confirmation','uncertain')
+                if (self.state.get('profile_id')!=record['id'] or self.state.get('command') != 'target_goto'
                         or self.state['phase'] not in phases or self.abort_receipt is not None):
                     raise PermissionError('One abort for this pending or uncertain GoTo only')
                 if not service._live.owns(record):raise PermissionError('Mount ownership is unresolved; no abort sent')
                 self.abort_receipt=dict(state='requested',at=utc(),acknowledged=False,operation_id=self.state.get('operation_id'))
                 self.state.update(phase='uncertain',error='operator_abort_completion_unverified')
-                if native_stop:
-                    if (self.state.get('native_result') or {}).get('cancel_requests'):
-                        self.abort_receipt=None;raise PermissionError('The native cancellation allowance was already used')
-                    self.native_cancel_requested.set()
-                    if self.native_process is not None and self.native_process.stdin:
-                        try:
-                            self.native_process.stdin.write('{"cancel":true}\n');self.native_process.stdin.flush();self.native_cancel_delivered=True
-                        except (OSError,ValueError):self.abort_receipt['error']='native_cancel_delivery_unverified'
-                    elif (self.state.get('job') or {}).get('state')!='running':
-                        if service._hardware_lease is not None:raise PermissionError('Another hardware operation is active')
-                        service._begin_hardware()
-                        self.abort_thread=Thread(target=self._native_pointing_abort,args=(record,),daemon=True)
-                        try:self.abort_thread.start()
-                        except Exception:
-                            service._end_hardware();self.abort_receipt['state']='uncertain';raise RuntimeError('Native cancellation worker unavailable') from None
-                    return service.snapshot()
                 self.cancel.set()
                 self.abort_thread=Thread(target=self._pointing_abort,args=(record,),daemon=True)
                 try:self.abort_thread.start()
@@ -778,7 +680,7 @@ class Motion:
             # stopping tracking once the worker confirms both cameras are idle.
             camera_safety_blocks = service._session.safety and not stop_tracking
             if (service._session.busy() or service._live.busy() or service._equipment.busy() or service._equipment.conflict(record['id']) or
-                    service._native_arm.unsafe() or service._native_arm.busy() or camera_safety_blocks or
+                    service.retired_operation_pending() or camera_safety_blocks or
                     service._hardware_lease is not None or (self.state.get('job') or {}).get('state')=='running'):
                 raise PermissionError('Finish or reconcile the active equipment operation first')
             if not service._live.owns(record):raise PermissionError('A current backend-owned mount connection is required')
@@ -795,10 +697,14 @@ class Motion:
             elif action=='motion_pointing_prepare':
                 if self.pointing_used and not observing:raise PermissionError('This backend GoTo allowance is consumed')
                 command='target_goto';self.pointing_preparation=None
+            elif action == 'motion_pointing_dither':
+                if (not independent_observe or not observing or equatorial
+                        or type(value['direction']) is not int or value['direction'] not in range(4)):
+                    raise PermissionError('Dither requires a verified independent Alt/Az observation.')
+                command = 'guide_pulse'
             else:
                 prepared=self.pointing_preparation
-                initialization=action=='motion_pointing_initialize'
-                expected_confirmation = 'ONE NATIVE INITIALIZATION' if initialization else 'ONE SUPERVISED GOTO'
+                expected_confirmation = 'ONE SUPERVISED GOTO'
                 if indoor and action=='motion_pointing_execute' and value['confirmation']=='ONE DIRECT INDOOR GOTO':
                     expected_confirmation = 'ONE DIRECT INDOOR GOTO'
                 if (self.pointing_used and not observing or not prepared or prepared['profile_id']!=record['id'] or
@@ -806,19 +712,14 @@ class Motion:
                         value['target_id']!=prepared['target_id'] or value['review_id']!=prepared['id'] or
                         time.monotonic()-prepared['created_mono']>=60 or value['confirmation']!=expected_confirmation):
                     raise PermissionError('Fresh matching target review and exact one-GoTo confirmation required')
-                if initialization and value['native_effects_confirmed'] is not True:
-                    raise PermissionError('Explicit native movement/internal imaging/settings/cancel consent required')
-                command='native_initialization' if initialization else 'target_goto'
+                command='target_goto'
             service._begin_hardware();service._session.paused=True;service._session.automatic=False
             self.cancel=Event();self.abort_receipt=None
-            self.native_cancel_requested=Event()
-            self.native_cancel_delivered=False
             previous=deepcopy(self.state.get('previous_pointing_receipt') or self.state) if recovering_off else None
             self.state.update(phase='preparing',profile_id=record['id'],command=command,kind='pointing',previous_pointing_receipt=previous,
                 operation_id=uuid4().hex,error=None,api_accepted=False,logical_complete=False,physically_confirmed=False,
                 equatorial=equatorial,history=[],retained_pointing_marker=recovering_off,before=None,after=None,
                 verification=None,command_coordinates=None,reported_separation_degrees=None,job=dict(state='running',action=action,requests=0,started_at=utc()))
-            self.state.update(native_result=None,native_progress=None)
             self.thread=Thread(target=self._run_pointing,args=(record,deepcopy(value)),kwargs={'observing':observing,'independent_observe':independent_observe,'correction':correction},daemon=True)
             try:self.thread.start()
             except Exception:
@@ -854,33 +755,15 @@ class Motion:
         # An acknowledgement does not prove stopped motion; the original guard
         # remains until explicit stationary readback / Human reconciliation.
 
-    def _native_pointing_abort(self,record):
-        from .native_initialization_control import helper
-        try:
-            if not self.service._live.owns(record):raise AlpacaError('mount_ownership_lost')
-            result=helper(self,record,self.state['native_task'],cancel=True)
-            if (type(result.get('cancel_requests')) is not int or result['cancel_requests']!=1
-                    or result.get('start_requests')!=0 or result.get('settings_requests')!=0):
-                raise AlpacaError('native_cancel_receipt_unverified')
-            with self.service.lock:
-                receipt=result.get('cancel_receipt') or {}
-                self.abort_receipt.update(state='acknowledged' if receipt.get('acknowledged') is True else 'uncertain',
-                                          acknowledged=receipt.get('acknowledged') is True,result=result,received_at=utc())
-        except Exception:
-            with self.service.lock:self.abort_receipt.update(state='uncertain',error='native_cancel_outcome_unverified')
-        finally:
-            with self.service.lock:
-                self.pointing_receipts=(self.pointing_receipts+[dict(action='motion_pointing_stop',command='native_view_cancel',**deepcopy(self.abort_receipt))])[-8:]
-                self.service._end_hardware()
-
     def _run_pointing(self,record,value,*,observing=False,independent_observe=False,correction=None):
         from datetime import datetime,timezone
         from .settings import SettingsStore
-        from .pointing_parameters import outdoor_geometry
+        from .pointing_parameters import outdoor_geometry, safe_catalogue_geometry
         action=value['action'];service=self.service;raw=None;mutated=False;count=0;rows=[]
-        independent = independent_observe or not observing and getattr(service,'independent_pointing_proof',False)
+        independent = True
         indoor = not observing and independent and getattr(service,'indoor_pointing_proof',False)
         direct = action=='motion_pointing_execute' and (independent_observe or indoor and value['confirmation']=='ONE DIRECT INDOOR GOTO')
+        dithering = action == 'motion_pointing_dither'
         deadline=time.monotonic()+(260 if action=='motion_pointing_initialize' else 150 if action=='motion_pointing_execute' else 45)
         endpoint=AlpacaEndpoint(record['ip'],record['port'])
         def publish(**changes):
@@ -936,7 +819,11 @@ class Motion:
             if not advertised or advertised.name!=expected or not advertised.name.startswith('Seestar S30 Pro'):raise AlpacaError('pointing_identity_changed')
             versions=request('/management/apiversions',management=True)
             if type(versions) is not list or any(type(v) is not int for v in versions) or 1 not in versions:raise AlpacaError('pointing_api_changed')
-            if request('interfaceversion')!=3 or request('driverversion')!='1.3.1-1':raise AlpacaError('pointing_driver_changed')
+            interface = request('interfaceversion')
+            driver = request('driverversion')
+            if (not s30_alpaca_v3(driver, interface)
+                    or driver != '1.3.1-1' and (not (independent_observe or indoor) or self.state.get('equatorial'))):
+                raise AlpacaError('pointing_driver_changed')
             stopping_tracking=action=='motion_pointing_tracking' and value['enabled'] is False
             members=('connected','slewing','tracking','cansettracking') if stopping_tracking else ('connected','slewing','tracking','atpark','alignmentmode','equatorialsystem','cansettracking','canslewasync')
             baseline={m:request(m) for m in members}
@@ -954,19 +841,11 @@ class Motion:
             for n in (0,1):
                 camera_connected=request('connected',kind='camera',number=n)
                 if camera_connected and request('camerastate',kind='camera',number=n)!=0:raise AlpacaError('pointing_camera_active')
-                if camera_connected and not (action=='motion_pointing_tracking' and value['enabled'] is False):raise AlpacaError('disconnect_cameras_before_pointing_test')
+                if camera_connected and not (stopping_tracking or dithering and n == 0):raise AlpacaError('disconnect_cameras_before_pointing_test')
             publish(before=baseline)
             if stopping_tracking:
                 # Stopping already-established tracking needs no new sky solution.
                 geometry=None
-                if observing and not independent and self.state.get('retained_pointing_marker'):
-                    prior=self.state.get('previous_pointing_receipt') or {}
-                    target=(prior.get('native_task') or {}).get('name')
-                    if prior.get('command')!='native_initialization' or not target:
-                        raise AlpacaError('native_canceled_target_unverified')
-                    basis=self._native_idle_recovery(record,tracking_target=target)
-                    if basis['tracking'] is not baseline['tracking'] or request('slewing') is not False:
-                        raise AlpacaError('activity_during_reconciliation')
             else:
                 if independent:
                     home, altitude = request('athome'), request('altitude')
@@ -985,13 +864,6 @@ class Motion:
                             raise AlpacaError('unpark_capability_unavailable')
                     baseline.update(arm_position=arm_position, altitude=altitude)
                     publish(before=baseline)
-                else:
-                    native=service._native_arm.state
-                    if (native.get('profile_id')!=record['id'] or not native.get('qualified_firmware') or
-                            not 0<=time.time()-native.get('observed_epoch',0)<120 or
-                            (native.get('native_state') or {}).get('close') is not False or
-                            native['native_state'].get('equ_mode') is not equatorial):
-                        raise AlpacaError('pointing_requires_recent_native_open_readback')
                 config,_=SettingsStore(service.directory).read()
                 site=next((s for s in config['sites'] if s['id']==config['active_site_id']),None)
                 if not site:raise AlpacaError('pointing_saved_site_required')
@@ -1024,74 +896,51 @@ class Motion:
                     if baseline['arm_position'] != 'away' or baseline['tracking'] is not True:
                         raise AlpacaError('optical_correction_requires_deployed_tracking_mount')
                 geometry=outdoor_geometry(direction,{k:site[k] for k in ('latitude','longitude','elevation_m','timezone')},now)
-                if not (20<=geometry['altitude_degrees']<=80 and geometry['sun_altitude_degrees']<=-6 and geometry['sun_separation_degrees']>=30):
-                    raise AlpacaError('outside_first_outdoor_qualification_envelope')
                 if indoor:
                     azimuth = request('azimuth')
                     delta = (geometry['azimuth_degrees']-azimuth+180)%360-180
-                    if geometry['altitude_degrees'] > 35 or abs(delta) > 25:
+                    if (not 20 <= geometry['altitude_degrees'] <= 35 or abs(delta) > 25
+                            or geometry['sun_separation_degrees'] < 30):
                         raise AlpacaError('outside_indoor_encoder_proof_envelope')
+                elif not safe_catalogue_geometry(geometry):
+                    raise AlpacaError('outside_first_outdoor_qualification_envelope')
                 publish(target_id=target_id,target_name=targets[0]['name'],site_name=site['name'],geometry=geometry,height_context=height_context)
-            if action=='motion_pointing_prepare':
+            if dithering:
+                if (baseline['tracking'] is not True or baseline['arm_position'] != 'away'
+                        or request('canpulseguide') is not True or request('ispulseguiding') is not False):
+                    raise AlpacaError('idle_tracking_required_before_dither')
+                direction = value['direction']
+                rate = request('guideratedeclination' if direction < 2 else 'guideraterightascension')
+                # Target about ten arcseconds at the reported guide rate.
+                duration = round(1000 * (10/3600) / rate) if rate > 0 else 0
+                if not 1 <= duration <= 1000:
+                    raise AlpacaError('reported_guide_rate_unsuitable_for_bounded_dither')
+                self._mark(record['id'], 'guide_pulse')
+                publish(phase='executing', pulse=dict(direction=direction, duration_ms=duration))
+                request('pulseguide', parameters=dict(Direction=direction, Duration=duration))
+                publish(api_accepted=True)
+                if self.cancel.wait(duration / 1000):
+                    raise AlpacaError('operator_stop_completion_unverified')
+                for _ in range(5):
+                    pose = {member: request(member) for member in ('connected','tracking','slewing','ispulseguiding')}
+                    if pose == dict(connected=True, tracking=True, slewing=False, ispulseguiding=False):
+                        if self.cancel.wait(.35):
+                            raise AlpacaError('operator_stop_completion_unverified')
+                        if {member: request(member) for member in pose} == pose:
+                            self._clear()
+                            publish(phase='complete', after=pose, logical_complete=True,
+                                    verification='guide_pulse_finished_tracking_readback')
+                            break
+                    elif not pose['connected'] or not pose['tracking'] or pose['slewing']:
+                        raise AlpacaError('mount_state_changed_during_dither')
+                    if self.cancel.wait(.35):
+                        raise AlpacaError('operator_stop_completion_unverified')
+                else:
+                    raise AlpacaError('guide_pulse_completion_unverified')
+            elif action=='motion_pointing_prepare':
                 from uuid import uuid4
                 with service.lock:self.pointing_preparation=dict(id=uuid4().hex,profile_id=record['id'],target_id=target_id,site_id=site['id'],site=deepcopy(site),created_mono=time.monotonic(),created_at=utc(),geometry=geometry,height_context=height_context,equatorial=equatorial,correction=correction)
                 publish(phase='pointing_prepared',error=None)
-            elif action=='motion_pointing_initialize':
-                if site!=self.pointing_preparation['site'] or time.monotonic()-self.pointing_preparation['created_mono']>=60:
-                    raise AlpacaError('pointing_review_expired_or_site_changed')
-                if baseline['tracking'] is not False:raise AlpacaError('native_initialization_requires_tracking_off')
-                from .pointing_parameters import native_catalogue_coordinates
-                from .native_initialization_control import helper
-                conversion=native_catalogue_coordinates(targets[0],{k:site[k] for k in ('latitude','longitude','elevation_m','timezone')},now)
-                coords=conversion['selection'];task=dict(name=targets[0]['id'],**coords)
-                self.pointing_used=True;self._mark(record['id'],'native_initialization')
-                self._invalidate_pointing(record,('tracking','slewing','rightascension','declination','altitude','azimuth'))
-                with service.lock:
-                    service._native_arm.state.update(observed_epoch=0,observed_at=None)
-                publish(phase='executing',native_task=task,command_coordinates=conversion)
-                result=helper(self,record,task,publish=publish);publish(native_result=result)
-                counters=('start_requests','settings_requests','cancel_requests','preview_stop_requests')
-                if any(type(result.get(k)) is not int or not 0<=result[k]<=(2 if k=='settings_requests' else 1) for k in counters):
-                    raise AlpacaError('native_initialization_receipt_invalid')
-                mutated=bool(result['start_requests'] or result['settings_requests'])
-                if result.get('cancel_requests'):
-                    receipt=result.get('cancel_receipt') or {}
-                    self.abort_receipt=dict(state='acknowledged' if receipt.get('acknowledged') is True else 'uncertain',
-                                           acknowledged=receipt.get('acknowledged') is True,result=deepcopy(receipt))
-                if self.native_cancel_requested.is_set() and not result['cancel_requests'] and result['start_requests']:
-                    stopped=helper(self,record,task,cancel=True)
-                    self.abort_receipt=dict(state='acknowledged' if (stopped.get('cancel_receipt') or {}).get('acknowledged') else 'uncertain',result=stopped)
-                    raise AlpacaError('operator_native_cancel_requested')
-                if result.get('outcome')=='BLOCKED' and not mutated:
-                    self._clear();self.pointing_used=False
-                    publish(phase='preflight_failed',error=result.get('error') or 'native_initialization_refused');return
-                if (result.get('outcome')!='READY' or result['start_requests']!=1 or result.get('api_accepted') is not True
-                        or result.get('goto_complete_reported') is not True or result.get('camera_idle_after_preview') is not True
-                        or result['preview_stop_requests']!=1 or result['cancel_requests']):
-                    raise AlpacaError(result.get('error') or 'native_initialization_completion_unverified')
-                for _ in range(2):
-                    pose={m:request(m) for m in ('connected','slewing','tracking')}
-                    if pose!={'connected':True,'slewing':False,'tracking':True}:raise AlpacaError('native_initialization_alpaca_handoff_unverified')
-                    pose.update({m:request(m) for m in ('rightascension','declination','altitude','azimuth')})
-                    # Compare Alpaca frame 1 with the apparent target, not the
-                    # distinct FK5-of-date coordinates sent on the native wire.
-                    from .pointing_parameters import reported_separation_degrees
-                    separation = reported_separation_degrees(pose, geometry['conversion']['selection'])
-                    publish(after=pose,reported_separation_degrees=separation)
-                    if separation > .25:
-                        raise AlpacaError('native_initialization_reported_position_off_target')
-                with service.lock:
-                    # This path already checked terminal firmware evidence and two
-                    # independent stationary, tracking, on-target driver reads.
-                    # Do not record a Human observation when none was made.
-                    verified=observing and not self.native_cancel_requested.is_set() and not self.cancel.is_set()
-                    if verified:
-                        self._clear()
-                        service._session.automatic=True
-                        service._session.paused=False
-                    publish(phase='complete' if verified else 'awaiting_pointing_confirmation',
-                            api_accepted=True,logical_complete=True,operator_path=observing,
-                            verification='firmware_autogoto_and_current_view_camera_idle; independent sky alignment unverified',after=pose)
             else:
                 if action=='motion_pointing_execute':
                     prepared=self.pointing_preparation
@@ -1163,15 +1012,12 @@ class Motion:
                 self.state['history']=deepcopy(rows)
                 if self.cancel.is_set() and mutated:self.state.update(phase='uncertain',error='operator_stop_completion_unverified')
                 self.state['job'].update(state='complete',requests=count,finished_at=utc())
-                receipt={k:deepcopy(self.state.get(k)) for k in ('operation_id','profile_id','command','source','phase','error','api_accepted','logical_complete','physically_confirmed','verification','command_coordinates','reported_separation_degrees','before','after','history','job','native_result','native_progress')}
+                receipt={k:deepcopy(self.state.get(k)) for k in ('operation_id','profile_id','command','source','phase','error','api_accepted','logical_complete','physically_confirmed','verification','command_coordinates','reported_separation_degrees','before','after','history','job')}
                 receipt['action']=action;self.pointing_receipts=(self.pointing_receipts+[receipt])[-8:]
                 service._end_hardware()
 
     def shutdown(self):
         self.stopped=True
         self.cancel.set()
-        if self.native_process is not None:
-            try:self.native_process.terminate()
-            except OSError:pass
         if self.abort_thread and self.abort_thread.is_alive():self.abort_thread.join(4)
         # No remote cleanup or inverse movement command, even on application exit.

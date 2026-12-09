@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {paintStorage} from '/observatory-storage.js';
 import {instrumentIcon} from '/instrument.js';
 
 const STORE='asterielle.pulse.controls.v1', LIMIT=160, WINDOW=120;
@@ -65,18 +66,16 @@ const defs={
     ['arrival_interval_ms','Measured arrival interval',v=>suffix('s')(v/1000),1],
     ['cadence_seconds','Original exposure cadence',suffix('s'),1],['exposure','Exposure',suffix('s'),1],
     ['mount_mode','Observing mount mode',String,1],['worker_active','Acquisition worker',v=>v?'Active':'Idle',1],
-    ['storage_free_mib','Telescope storage free',v=>bytes(v*1024**2),1],
-    ['storage_total_mib','Telescope storage total',v=>bytes(v*1024**2),1],
     ['transfer_bytes_done','Native bytes verified',bytes,1],['transfer_bytes_total','Native bytes planned',bytes,1],
     ['transfer_bytes_written','Native bytes written',bytes,1],['transfer_files','Native files verified',count,1],
     ['transfer_file_count','Native files planned',count,2],['registration_rms_px','Registration RMS',suffix('px'),1],['matched_stars','Matched stars',count,1],
   ],
   observatory:[
-    ['model','Model',String],['source','Link source',String],['battery','Battery',pct],
+    ['model','Model',String],['source','Link source',String],
     ['arm','Arm',String],['mount','Mount',String],['mount_mode','Mount mode',String,1],
     ['tracking','Tracking',v=>v?'On':'Off'],['altitude','Altitude',suffix('°'),1],['azimuth','Azimuth',suffix('°'),1],
     ['camera','Camera',String,1],['filter','Filter',String,1],['owned_interfaces','Owned interfaces',count,1],
-    ['decoder_fps','Decoded frames',suffix('fps'),1],['frame_age_ms','Decoded frame age',ms,1],['live_viewers','Live View clients',count,1],['observed_reconnections','Observed recoveries',count,1],
+    ['observed_reconnections','Observed recoveries',count,1],
   ],
 };
 const plots={
@@ -242,6 +241,8 @@ export function mountPulse(root,{detached=false,fromObserve=false}={}){
   const wire=el('section','pulse-group pulse-wide pulse-wire'),wireBody=el('div');wire.append(el('h3','','Device communications'),wireBody);
   const system=el('div','pulse-system');
   system.append(regions.host.root,regions.app.root);
+  const storage=el('div','pulse-storage');storage.setAttribute('aria-label','Storage capacity');
+  regions.observatory.root.append(storage);
   main.append(regions.photon.root,regions.observatory.root,system,regions.io.root,wire);
   const console=el('section','pulse-console pulse-wide'),consoleBody=el('div','pulse-console-body');
   const titleRow=el('div','pulse-context'),heading=el('h3','','Observatory events'),show=button('Show events',()=>{
@@ -325,6 +326,7 @@ export function mountPulse(root,{detached=false,fromObserve=false}={}){
     const mode=s.source==='recorded'&&s.speed?s.speed+'× replay':'';
     text(regions.photon.info,[sources[s.source],s.target,mode].filter(Boolean).join(' · '));
     text(regions.observatory.status,o.connection||'State unavailable');
+    paintStorage(storage,stale?null:o.storage,undefined,{compact:true});
     regions.observatory.root.dataset.summary=String(o.connection==='Disconnected'||!Object.keys(o).some(key=>key!=='connection'));
     coreBars(cores,h.cores||[]);
     detailed(regions.io.extra,(h.interfaces||[]).map(row=>[row.name,row.state,

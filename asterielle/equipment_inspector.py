@@ -46,37 +46,37 @@ class EquipmentInspector:
   return any((slow or (d['device_type'],d['number']) in (('telescope',0),('camera',0)))
              and now>=self.backoff.get((key,f"{d['device_type']}:{d['number']}"),0)
              for d in record['alpaca']['interfaces'])
+ def _sample_group(self,record,kind,number):
+  key=record['id'];signature=_identity(record)
+  if not any(r['id']==key and _identity(r)==signature for r in self.service._store['devices']):return None
+  if self.identities.get(key)!=signature:self.forget(key)
+  if key not in self.snapshots:
+   self.snapshots[key]=dict(generation=0,state='complete',started_at=None,finished_at=None,requests=0,
+       groups=[dict(key=f"{d['device_type']}:{d['number']}",**d,properties={},connection_lost=False)
+               for d in record['alpaca']['interfaces']],outcome='complete')
+   self.identities[key]=signature
+  return next((g for g in self.snapshots[key]['groups'] if (g['device_type'],g['number'])==(kind,number)),None)
  def connection_readback(self,record,kind,number,link):
-  """Publish an independently verified lifecycle read, never a setter acknowledgement."""
-  snapshot=self.snapshots.get(record['id'])
-  if not snapshot or type(link.get('connected')) is not bool or not link.get('observed_at'):return
-  group=next((g for g in snapshot['groups'] if (g['device_type'],g['number'])==(kind,number)),None)
+  """Reuse a verified lifecycle read, never a setter acknowledgement."""
+  if type(link.get('connected')) is bool and link.get('observed_at'):
+   self.record_readback(record,kind,number,'connected',link['connected'],link['observed_at'],link['source'])
+ def record_readback(self,record,kind,number,member,value,stamp,source,*,error=None,client_tx=None,server_tx=None):
+  """Merge a typed, correlated GET without adding a wire request. Caller holds the service lock."""
+  group=self._sample_group(record,kind,number)
   if group is None:return
-  p=group['properties'].setdefault('connected',reading(kind,number,'connected'))
-  p.update(outcome='success',error_number=0,source=link['source'],network_attempted=True,attempted_at=link['observed_at'],
-           client_transaction_id=None,server_transaction_id=None,last_success=dict(value=link['connected'],received_at=link['observed_at'],source=link['source']))
-  group['connection_lost']=False
+  sample=group['properties'].setdefault(member,reading(kind,number,member))
+  if sample['attempted_at'] and sample['attempted_at']>stamp:return
+  outcome={None:'success',1024:'not_implemented',1031:'not_connected'}.get(error,'alpaca_error')
+  sample.update(outcome=outcome,error_number=error or 0,source=source,attempted_at=stamp,
+                network_attempted=True,client_transaction_id=client_tx,server_transaction_id=server_tx)
+  if error is None:
+   sample['last_success']=dict(value=value,received_at=stamp,source=source)
+   if member=='connected':group['connection_lost']=False
  def property_readback(self,record,kind,number,member,result):
-  """Reuse a typed coordinator baseline GET, without another request or lease.
-
-  Publish only for the same current inventory; a late baseline cannot replace a
-  newer sample. This keeps core readings when an optional camera is inspected.
-  Caller holds the service lock. Raw samples retain their actual response time.
-  """
-  if not any(r['id']==record['id'] and _identity(r)==_identity(record) for r in self.service._store['devices']):return
-  self.view(record)
-  if record['id'] not in self.snapshots:
-   self.snapshots[record['id']]=self.view(record)
-   self.identities[record['id']]=_identity(record)
-  group=next((g for g in self.snapshots[record['id']]['groups'] if (g['device_type'],g['number'])==(kind,number)),None)
-  if group is None or result.outcome!='success':return
-  p=group['properties'].setdefault(member,reading(kind,number,member))
-  if p['last_success'] and p['last_success']['received_at']>result.received_utc:return
-  p.update(outcome=result.outcome,error_number=result.error_number,source=result.source,attempted_at=result.received_utc,
-           network_attempted=result.network_attempted,client_transaction_id=result.client_transaction_id,
-           server_transaction_id=result.server_transaction_id,
-           last_success=dict(value=result.value,received_at=result.received_utc,source=result.source))
-  if member=='connected':group['connection_lost']=False
+  if result.outcome=='success' or result.error_number in (1024,1031):
+   self.record_readback(record,kind,number,member,result.value,result.received_utc,result.source,
+                        error=result.error_number or None,client_tx=result.client_transaction_id,
+                        server_tx=result.server_transaction_id)
  def view(self,record):
   if record['id'] in self.identities and self.identities[record['id']]!=_identity(record):self.forget(record['id'])
   # Legacy expert lifecycle routes share the same verified readbacks. A newer

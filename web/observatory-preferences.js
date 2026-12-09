@@ -3,7 +3,7 @@
 // Versioned view preference only. No endpoint, ownership, credential or online state.
 export const cameraLabel=number=>number===0?'Telephoto':number===1?'Wide Angle':'Camera';
 export const MODE_KEY='openseestar.observatory';
-export function preferredMode(fallback='simulator'){try{const v=JSON.parse(localStorage.getItem(MODE_KEY));return v?.schema_version===1&&Object.keys(v).length===2&&['live','simulator'].includes(v.mode)?v.mode:fallback;}catch{return fallback;}}
+export function preferredMode(fallback='live'){try{const v=JSON.parse(localStorage.getItem(MODE_KEY));return v?.schema_version===1&&Object.keys(v).length===2&&['live','simulator'].includes(v.mode)?v.mode:fallback;}catch{return fallback;}}
 export function rememberMode(mode){if(!['live','simulator'].includes(mode))return;document.dispatchEvent(new CustomEvent('openseestar:source',{detail:{simulation:mode==='simulator'}}));try{localStorage.setItem(MODE_KEY,JSON.stringify({schema_version:1,mode}));}catch{/* A blocked store must never prevent connecting or imply saved authority. */}}
 
 // Read-only workflow presentation bus. Providers publish validated application state,
@@ -14,17 +14,18 @@ export function guideState(kind,provider){
 }
 export function guidePlan(plan){return plan?{id:plan.id,name:plan.name,items:plan.items.map(i=>({id:i.id,target_id:i.target_id,duration_minutes:i.duration_minutes}))}:null;}
 // One destination vocabulary; Workbench instruments remain a separate rail.
-export const DESTINATIONS=[['observatory','Workbench','/','workbench'],['observe','Observe','/observe','home'],['explore','Explore Sky','/planner#explore','targets'],['plan','Plan','/planner#plan','plan'],['equipment','Equipment','/?classic=1#equipment','telescope'],['capture','Capture & Control','/imaging#capture','camera'],['control','Remote Control','/?view=remote&standalone=1','alignment'],['images','Sessions & Images','/imaging#images','gallery'],['setup','Setup & Alignment','/?classic=1#setup','alignment'],['pulse','Pulse','/?tool=pulse','pulse'],['settings','Settings','/settings','settings'],['diagnostics','Diagnostics','/?classic=1#diagnostics','connection']];
+export const DESTINATIONS=[['observatory','Workbench','/','workbench'],['observe','Observe','/observe','home'],['explore','Explore Sky','/planner#explore','targets'],['plan','Plan','/planner#plan','plan'],['equipment','Equipment','/?classic=1#equipment','telescope'],['terrestrial','Terrestrial','/?view=terrestrial&standalone=1','camera'],['storage','Storage','/?tool=equipment#observatory-storage','storage'],['capture','Capture Planning','/imaging#capture','camera'],['control','Remote Control','/?view=remote&standalone=1','alignment'],['images','Sessions & Images','/imaging#images','gallery'],['setup','Setup & Alignment','/?classic=1#setup','alignment'],['pulse','Pulse','/?tool=pulse','pulse'],['settings','Settings','/settings','settings'],['diagnostics','Diagnostics','/?classic=1#diagnostics','connection']];
 export function telescopeStatus(profile,view){
  if(!profile)return 'No telescope selected';
  if(profile.source==='simulated')return 'Simulated telescope';
  if(profile.source!=='alpaca')return 'Telescope identity unavailable';
  const active=view?.profile_id===profile.id?view:null;
- const arm=profile.native_arm,session=profile.observatory;
- if(['uncertain','action_required'].includes(active?.phase)||arm?.unsafe&&!arm.busy||session?.safety_stop||(session?.control_state||session?.state)==='attention')return 'Action required';
+ const session=profile.observatory;
+ if(['uncertain','action_required'].includes(active?.phase)||session?.safety_stop||(session?.control_state||session?.state)==='attention')return 'Action required';
  if(active?.phase==='reconnecting')return 'Reconnecting';
- if(active?.phase==='live')return active.stargazing?'Imaging check active':'Live View active';
- if(arm?.busy||profile.native_filter?.busy||session?.job?.state==='running'&&!['session_poll','session_observe_poll','session_refresh','session_read_state'].includes(session.job.action)||['starting','stopping','capturing'].includes(active?.phase))return 'Busy';
+ if(active?.preview_stowing||active?.phase==='stowing')return 'Stowing';
+ if(active?.camera_link==='verified'&&active?.mount_link==='verified')return 'Connected';
+ if(session?.job?.state==='running'&&!['session_poll','session_observe_poll','session_refresh','session_read_state'].includes(session.job.action)||['starting','stopping','capturing'].includes(active?.phase))return 'Busy';
  if(active?.attached||session?.state==='connected')return 'Connected';
  if(session?.state==='partial')return 'Partial connection';
  if(session?.state==='stale'||session?.owned_interfaces?.length)return 'Check connection';

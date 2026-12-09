@@ -96,15 +96,19 @@ export function remoteControl({api,context,accept,acceptHardware=accept,host:pro
  }
  function paintReal(c){
   const m=c.manual,p=c.profile,matching=m?.profile_id===p?.id,active=matching&&!['idle','complete','blocked','stopped'].includes(m.phase),busy=active&&!['uncertain','interrupted'].includes(m.phase),enabled=m?.manual_control&&m.enabled;
-  const mount=p?.hardware_capabilities?.devices.find(d=>d.device_type==='telescope'&&d.number===0),n=p?.native_arm;
-  const nativeAge=Date.now()-Date.parse(n?.observed_at||'');
-  const pose=n?.native_state;const reasons=[];
+  const mount=p?.hardware_capabilities?.devices.find(d=>d.device_type==='telescope'&&d.number===0);
+  const property=key=>{
+   const value=mount?.properties[key];
+   return c.hardwareFresh&&value?.state==='supported'&&value.age_seconds<30?value.value:null;
+  };
+  const home=property('athome'),tracking=property('tracking');
+  const deployed=home===false&&property('atpark')===false&&property('alignmentmode')===0&&tracking===false&&property('slewing')===false;
+  const reasons=[];
   if(!enabled)reasons.push('Real manual control is not armed in this backend.');
   if(!c.hardwareFresh)reasons.push('Backend state unavailable.');
   if(mount?.connected!==true||mount?.connection_state!=='connected')reasons.push('Mount connection is disconnected, stale or unverified.');
   if(!mount?.owned)reasons.push('Connect a locally owned mount in Equipment; observation alone does not grant control.');
-  if(!pose||pose.close!==false||pose.equ_mode!==false||pose.tracking!==false||!Number.isFinite(nativeAge)||nativeAge<0||nativeAge>=30000)reasons.push('Read fresh native status: arm open, Alt/Az, tracking off.');
-  if(n?.busy||n?.unsafe)reasons.push('Finish or reconcile native arm/focus work first.');
+  if(!deployed)reasons.push('Verify the arm is deployed and stationary in Alt/Az with tracking off.');
   if(!attended.checked)reasons.push('Confirm attended clearance.');
   if(active)reasons.push(m.error||'A manual operation is active.');
   if(!qualify.checked&&!Object.entries(m?.qualified_steps||{}).some(([key,count])=>count>=2&&Math.abs(Number(key.split(':')[1]))===choices[$('remote-speed').value]))reasons.push('This step has no qualified direction yet. Open Qualification & measured movement details to qualify it with supervision.');
@@ -137,11 +141,10 @@ export function remoteControl({api,context,accept,acceptHardware=accept,host:pro
   const report=matching?m?.last_movement:null;
   measured.textContent=report?.after?`Requested: ${report.requested_degrees}° ${report.axis===0?'azimuth':'altitude'}. Measured: ΔAz ${report.delta_azimuth_degrees.toFixed(4)}°, ΔAlt ${report.delta_altitude_degrees.toFixed(4)}°. Stop ${report.stop_accepted?'acknowledged':'unconfirmed'} · ${report.stationary_verified?'stationary verified.':'stationarity unverified.'} ${report.target_reached?'Requested displacement met.':'Requested displacement not confirmed.'}`:report?'Requested movement has no verified final displacement.':'';
   const point=c.hardwareFresh?(active&&m?.current_position?m.current_position:report?.after):null;const observedAt=point?.measured_at,age=Date.now()-Date.parse(observedAt||'');
-  const property=key=>{const v=mount?.properties[key];return c.hardwareFresh&&v?.state==='supported'&&v.age_seconds<30&&typeof v.value==='number'?v.value:null;};
   const alt=point&&age>=0&&age<30000?point.altitude:property('altitude'),az=point&&age>=0&&age<30000?point.azimuth:property('azimuth');
   for(const [axis,value]of [['alt',alt],['az',az]]){const e=axes.querySelector('[data-axis-'+axis+']');e.textContent=value!==null?value.toFixed(3)+'°':'—';e.nextElementSibling.textContent=value!==null?(injected?'Synthetic fixture':'Device readback'):'Stale / unavailable';}
   $('remote-position').textContent=alt!==null&&az!==null?`Reported mount Alt ${alt.toFixed(3)}° · Az ${az.toFixed(3)}°${point&&age>=0&&age<30000?' · '+Math.floor(age/1000)+' s since readback':''} · geographic alignment unqualified`:'Current mount position stale or unavailable.';
-  $('remote-position').textContent+=(Number.isFinite(nativeAge)&&nativeAge>=0&&nativeAge<30000&&pose?` · Arm ${pose.close===false?'open':pose.close===true?'stowed':'unknown'} · Tracking ${pose.tracking===false?'off':pose.tracking===true?'on':'unknown'} · native ${Math.floor(nativeAge/1000)} s old`:' · Native arm/tracking stale or unavailable');
+  $('remote-position').textContent+=tracking===null?'':tracking?' · Tracking on':' · Tracking off';
   $('remote-reason').textContent=reasons.join(' ')||'One finite signed step. Two matching hardware readbacks qualify a direction/size. Stop axis does not abort a camera, stop tracking or Park.';
   receipt.textContent=JSON.stringify(matching?{operation_id:m.id,phase:m.phase,source:m.source,movement:report,recovery_stop:m.recovery_stop}:null,null,2);
  }
@@ -151,11 +154,11 @@ export function remoteControl({api,context,accept,acceptHardware=accept,host:pro
   host.dataset.manualControl=String(!sim&&!!c.manual?.manual_control);manual.hidden=sim;attendance.hidden=sim;host.querySelector('[data-real-read]').hidden=sim||!unknown;actions.hidden=!sim;host.querySelector('.remote-options').hidden=!sim;
   for(const b of buttons)if(b.dataset.remoteCommand==='nudge')b.setAttribute('aria-label','Nudge '+({N:'up (virtual altitude +)',S:'down (virtual altitude −)',E:'right (virtual azimuth +)',W:'left (virtual azimuth −)',NW:'up and left',NE:'up and right',SW:'down and left',SE:'down and right'}[b.dataset.direction])+' in simulator');
   const stopButton=buttons.find(b=>b.dataset.remoteCommand==='stop');stopButton.textContent='Stop simulator';stopButton.setAttribute('aria-label','Stop simulator');if(!sim&&!c.manual?.manual_control){stopButton.textContent='Stop axis · unavailable';stopButton.setAttribute('aria-label','Stop axis unavailable; no manual control session');}
-  $('remote-source').textContent=sim?'SIMULATION ONLY · NO TELESCOPE COMMANDS':c.profile?.native_arm?.enabled?c.pointingArmed?'LIVE · ATTENDED POINTING QUALIFICATION':'LIVE · SUPERVISED NATIVE ARM CONTROL':'LIVE READ-ONLY · MOVEMENT DISABLED';
+  $('remote-source').textContent=sim?'SIMULATION ONLY · NO TELESCOPE COMMANDS':c.pointingArmed?'ATTENDED POINTING QUALIFICATION':'TELESCOPE POSITION';
   $('remote-identity').textContent=sim?'Virtual S30 Pro control rehearsal · not a physical connection':c.profile?`${c.profile.name} · ${c.profile.model_name}`:'No selected telescope. Choose a source or camera in Configure capture.';
   const fresh=c.fresh&&r?.source==='synthetic_fixture'&&!unknown;
   const blockers=r?.blockers||[];
-  $('remote-status').textContent=message||(!fresh&&sim?'Simulator state unavailable. Read it before continuing.':sim?blockers.length?'Simulator needs attention':r.parked?'Simulator stowed and stationary':r.tracking?'Simulator tracking':'Simulator deployed and stationary':(c.profile?.native_arm?.enabled?c.pointingArmed?'Native arm and attended target qualification controls are below.':'Native arm controls are available above. Other live movement remains disabled.':'Live movement requires separate physical qualification and authorization.'));
+  $('remote-status').textContent=message||(!fresh&&sim?'Simulator state unavailable. Read it before continuing.':sim?blockers.length?'Simulator needs attention':r.parked?'Simulator stowed and stationary':r.tracking?'Simulator tracking':'Simulator deployed and stationary':'See Workbench Remote Control for ordinary movement.');
   $('remote-position').textContent=sim&&r?.altitude!==null&&r?.altitude!==undefined?`Virtual Alt/Az: ${r.altitude.toFixed(1)}° / ${r.azimuth.toFixed(1)}° · ${r.tracking?'tracking':'stationary'}`:'';
   if(sim){const valid=fresh&&r?.connected&&r?.fresh;
    for(const [axis,value]of [['alt',r?.altitude],['az',r?.azimuth]]){const e=axes.querySelector('[data-axis-'+axis+']'),known=valid&&Number.isFinite(value);e.textContent=known?value.toFixed(3)+'°':'—';e.nextElementSibling.textContent=known?'Simulated position':r?.connected===false?'Disconnected simulator':'Stale / unavailable';}
@@ -183,12 +186,12 @@ export function remoteControl({api,context,accept,acceptHardware=accept,host:pro
   for(const b of buttons){const command=b.dataset.remoteCommand;if(command==='tracking'&&sim&&r)b.setAttribute('aria-pressed',String(r.tracking));else b.removeAttribute('aria-pressed');b.disabled=!sim||!fresh||pending||(command!=='stop'&&blockers.length>0)||(command==='nudge'||command==='tracking')&&r?.parked||command==='nudge'&&(r?.tracking||r?.slewing)||command==='deploy'&&!r?.parked||command==='park'&&(r?.parked||r?.tracking||r?.slewing);}
   $('remote-speed').disabled=!sim||pending;refresh.disabled=!sim||pending;$('remote-scenario').disabled=!sim||!fresh||pending;
   if(r&&document.activeElement!==$('remote-scenario'))$('remote-scenario').value=r.scenario;
-  $('remote-reason').textContent=!sim?(c.profile?.native_arm?.enabled?c.pointingArmed?'Use the separate attended target qualification controls. The directional keypad below remains a simulator only.':'Only supervised native arm opening is available. Directional controls, tracking changes and motor abort remain disabled.':'Hardware controls are disabled in this backend. Stop simulator is not a physical emergency stop.'):unknown?'Outcome UNKNOWN; read state explicitly.':blockers.join(' ')||(r?.parked?'Deploy the simulator to try manual control. No real telescope is contacted.':'Each click makes one bounded virtual step. No hold-to-repeat or automatic cleanup.');
+  $('remote-reason').textContent=!sim?'Use Workbench Remote Control for movement and Stop.':unknown?'Outcome UNKNOWN; read state explicitly.':blockers.join(' ')||(r?.parked?'Deploy the simulator to try manual control. No real telescope is contacted.':'Each click makes one bounded virtual step. No hold-to-repeat or automatic cleanup.');
   const image=preview.querySelector('img');preview.hidden=!sim||document.body.dataset.task!=='control'||!document.getElementById('display-content').hidden;
   if(guidedLive){
    $('remote-source').textContent='TELESCOPE POSITION';
-   $('remote-status').textContent=c.profile?.native_arm?.unsafe&&!c.profile.native_arm.busy?'Telescope recovery required.':'Mount position updates from the connected telescope.';
-   $('remote-reason').textContent='For movement and Stop, select Wide Angle and start Live View.';
+   $('remote-status').textContent='Mount position updates from the connected telescope.';
+   $('remote-reason').textContent='Use Workbench Remote Control for movement and Stop.';
   }
   if(!sim&&c.manual?.manual_control)paintReal(c);else{manual.hidden=true;attended.disabled=false;qualify.disabled=false;}
   if(sim&&!image.getAttribute('src'))image.src='/synthetic.svg';if(!sim)image.removeAttribute('src');

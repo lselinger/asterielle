@@ -4,13 +4,15 @@ import {installIdentity} from './identity.js';
 import {installObservatoryHUD} from '/observatory-hud.js';
 import {demoWeather,weatherModel} from './weather-data.js';
 import {weatherWidget} from './weather-widget.js';
-import {KEY as BASE_KEY,TOOLS,toolFor,toolType,addViewer,GAP,STEP,defaults,migrate,shown,hide,restore,place,resizeRect,nudge,toggleMaximum,validPosition,settle,fitPictureRect,boundedPictureResize} from './layout.js';
+import {KEY as BASE_KEY,TOOLS,toolFor,toolType,addViewer,GAP,STEP,defaults,migrate,consolidateEquipment,shown,hide,restore,place,resizeRect,nudge,toggleMaximum,validPosition,settle,fitPictureRect,boundedPictureResize} from './layout.js';
 const production=document.body.dataset.production==='true',application=production?await import('./application.js'):null;
 const requestedView=new URLSearchParams(location.search);
-const openRemote=production&&['remote','live','stargazing'].includes(requestedView.get('view'));
+const openRemote=production&&['remote','live','stargazing','terrestrial','camera'].includes(requestedView.get('view'));
+const requestedCamera=requestedView.get('view')==='camera'?'live-camera':'remote';
 const standalone=openRemote&&requestedView.get('standalone')==='1';
 const identityReview=production||new URLSearchParams(location.search).has('identity'),weatherReview=new URLSearchParams(location.search).has('weather');
-const KEY=production?'openseestar.workbench.v1':BASE_KEY+(identityReview?'.identity-review':weatherReview?'.weather-review':'');
+const productionKey='openseestar.workbench.v1';
+const KEY=production?productionKey+'.equipment':BASE_KEY+(identityReview?'.identity-review':weatherReview?'.weather-review':'');
 const $=id=>document.getElementById(id),node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
 function canvasWidth(){
  const workbench=$('workbench');
@@ -18,16 +20,18 @@ function canvasWidth(){
  return Math.floor(workbench.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight));
 }
 let considerActivePreview=true;
-let state=defaults(Math.max(360,canvasWidth()-16)),savedLayout=false,legacyRaw=null,storageBlocked=false,storageMessage='',mockSelection=null,gesture=null,ignoreRailClick=null,frame=0,autoScroll=0;
-try{const raw=localStorage.getItem(KEY);if(raw){const value=JSON.parse(raw);state=migrate(value,$('rows').clientWidth||1100);legacyRaw=value.version===1?raw:null;savedLayout=true;}}catch{storageBlocked=true;storageMessage='Saved layout could not be verified. It is preserved; Reset layout explicitly to start again.';}
+const forWorkspace=state=>production?consolidateEquipment(state):state;
+let state=forWorkspace(defaults(Math.max(360,canvasWidth()-16))),savedLayout=false,legacyRaw=null,storageBlocked=false,storageMessage='',mockSelection=null,gesture=null,ignoreRailClick=null,frame=0,autoScroll=0;
+try{const raw=localStorage.getItem(KEY)||(production?localStorage.getItem(productionKey):null);if(raw){const value=JSON.parse(raw);state=forWorkspace(migrate(value,$('rows').clientWidth||1100));legacyRaw=value.version===1?raw:null;savedLayout=true;}}catch{storageBlocked=true;storageMessage='Saved layout could not be verified. It is preserved; Reset layout explicitly to start again.';}
 if(production){state.notes='';state.theme=window.OpenSeestarTheme?.get()||state.theme;}
-if(openRemote&&state.status.remote!=='shown')restore(state,'remote');
-const requestedTool=production&&!standalone?requestedView.get('tool'):null;
+if(openRemote&&state.status[requestedCamera]!=='shown')restore(state,requestedCamera);
+const requestedTool=production&&!standalone?(requestedView.get('tool')==='telescope'?'equipment':requestedView.get('tool')):null;
 const revealedTool=requestedTool&&Object.hasOwn(state.widgets,requestedTool)&&state.status[requestedTool]!=='shown'&&restore(state,requestedTool);
 if(standalone){
- for(const id of shown(state))if(id!=='remote')hide(state,id,'removed');
+ for(const id of shown(state))if(id!==requestedCamera)hide(state,id,'removed');
  document.body.classList.add('standalone-remote');
- document.querySelector('.workbench-heading h1').textContent=requestedView.get('view')==='stargazing'?'Astronomical Imaging':'Remote Control';
+ if(requestedCamera==='live-camera')document.body.classList.add('standalone-camera');
+ document.querySelector('.workbench-heading h1').textContent=requestedView.get('view')==='stargazing'?'Astronomical Imaging':requestedCamera==='live-camera'?'Live Camera':requestedView.get('view')==='terrestrial'?'Terrestrial':'Remote Control';
 }
 const identityController=identityReview?installIdentity({production}):null;
 if(production)installObservatoryHUD(document.querySelector('header.topbar'));
@@ -71,7 +75,7 @@ function panel(id){
  const titleText=titleFor(id),card=node('article','lab-panel');card.dataset.tool=id;card.dataset.frame=['preview','telescope'].includes(toolType(id))?'feature':'standard';card.setAttribute('aria-label',titleText+' tool');
  const head=node('header','panel-header'),title=node('h2'),handle=makeButton('',`Move ${titleText}. Drag anywhere or use arrow keys.`,'move');handle.className='move-handle';handle.dataset.move='';handle.append(identityController?identityController.icon(toolType(id)):node('span','dots','⠿'),node('span','tool-title',titleText));title.append(handle);
  const controls=node('div','panel-controls'),menu=node('details','layout-menu'),summary=node('summary','','⋯');summary.setAttribute('aria-label',`Layout options for ${titleText}`);menu.dataset.transientMenu='';
- const choices=node('div','menu');for(const [text,action]of [['Left','left'],['Right','right'],['Up','up'],['Down','down'],['Minimum','minimum'],['Wider','wider'],['Narrower','narrower'],['Taller','taller'],['Shorter','shorter']])choices.append(makeButton(text,`${text}: ${titleText}`,action));menu.append(summary,choices);controls.append(menu,makeButton('−',`Minimize ${titleText}`,'minimize'),makeButton('×',`Remove ${titleText}`,'remove'));head.append(title,controls);
+ const choices=node('div','menu');for(const [text,action]of [['Left','left'],['Right','right'],['Up','up'],['Down','down'],['Minimum','minimum'],['Wider','wider'],['Narrower','narrower'],['Taller','taller'],['Shorter','shorter']])choices.append(makeButton(text,`${text}: ${titleText}`,action));menu.append(summary,choices);if(production&&id==='remote'){const stateLabel=node('span','equipment-state remote-header-state');stateLabel.dataset.remoteHeaderStatus='';controls.append(stateLabel);}controls.append(menu,makeButton('−',`Minimize ${titleText}`,'minimize'),makeButton('×',`Remove ${titleText}`,'remove'));head.append(title,controls);
  const body=node('div','panel-body'),content=node('div','tool-content');body.tabIndex=0;body.setAttribute('aria-label',titleText+' contents');content.dataset.kind=id;content.innerHTML=id==='pulse'&&production?'':templates[toolType(id)];
  if(id==='pulse'&&production)content.append(pulseHost);
  if(id==='weather')weatherWidget(content,weather,weatherView,paintWeather);body.append(content);
@@ -115,7 +119,7 @@ function geometry(proposal=null){
 function render(){
  const active=document.activeElement?.closest('[data-tool]')?.dataset.tool;if(production)state.theme=window.OpenSeestarTheme?.get()||state.theme;
  document.documentElement.dataset.theme=state.theme;document.body.classList.toggle('rail-compact',state.compact);$('theme').value=state.theme;$('rail-toggle').setAttribute('aria-expanded',String(!state.compact));
- const entries=[...Object.keys(TOOLS).filter(id=>production||id!=='pulse'),...state.order.filter(id=>!Object.hasOwn(TOOLS,id))];
+ const entries=[...Object.keys(TOOLS).filter(id=>production?id!=='telescope':id!=='pulse'),...state.order.filter(id=>!Object.hasOwn(TOOLS,id))];
  $('tool-list').replaceChildren(...entries.map(id=>{const verb=state.status[id]==='shown'?'Focus':state.status[id]==='minimized'?'Restore':'Add',b=makeButton('',`${verb} ${titleFor(id)}, or drag into the canvas`,'tool');b.dataset.toolChoice=id;b.dataset.state=state.status[id];b.setAttribute('aria-describedby','drag-help');b.append(identityController?identityController.icon(toolType(id)):node('span','',toolFor(id).icon),node('span','rail-label',titleFor(id)));return b;}));
  if(production&&!standalone){const add=makeButton('','Add independent Image viewer','add-viewer');add.id='add-image-viewer';add.append(node('span','','＋'),node('span','rail-label','Image viewer'));$('tool-list').append(add);}
  const minimized=state.order.filter(id=>state.status[id]==='minimized');$('shelf').replaceChildren(...minimized.map(id=>{const b=makeButton('',`Restore ${titleFor(id)}`,'tool');b.dataset.toolChoice=id;b.append(identityController?identityController.icon(toolType(id)):node('span','',toolFor(id).icon),node('span','rail-label',titleFor(id)));return b;}));document.querySelector('.rail-shelf').hidden=!minimized.length;
@@ -124,7 +128,8 @@ function render(){
   showActivePreview(view){
    if(!considerActivePreview||standalone||view?.stargazing||!(view?.requested||['starting','live','capturing'].includes(view?.phase)))return;
    considerActivePreview=false;
-   if(state.status.remote!=='shown'&&restore(state,'remote'))render();
+   const id=view?.terrestrial?'live-camera':'remote';
+   if(state.status[id]!=='shown'&&restore(state,id))render();
   },
   pictureGeometry(id,aspect){
    const previous=pictureAspects.get(id);
@@ -162,7 +167,7 @@ function render(){
 }
 function changeSize(id,dx,dy){const image=imageGeometry(id),r=resizeRect(id,state.widgets[id],'se',dx,dy,image);return place(state,id,r,{resize:true,...image});}
 function applyAction(id,action){
- if(['minimize','remove'].includes(action)){if(id==='remote')considerActivePreview=false;hide(state,id,action==='minimize'?'minimized':'removed');commit(titleFor(id)+' '+action+'.');return;}
+ if(['minimize','remove'].includes(action)){if(['remote','live-camera'].includes(id))considerActivePreview=false;hide(state,id,action==='minimize'?'minimized':'removed');commit(titleFor(id)+' '+action+'.');return;}
  if(mobile()){announce('Desktop placement is preserved on narrow screens.');return;}
  let changed=false;
  if(['left','right','up','down'].includes(action))changed=nudge(state,id,{left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown'}[action]);
@@ -178,14 +183,14 @@ document.addEventListener('click',event=>{
  if(b.dataset.action==='add-viewer'){const id=addViewer(state);if(id)commit('Independent Image viewer added.',id);else announce('Workspace instance limit reached.');return;}
  if(b.dataset.planTarget){mockSelection=b.dataset.planTarget;restore(state,'plan');commit(mockSelection+' selected in the mock plan.','plan');return;}
  if(b.dataset.toolChoice){const id=b.dataset.toolChoice;
-  if(standalone&&id!=='remote'){location.assign('/?tool='+encodeURIComponent(id));return;}
+  if(standalone&&id!==requestedCamera){location.assign('/?tool='+encodeURIComponent(id));return;}
   if(state.status[id]!=='shown'){restore(state,id);commit(titleFor(id)+' restored.',id);}else focusTool(id);return;}
  const card=b.closest('[data-tool]');if(card)applyAction(card.dataset.tool,b.dataset.action);
 });
 document.addEventListener('input',e=>{if(e.target.id==='lab-notes'){state.notes=e.target.value;persist('Lab notes saved locally.');}});
 $('theme').onchange=()=>{state.theme=$('theme').value;if(production)window.OpenSeestarTheme?.set(state.theme);persist('Environment saved.');render();};
 $('rail-toggle').onclick=()=>{state.compact=!state.compact;persist();render();};
-$('reset').onclick=()=>{if(confirm('Reset this workspace layout? Images, plans, environment and opacity preferences are kept.')){const {theme,notes}=state;state=defaults($('workbench').clientWidth-64);Object.assign(state,{theme,notes});storageBlocked=false;commit('Workspace layout reset.');}};
+$('reset').onclick=()=>{if(confirm('Reset this workspace layout? Images, plans, environment and opacity preferences are kept.')){const {theme,notes}=state;state=forWorkspace(defaults($('workbench').clientWidth-64));Object.assign(state,{theme,notes});storageBlocked=false;commit('Workspace layout reset.');}};
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&gesture){e.preventDefault();finish(true);return;}
  const handle=e.target.closest('[data-move],[data-resize]');if(!handle||!e.key.startsWith('Arrow'))return;e.preventDefault();if(mobile()){announce('Desktop placement is retained on narrow screens.');return;}

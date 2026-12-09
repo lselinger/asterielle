@@ -85,8 +85,9 @@ def groups_for(record, *, dashboard=False, equipment=False, observatory=False):
 
 
 def collect(record, *, client_factory=AlpacaClient, previous=None, cancel, deadline,
-            progress, clock=time.monotonic, dashboard=False, equipment=False, observatory=False, include_static=False, skip_paths=()):
-    """One explicit serial run, no discovery/retries and no persisted observations."""
+            progress, clock=time.monotonic, dashboard=False, equipment=False, observatory=False,
+            include_static=False, skip_paths=(), retry_connected=False):
+    """One serialized read cycle, with an optional fresh check of an owned link."""
     from .alpaca import AlpacaEndpoint
     groups = groups_for(record, dashboard=dashboard, equipment=equipment, observatory=observatory)
     old = {group['key']: group for group in (previous or {}).get('groups', [])}
@@ -109,10 +110,11 @@ def collect(record, *, client_factory=AlpacaClient, previous=None, cancel, deadl
     permit = ReadPermit(endpoint, paths, True, confirmation_token(endpoint, paths, MAX_GETS), MAX_GETS)
     snapshot = dict(groups=groups, requests=0, started_at=utc(), finished_at=None, outcome='complete')
     stop = None
+    inventory = tuple(AlpacaDevice(item['device_type'], item['number'], item['name'])
+                      for item in record['alpaca']['interfaces'])
+    versions = tuple(record['alpaca']['api_versions'])
     with client_factory(endpoint, permit=permit) as client:
-        client.use_verified_inventory(tuple(AlpacaDevice(item['device_type'], item['number'], item['name'])
-                                            for item in record['alpaca']['interfaces']),
-                                      tuple(record['alpaca']['api_versions']))
+        client.use_verified_inventory(inventory, versions)
         for group in groups:
             device = next(d for d in client.devices if d.device_type == group['device_type'] and d.number == group['number'])
             connected = None
@@ -143,6 +145,22 @@ def collect(record, *, client_factory=AlpacaClient, previous=None, cancel, deadl
                 result = (client.read_switch(device, prop.split(':')[0], int(prop.split(':')[1]))
                           if ':' in prop else client.read_property(device, prop))
                 snapshot['requests'] += int(result.network_attempted)
+                if (observatory and retry_connected and prop=='connected'
+                        and result.outcome in ('timeout','connection_refused','transport_error',
+                                               'peer_closed_or_invalid_transport')
+                        and result.network_attempted and snapshot['requests'] < MAX_GETS
+                        and not cancel.is_set() and clock() < deadline):
+                    retry_connected = False
+                    reading['retried_after'] = result.outcome
+                    only_link = (reading['path'],)
+                    verify = ReadPermit(endpoint, only_link, True, confirmation_token(endpoint, only_link, 1), 1)
+                    # A reader deliberately attempts each path only once. A new
+                    # one-path permit still uses the same session and wire queue.
+                    with client_factory(endpoint, permit=verify) as recheck:
+                        recheck.use_verified_inventory(inventory, versions)
+                        recheck.timeout = min(5,max(.001,deadline-clock()))
+                        result = recheck.read_property(device, prop)
+                    snapshot['requests'] += int(result.network_attempted)
                 reading.update(outcome=result.outcome, error_number=result.error_number, source=result.source,
                                network_attempted=result.network_attempted,
                                client_transaction_id=result.client_transaction_id,

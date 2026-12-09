@@ -8,7 +8,7 @@ Explore Sky and Catalogue bring offline target browsing and credited reference i
 
 ![Explore Sky results and credited reference art for a Rosette search](images/explore-sky.webp)
 
-*Offline catalogue results with reference art and source credit.*
+*Catalogue reference image, “The Rosette Nebula: a cosmic rose,” by ESO/S. Brunier. Screenshot crops the display. [Original image](https://www.eso.org/public/images/b12/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
 ![Night Planner showing the Andromeda altitude curve for an example site](images/night-planner.webp)
 
 *Calculated visibility for a demonstration site.*
@@ -23,7 +23,7 @@ Explore Sky and Catalogue bring offline target browsing and credited reference i
 
 Observe brings target selection, equipment connection and session progress together. The supported S30 Pro uses its onboard Alpaca service for standard Alt/Az controls, including Open and Close Arm, fine steering, focus, filter selection, capture, stopping and stow in the qualified envelope. The originating observatory releases control before another takes over. When a link drops, watch the session for recovery or an equipment check. Completed frames remain available.
 
-Remote Control shows the controls available for the current mode and equipment state. Timed native steering and fresh native battery and charging readings require compatible authorization. The [independent observing guide](independent-observing.md) explains the standard workflow, and the [release notes](alpha-release.md) describe physical evidence and the remaining sky and EQ checks.
+Remote Control shows the controls available for the current mode and equipment state. Connect directly from Workbench Remote Control or Observe. The [independent observing guide](independent-observing.md) explains the standard workflow, and the [release notes](alpha-release.md) describe physical evidence and the remaining sky and EQ checks.
 
 ![Observe with a running Rosette Recorded Sky replay and progress](images/observe-session.webp)
 
@@ -33,9 +33,9 @@ Remote Control shows the controls available for the current mode and equipment s
 
 [Workbench](workbench.md) saves your arrangement and theme in the current browser. Pocket shares observing state and available phone controls through configured [private network access](lan-access.md). Night Vision supports low-light presentation. Pulse exposes observed acquisition, transfer, host and runtime activity. Available metrics depend on the host and equipment. Optional weather depends on site configuration, consent and provider availability.
 
-![Portrait Pocket view showing the Rosette replay and observing controls](images/pocket-session.webp)
+![Portrait Pocket view showing the Rosette replay and observing controls](images/cohesion-pocket.webp)
 
-*Pocket follows the same Recorded Sky session in a portrait browser.*
+*Pocket shows the completed Rosette integration in a phone-width browser.*
 ![Pulse dashboard showing the Recorded Sky session and measured local performance](images/pulse.webp)
 
 *Observed local metrics and the Rosette replay’s session state.*
@@ -70,3 +70,40 @@ In **Sessions & Images** or **Observe**, choose a registered collection. If you 
 *Stopped replay from the same archived Rosette collection. The partial image remains available in Sessions & Images.*
 
 [Asterielle in Pictures](gallery.md) · [Back to Asterielle](../README.md)
+
+### Storage during observing
+
+Observe, Workbench Equipment, Pocket and Pulse show observatory storage separately from
+telescope storage. The observatory reading covers the configured capture volume
+and identifies a separate scientific-products volume when one is in use.
+The available figure excludes filesystem reserves. The capacity bar turns
+amber below 10% usable space and red below 3%. The capture minimum is checked
+separately before acquiring.
+After a matching independent exposure has been saved, the estimate uses the
+measured size of the camera original, display preview and preserved FITS copy.
+Exposure duration is shown with the estimate. Leave room for final products and
+other applications. Low space can stop further acquisition while preserving
+files already saved.
+
+Telescope capacity requires a fresh reading from a supported, authorized
+telescope. An expired or unavailable reading means capacity needs to be checked.
+It does not indicate an empty drive.
+
+### Terrestrial viewing
+
+In Workbench, add **Live Camera** for preview and capture and **Remote
+Control** for steering, arm, focus and filter controls. Connect from
+Remote Control and open the arm in Alt/Az with tracking off. Finish any
+active observation first, check clearance, and confirm the telescope is
+pointed away from the Sun.
+
+Choose **Telephoto** or **Wide Angle**, select an exposure and press
+**Start Preview**. The viewfinder shows the number of fresh frames and the age
+of the displayed image. A stalled viewfinder keeps the last verified image
+while waiting for a fresh exposure. The latest frame stays in memory. To keep it, choose
+**Save Full-Resolution Frame** and then **Download Original** or **Download
+FITS**. When you steer, the last image stays visible while Asterielle
+finishes a transfer or stops a preview exposure, moves the mount and
+resumes the selected preview after it settles. Use **Stop Preview** before changing
+focus or switching cameras. The telescope stays connected. **Take
+Telephoto Snapshot** saves one exposure.

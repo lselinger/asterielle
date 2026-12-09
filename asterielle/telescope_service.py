@@ -15,11 +15,9 @@ import tempfile
 from threading import RLock, Event
 import time
 import uuid
-from .application_connection import FixtureApplicationConnection, ConnectionState as State
-from .device_registry import Device, Provenance, Capability, _unique
-from .protocol_profiles import ProfileID
+from .application_connection import FixtureApplicationConnection, ConnectionState as State, OUTCOMES
+from .device_registry import _unique
 from .telescope_models import MODELS, models
-from .telescope_fixtures import FixtureTransport, FixtureSigner, OUTCOMES
 
 SIMULATED={f'fixture:telescope-{key}':key for key in MODELS}
 FREE=(State.DISCONNECTED,State.FAILED)
@@ -119,11 +117,13 @@ class TelescopeService:
         self.directory=Path(directory);self.path=self.directory/'telescopes.json'
         self.lock=RLock();self._owners={};self._requests={};self._stopped=False
         self._store=self._read()
+        from .observatory_context import ObservatoryContext
+        self._context = ObservatoryContext(self.directory)
         from .observatory_hud import ObservatoryHUD
         self._hud = ObservatoryHUD()
         from .network_contact import Contacts
         self._contacts=Contacts()
-        self._epoch=uuid.uuid4().hex;self._attempt=0;self._qualification={}
+        self._epoch=uuid.uuid4().hex
         from .alpaca_setup import AlpacaSetup
         from .alpaca import AlpacaClient
         from .alpaca_connection import ConnectionTransport
@@ -165,21 +165,26 @@ class TelescopeService:
                 for link_owner in [self._live,*self._equipment.owners.values()]:link_owner.bind_profile(record)
         from .connection_journey import ConnectionJourney
         self._journey=ConnectionJourney(self)
-        from .native_arm_control import NativeArmControl
-        self._native_arm=NativeArmControl(self)
-        from .scenery_live import LiveScenery
-        self._scenery_live=LiveScenery(self)
-        from .native_filter_control import NativeFilterControl
-        self._native_filter=NativeFilterControl(self)
-        from .native_autofocus_control import NativeAutofocusControl
-        self._native_autofocus=NativeAutofocusControl(self)
         from .survey import Survey
         self._survey=Survey(self,supervised_survey or supervised_horizontal_test or manual_control,horizontal_test=supervised_horizontal_test,manual_control=manual_control)
 
-    def _begin_hardware(self, *, autofocus_recovery=False):
+    def _begin_hardware(self, *, read_only=False):
         from .config_paths import HardwareLease
         if self._hardware_lease is not None:raise RuntimeError('A hardware operation is finishing')
-        self._hardware_lease=HardwareLease(self.directory, autofocus_recovery=autofocus_recovery)
+        if self._context.saved['mode'] == 'simulator' and not self.live_in_use():
+            raise PermissionError('Switch to Live Observatory before communicating with the telescope.')
+        if self.retired_operation_pending() and not read_only:
+            raise RuntimeError('Check the telescope and retire its previous operation record before taking control.')
+        self._hardware_lease=HardwareLease(self.directory, read_only=read_only)
+
+    def retired_operation_pending(self):
+        # Preserve interlocks left by a pre-upgrade operation. The software
+        # removal supplies no evidence that an interrupted operation stopped.
+        for name in ('native-arm-session.json', 'native-filter-session.json', 'native-autofocus-session.json'):
+            path=self.directory/name
+            if path.is_symlink() or path.exists():
+                return True
+        return False
 
     def _end_hardware(self):
         lease=self._hardware_lease
@@ -233,9 +238,31 @@ class TelescopeService:
             if record['id']==key:return record
         raise ValueError('Unknown remembered telescope')
 
+    def live_in_use(self):
+        observing = getattr(self, 'immediate_observing', None)
+        session = self._session
+        owners = (self._live, *self._equipment.owners.values())
+        owned = any(owner.owns(record) for record in self._store['devices'] if record['source']=='alpaca'
+                    for owner in owners)
+        return bool((observing and observing.state.get('source') in ('alpaca','indoor','telescope'))
+                    or self._hardware_lease is not None or owned or session.safety
+                    or self._session.busy() or self._live.unsafe() or self._equipment.unsafe()
+                    or self._motion.unsafe() or self._survey.active() or self.retired_operation_pending())
+
+    def operating_context(self):
+        with self.lock:
+            value = self._context.snapshot(live_in_use=self.live_in_use())
+            observing = getattr(self, 'immediate_observing', None)
+            key = getattr(observing.adapter, 'key', None) if observing else None
+            key = key or self._store['selected_id']
+            record = next((item for item in self._store['devices'] if item['id'] == key), None)
+            if value['mode'] == 'live' and record and record['source'] == 'alpaca':
+                value['telescope_name'] = record['name']
+            return value
+
     def hud_snapshot(self):
         with self.lock:
-            return self._hud.snapshot(self)
+            return self._hud.snapshot(self,self.operating_context())
 
     def snapshot(self):
         with self.lock:
@@ -248,11 +275,10 @@ class TelescopeService:
                 simulated=record['source']=='simulated'
                 item.update(connection=snap,events=history,model_name=MODELS[record['model_key']]['name'] if record['model_key'] else 'Unknown model',
                     identity_confidence='synthetic_profile' if simulated else 'user_selected' if record['model_key'] else 'unknown',
-                    firmware=None,firmware_provenance='unknown',authentication='simulated_verified' if simulated and snap['state']=='ready' else 'required_synthetic' if simulated else 'unknown',
-                    credential_provisioned=False,simulation_signer_available=simulated,
+                    firmware=None,firmware_provenance='unknown',
                     last_status='Synthetic status reply received' if simulated and snap['state']=='ready' else None,
-                    capabilities={'authentication':'simulated' if simulated else 'unknown','status':'simulated' if simulated else 'unknown','camera':'unknown','control':'unavailable'},
-                    live_blocked=True,qualification=self._qualification[record['id']].public() if record['id'] in self._qualification else None)
+                    capabilities={'status':'simulated' if simulated else 'unknown','camera':'unknown','control':'unavailable'},
+                    live_blocked=True)
                 if record['source']=='alpaca':
                     profile=deepcopy(record['alpaca']);current=self._setup.current_for(record['ip'],record['port'])
                     from datetime import datetime, timezone
@@ -263,7 +289,6 @@ class TelescopeService:
                                    checked_this_run=current is not None,device_connected=None,control_ready=False)
                     item.update(alpaca=profile,model_name=profile['model'] or 'Unknown model',
                                 identity_confidence='advertised_model' if profile['model'] else 'unknown',
-                                authentication='not_used_for_alpaca_management',
                                 last_status='Management API verified' if profile['management_verified'] else 'Historical verification; explicitly reverify',
                                 capabilities={'management':'verified' if profile['management_verified'] else 'not_checked',
                                               'status':'not_queried','camera':'advertised_only','control':'unavailable'})
@@ -277,10 +302,7 @@ class TelescopeService:
                         item['preview']=self._preview.view(record,item['inspection'])
                         item['preview']['acquisition']=self._acquisition.view(record)
                     from .telemetry_catalogue import catalogue
-                    item['native_arm']=self._native_arm.view(record)
-                    item['device_telemetry']=catalogue(item['inspection'],item['native_arm'],self._scenery_live.position(record['id']))
-                    item['native_filter']=self._native_filter.view(record)
-                    item['native_autofocus']=self._native_autofocus.view(record)
+                    item['device_telemetry']=catalogue(item['inspection'])
                     item['network']=self._contacts.view(record,current)
                 devices.append(item)
             observing=getattr(self,'immediate_observing',None)
@@ -290,90 +312,39 @@ class TelescopeService:
             adapter=observing.adapter if observing and observing.hardware_reserved.is_set() else None
             worker=observing.worker if adapter else None
             observe_control=dict(profile_id=adapter.key, source=observing.state['source'],
-                                 busy=bool(worker and worker.is_alive()), error=observing.state.get('error'),
+                                 busy=bool(worker and worker.is_alive()), phase=observing.state.get('phase'), error=observing.state.get('error'),
+                                 camera_link=adapter.link_state(), mount_link=adapter.link_state(mount=True),
                                  arm_moving=observing.state['phase'] in ('deploying','stopping_arm'),
                                  directional_moving=observing.state['phase']=='nudging',
+                                 preview_active=observing.preview_interrupt is not None,
+                                 preview_stowing=observing.preview_stow is not None,
+                                 camera_preview=observing.camera_preview(),
                                  controls_ready=observing.state['phase'] in ('ready','stopped','failed'),
                                  arm_evidence=observing.state.get('arm_evidence'),
                                  status=observing.state.get('status'), encoder=deepcopy(observing.state.get('encoder_report')),
+                                 terrestrial_snapshot=deepcopy(observing.state.get('terrestrial_snapshot')),
                                  stow_evidence=observing.state.get('stow_evidence'), focuser=deepcopy(observing.state.get('focuser')),
                                  filterwheel=deepcopy(observing.state.get('filterwheel'))) if adapter else None
             return {'schema_version':self._store['schema_version'],'revision':self._store['revision'],'models':models(),
-                    'observe_control':observe_control,
+                    'observe_control':observe_control,'operating_context':self.operating_context(),
+                    'storage':observing.storage_status() if observing else None,
                     'motion_stop_check':candidate.key if can_check_motion else None,
                     'devices':devices,'selected_id':self._store['selected_id'],
                     'live_discovery':'explicit_alpaca_management_only','live_connection':'explicit_independent_observatory_interfaces','simulation_outcomes':list(OUTCOMES),
                     'live_operation':self._operation(),
-                    'live_view':self._scenery_live.summary(),
                     'observatory_operation':deepcopy(self._session.job),'connection_journey':self._journey.view(),
-                    'survey':self._survey.view(),'motion':self._motion.view(),'live_reset_blocked':self._scenery_live.state['phase'] in ('starting','live','stopping','capturing','reconnecting','uncertain') or self._survey.active() or self._session.busy() or self._live.unsafe() or self._equipment.unsafe() or self._motion.unsafe() or self._native_arm.unsafe() or self._native_filter.unsafe() or self._native_autofocus.unsafe(),
+                    'survey':self._survey.view(),'motion':self._motion.view(),'live_reset_blocked':self.retired_operation_pending() or self._survey.active() or self._session.busy() or self._live.unsafe() or self._equipment.unsafe() or self._motion.unsafe(),
                     'alpaca_setup':self._setup.view()}
 
     def _operation(self):
-        if self._scenery_live.state['phase'] in ('starting','live','stopping','reconnecting'):
-            return dict(state='running',action='stargazing_check' if self._scenery_live.state.get('stargazing') else 'scenery_live')
         if self._survey.manual_control and self._survey.busy():return dict(state='running',action='manual_step',record_id=self._survey.state['profile_id'])
-        if self._native_autofocus.busy():return dict(state='running',action='native_autofocus',record_id=self._native_autofocus.state['profile_id'])
-        if self._native_filter.busy():return dict(state='running',action=self._native_filter.state['operation'],record_id=self._native_filter.state['profile_id'])
-        if self._native_arm.busy():return dict(state='running',action='native_arm_'+self._native_arm.state['operation'],record_id=self._native_arm.state['profile_id'])
         if self._session.busy():return deepcopy(self._session.job)
         motion=self._motion.state.get('job')
         return self._equipment.operation() or (deepcopy(motion) if motion and motion['state']=='running' else deepcopy(self._live.job))
 
     def preview_bytes(self, identifier):
         with self.lock:
-            return self._preview.bytes_for(identifier)
-
-    def native_preview_sample(self, profile_id, camera, *, start_scenery=False):
-        """Pull one existing frame or explicitly start, sample and close Scenery."""
-        from .native_preview import CameraSocket, fetch, preview_png
-
-        if type(profile_id) is not str or type(camera) is not int or camera not in (0, 1):
-            raise ValueError('Select a real S30 Pro and Camera 0 or 1')
-        if type(start_scenery) is not bool or (start_scenery and camera != 1):
-            raise ValueError('Scenery preview is qualified for Camera 1 only')
-        if start_scenery:
-            from shutil import which
-            executable = which('ffmpeg')
-            if executable is None:
-                raise RuntimeError('Camera 1 Scenery preview requires the optional FFmpeg executable. No view was started.')
-            if not self.experimental_motion:
-                raise PermissionError('Scenery startup is disabled on this backend')
-        endpoint = self._acquire_preview_lease(profile_id,camera)
-        retain_guard = False
-        try:
-            if start_scenery:
-                from .native_arm_control import provider_command
-                from .native_scenery import verify_disconnected_mount, read_scenery_frame
-                verify_disconnected_mount(endpoint)
-                command = provider_command('scenery-probe',endpoint.host,directory=self.directory)
-                receipt = {}
-                retain_guard = True
-                try:
-                    png, width, height = read_scenery_frame(command,endpoint,executable,receipt=receipt)
-                finally:
-                    if receipt.get('starts') == 0:
-                        retain_guard = False
-                    elif receipt.get('idle_verified') is True:
-                        verify_disconnected_mount(endpoint)
-                        retain_guard = False
-                    self._native_arm.audit('scenery-preview',receipt)
-            else:
-                frame = fetch(CameraSocket(endpoint, camera), camera=camera, cancelled=lambda:self._stopped)
-                png = preview_png(frame, self._check_preview_running)
-                width, height = frame.width, frame.height
-            with self.lock:
-                self._check_preview_running()
-                current = self._record(profile_id)
-                if (self._store['selected_id'] != profile_id
-                        or (current['ip'], current['port'], current['model_key'])
-                        != (endpoint.host, endpoint.port, 's30-pro')):
-                    raise RuntimeError('Telescope selection changed during the preview read')
-            return png, width, height
-        finally:
-            if not retain_guard:
-                with self.lock:
-                    self._end_hardware()
+            return self._acquisition.preview_bytes(identifier) or self._preview.bytes_for(identifier)
 
     def _preview_target(self, profile_id, camera):
         from .alpaca import AlpacaEndpoint
@@ -388,33 +359,6 @@ class TelescopeService:
                     or camera_role(record, camera) != expected_role):
                 raise PermissionError('This camera is unavailable on the selected telescope')
             return AlpacaEndpoint(record['ip'], record['port'])
-
-    def _preview_endpoint(self, profile_id, camera):
-        with self.lock:
-            endpoint = self._preview_target(profile_id,camera)
-            if self._stopped or self._resetting or self._session.safety or any(
-                    control.unsafe() for control in (self._motion,self._native_arm,self._native_filter,self._native_autofocus)):
-                raise RuntimeError('Review telescope recovery before starting Live View')
-            if self._session.busy():
-                raise RuntimeError('Finish the current connection operation before starting Live View')
-            if self._survey.active() or any(control.busy() for control in (
-                    self._native_arm,self._native_filter,self._native_autofocus,self._live,self._equipment)):
-                raise RuntimeError('Finish the current telescope operation before starting Live View')
-            if self._hardware_lease is not None:
-                raise RuntimeError('The telescope is still finishing another operation')
-            if self._setup.job and self._setup.job['state'] in ('running','cancelling'):
-                raise RuntimeError('Wait for telescope verification before starting Live View')
-            return endpoint
-
-    def _acquire_preview_lease(self, profile_id, camera):
-        with self.lock:
-            endpoint = self._preview_endpoint(profile_id, camera)
-            self._begin_hardware()
-            return endpoint
-
-    def _check_preview_running(self):
-        if self._stopped:
-            raise RuntimeError('Preview read cancelled')
 
     def action(self,value):
         if type(value) is not dict or type(value.get('action')) is not str:raise ValueError('Action required')
@@ -442,6 +386,8 @@ class TelescopeService:
                        'session_steering_stop': ('field_steering_stop', {'gesture'}),
                        'session_accessory': ('field_accessory', {'kind', 'selection'})}
             fields = {name: command[1] for name, command in actions.items()}
+            if action == 'session_steering_start' and {'x','y'} <= value.keys():
+                fields[action] = fields[action] | {'x','y'}
             if (action in fields and set(value) == fields[action] | {'action', 'id'}
                     and type(value['id']) is str and observing.state.get('source') == 'alpaca'):
                 field_action = actions[action][0]
@@ -452,20 +398,7 @@ class TelescopeService:
                     and type(value['id']) is str and type(value['enabled']) is bool):
                 return observing.equipment_auto(value['id'],value['enabled'])
             raise PermissionError('The Observe page is controlling the telescope. Stop or disconnect it there first.')
-        if action in ('session_disconnect','live_disconnect') and set(value)=={'action','id'}:
-            with self.lock:
-                if self._scenery_live.disconnect(value['id']):
-                    return self.snapshot()
-        with self.lock:
-            if self._scenery_live.state['phase']=='capturing' and action!='session_view':
-                raise RuntimeError('Wait for the current photo and telescope cleanup')
-        if action.startswith('native_autofocus_'):return self._native_autofocus.action(value)
-        if self._native_autofocus.unsafe() and action not in ('session_view',):
-            raise PermissionError('Check or cancel the native autofocus operation before other device actions')
         if action.startswith('manual_'):return self._survey.action(value)
-        if action.startswith('native_filter_'):return self._native_filter.action(value)
-        if self._native_filter.unsafe() and action not in ('session_view',):
-            raise PermissionError('Read and resolve the native filter operation before other device actions')
         if action.startswith('survey_'):return self._survey.action(value)
         if self._survey.active() and action not in ('session_view',):
             raise PermissionError('Stop or reconcile the active survey before another device action')
@@ -476,9 +409,6 @@ class TelescopeService:
                 and action=='session_auto' and value.get('enabled') is True):
             raise PermissionError('The pointing worker owns current telemetry; automatic observation must stay paused')
         from .connection_journey import ACTIONS as JOURNEY_ACTIONS
-        if action.startswith('native_arm_'):return self._native_arm.action(value)
-        if self._native_arm.unsafe() and action in ('forget','select','manual','discover'):
-            raise RuntimeError('Finish or reconcile native arm control before changing devices')
         if action in JOURNEY_ACTIONS:return self._journey.action(value)
         if action in ('review_pointing','review_catalogue_pointing'):
             fields={'action','id','selection'} if action=='review_pointing' else {'action','id','target_id'}
@@ -513,11 +443,6 @@ class TelescopeService:
         if action.startswith('session_'):return self._session.action(value)
         with self.lock:
             if self._session.busy():raise RuntimeError('A connection or observation operation is pending')
-            live_view=self._scenery_live.summary()
-            if live_view['phase'] in ('starting','live','stopping','capturing','reconnecting','uncertain') and (
-                    action=='select' and value.get('id')!=live_view['profile_id']
-                    or action=='forget' and value.get('id')==live_view['profile_id']):
-                raise PermissionError('Stop Live View and verify idle before changing telescopes')
             if action=='select' and self._session.active:
                 self._session.paused=True;self._session.automatic=False
                 if value.get('id')!=self._session.profile_id:raise PermissionError('Disconnect the current session before selecting another telescope')
@@ -564,9 +489,7 @@ class TelescopeService:
                 if action in ('connect','disconnect'):
                     if record['source']!='simulated':raise PermissionError('Hardware connection and control are disabled here; use management verification for Alpaca')
                     if owner is None:
-                        device=Device(key,MODELS[record['model_key']]['name'],Provenance.SYNTHETIC,
-                                      status_capability=Capability.AVAILABLE,profile=ProfileID.AUTH,selection_evidence='Phase 1T explicit simulated connection')
-                        owner=FixtureApplicationConnection(device,time.monotonic);self._owners[key]=owner
+                        owner=FixtureApplicationConnection(key);self._owners[key]=owner
                     if action=='connect' and value['outcome'] not in OUTCOMES:raise ValueError('Unknown simulation outcome')
                 elif action=='select':store['selected_id']=key
                 elif action=='rename':
@@ -584,7 +507,7 @@ class TelescopeService:
             if action not in ('connect','disconnect'):
                 self._save(store)
                 if action=='forget':
-                    self._owners.pop(key,None);self._qualification.pop(key,None)
+                    self._owners.pop(key,None)
                     self._setup.forget(key,record)
                     for link_owner in [self._live,*self._equipment.owners.values()]:link_owner.forget_cached(key)
                     self._session.forget(key);self._journey.forget(key);self._inspector.forget(key);self._contacts.forget(record)
@@ -592,15 +515,12 @@ class TelescopeService:
             if action=='connect':
                 if key in self._requests:raise RuntimeError('Connection attempt already running')
                 cancellation=Event();self._requests[key]=cancellation
-                self._attempt+=1;attempt=self._attempt
             elif key in self._requests:self._requests[key].set()
         # Existing request worker calls the shared manager; never start another worker.
         # A concurrent HTTP Disconnect can cancel it; manager rejects overlapping Connect.
         if action=='connect':
-            def factory():
-                if cancellation.is_set():owner.disconnect()
-                return FixtureTransport(f'OpenSeestar synthetic {self._epoch} attempt {attempt}',value['outcome'])
-            try:owner.connect(factory,FixtureSigner,approved=True)
+            try:
+                if not cancellation.is_set():owner.connect(value['outcome'])
             finally:
                 with self.lock:self._requests.pop(key,None)
         else:owner.disconnect()
@@ -638,32 +558,11 @@ class TelescopeService:
                                      error=error or (result['error'] if result else 'verification_failed'))
         self._save(store)
 
-    def accept_qualification(self,key,evidence,*,reviewed=False):
-        """Trusted internal adapter hook only, deliberately absent from HTTP routes.
-
-        A record documents reviewed facts, not authorization or an active connection.
-        No actual diagnostic is invoked and no remembered identity is upgraded.
-        """
-        from .connection_evidence import ConnectionEvidence
-        if reviewed is not True:raise PermissionError('Explicit evidence review required')
-        if type(evidence) is not ConnectionEvidence:raise ValueError('Typed evidence required')
-        with self.lock:
-            if self._stopped:raise RuntimeError('Telescope service stopped')
-            record=self._record(key)
-            if record['source']!='manual_unverified' or record['ip']!=evidence.ip:
-                raise ValueError('Qualification target must match the selected unverified address')
-            self._qualification[key]=evidence
-        return self.snapshot()
-
     def shutdown(self):
         with self.lock:
             self._stopped=True;owners=tuple(self._owners.values())
             for cancellation in self._requests.values():cancellation.set()
-        self._scenery_live.shutdown()
         self._survey.shutdown()
-        self._native_autofocus.shutdown()
-        self._native_filter.shutdown()
-        self._native_arm.shutdown()
         self._journey.shutdown();self._session.shutdown()
         self._setup.shutdown()
         self._live.shutdown()

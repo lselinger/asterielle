@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {installOperatingContext} from '/observatory-mode.js';
 import {pinDetails} from '/observatory-preferences.js';
 const node=(tag,cls,text)=>{
  const element=document.createElement(tag);
@@ -38,11 +39,44 @@ export function installObservatoryHUD(header){
  }
  summary.append(status,...Object.values(short),currentActivity,warning,node('span','hud-expander','⌄'));
  warning.hidden=true;
- tray.append(heading,activity,issue,action,grid,node('h3',null,'Recent activity'),history,empty);
+ tray.append(heading,activity,issue,action,grid);
  hud.append(summary,tray);header.append(hud);
+ const modeEntry=node('button','hud-mode-entry','Simulator');
+ modeEntry.type='button';
+ modeEntry.setAttribute('aria-label','Observatory mode and site');
+ modeEntry.setAttribute('aria-expanded','false');
+ const modeBadge=node('span','simulator-indicator','Simulator active');
+ modeBadge.setAttribute('role','status');
+ modeBadge.hidden=true;
+ const modeExit=node('button','hud-mode-entry','Exit Simulator');
+ modeExit.type='button';
+ modeExit.hidden=true;
+ const modeControls=node('div','hud-mode-controls');
+ modeControls.append(modeEntry,modeBadge,modeExit);
+ header.append(modeControls);
+ const {paint:paintMode,changeMode}=installOperatingContext(tray,{
+  onMode(simulated,pending){
+   modeBadge.hidden=modeExit.hidden=!simulated;
+   modeEntry.hidden=simulated;
+   modeExit.disabled=pending;
+   header.toggleAttribute('data-simulator-active',simulated);
+  },
+  onError(){hud.open=true;}
+ });
+ tray.append(node('h3',null,'Recent activity'),history,empty);
+ modeEntry.onclick=event=>{event.stopPropagation();hud.open=!hud.open;};
+ modeExit.onclick=()=>changeMode('live');
+ hud.addEventListener('toggle',()=>modeEntry.setAttribute('aria-expanded',String(hud.open)));
  pinDetails(hud,tray);
 
  function paint(value){
+  if(value?.operating_context){
+   paintMode(value.operating_context);
+   document.dispatchEvent(new CustomEvent('openseestar:source',{detail:{
+    simulation:value.operating_context.mode==='simulator',name:value.operating_context.telescope_name,
+    state:value.connection
+   }}));
+  }
   const values={
    battery:Number.isFinite(value?.battery)?Math.round(value.battery)+'%':null,
    arm:value?.arm,mount:value?.mount,
@@ -100,6 +134,13 @@ export function installObservatoryHUD(header){
   void poll();
  });
  let timer, request;
+ document.addEventListener('asterielle:operating-context',event=>{
+  paintMode(event.detail);
+  request?.abort();
+  request=null;
+  clearTimeout(timer);
+  void poll();
+ });
  async function poll(){
   if(document.hidden||request)return;
   const current=new AbortController();

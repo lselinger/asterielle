@@ -12,15 +12,15 @@ Workbench lets you arrange instruments around your observing session. Layouts ar
 
 **Technical observer.** Keep available equipment state, session information and Pulse metrics in view.
 
-![Workbench with Picture Frame and Pulse telemetry side by side](images/workbench-technical.webp)
+![Equipment and Remote Control sharing one Workbench](images/cohesion-workbench.webp)
 
-*Completed Rosette Recorded Sky integration alongside live Pulse metrics.*
+*Recorded bench readings and a Rosette display sample in the Alpha.1.2 controls.*
 
 **Planning first.** Arrange the available planning and observing tools around tonight's targets.
 
-![Workbench combining a Picture Frame and the Tonight’s plan instrument](images/workbench-planning.webp)
+![Workbench combining a Picture Frame and the Tonight’s plan instrument](images/gallery-holodeck.webp)
 
-*Planning arrangement with an example Andromeda plan beside the archived Rosette replay.*
+*Tonight’s Plan beside the archived Rosette replay.*
 
 These are examples of arrangements, not separate application editions or promised built-in presets.
 
@@ -31,9 +31,23 @@ These are examples of arrangements, not separate application editions or promise
 3. Use the instrument's **Minimize** control to hide it temporarily. Select it again in the rail to restore it. **Maximize** and **Restore** on conventional panels toggle their suggested maximum size.
 4. Changes save in this browser automatically. Return to the same Asterielle address in the same browser to recover the layout after a reload. **Reset layout** restores the defaults after confirmation. A narrow window rearranges the display while preserving desktop placement.
 
-![Opened layout options beside Tonight’s plan in Workbench](images/workbench-layout-controls.webp)
+## Live Observatory and Simulator
 
-*The layout menu shows precise movement and resize choices. Placement saves in this browser.*
+Choose a saved observing site from the observatory status menu. Workbench and Equipment use that site for optional forecasts when site sharing is enabled. Use **Simulator** in the header to explore the interface without connecting a telescope. Active live sessions must be released before entering the Simulator. While Simulator is active, choose **Exit Simulator** in the header to return to your saved telescope and site.
+
+## Equipment and manual control
+
+Use **Equipment** to check hardware identity, connection, arm and mount state, available readings and storage. **Diagnostics** opens the detailed equipment tools. Existing layouts keep their Equipment panel, or use the former Telescope panel's position if Equipment was not visible.
+
+Open **Remote Control** from the tool rail to connect, open or close the arm, steer, adjust focus and select a filter. Choose a camera and press **Start Preview**. **Camera settings** contains exposure adjustment and the telephoto snapshot control. **Save Frame** keeps a full-resolution original and makes the FITS download available.
+
+**Close Arm** and **Stow & disconnect** end active preview acquisition automatically and report the progress of stowing.
+
+## Live Camera
+
+Add **Live Camera** when you want another view of the same image. Start preview in **Remote Control**. Live Camera follows that session and can open in a separate browser window. Adding or closing a viewer does not start or stop an acquisition.
+
+Both viewfinders support rotation in either direction, **Fit**, **Fill**, zoom and fullscreen. Use **1:1** for the native raster, with Bayer samples displayed in monochrome, and drag when the image exceeds the viewing area. These controls affect only the display. Original pixels, FITS orientation and physical joystick directions are preserved.
 
 ## Themes and Night Vision
 

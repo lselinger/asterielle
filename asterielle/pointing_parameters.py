@@ -8,6 +8,11 @@ from math import isfinite
 FRAMES={0:'Unknown/custom',1:'Topocentric of date',2:'J2000 / ICRS',3:'J2050',4:'B1950 / FK4'}
 FIELDS={'ra_hours','dec_degrees','frame'}
 
+def safe_catalogue_geometry(geometry):
+    return (20 <= geometry['altitude_degrees'] <= 80
+            and geometry['sun_altitude_degrees'] <= -6
+            and geometry['sun_separation_degrees'] >= 30)
+
 def reported_separation_degrees(pose, target):
     """Compare driver readback with a target expressed in the same frame."""
     from math import atan2, cos, degrees, hypot, radians, sin

@@ -86,7 +86,7 @@ class AxisPulse:
             raise RuntimeError('Survey requires a connected stationary Alt/Az mount with tracking off')
         return values
 
-    def identity(self):
+    def identity(self, *, driver='1.3.1-1'):
         for path in ('/management/v1/configureddevices','/management/apiversions','/management/v1/description'):
             if self.clock()>=self.deadline:raise RuntimeError('Axis identity deadline reached')
             self.reads+=1
@@ -98,7 +98,7 @@ class AxisPulse:
                 if not any(d.device_type=='telescope' and d.number==0 and d.name.startswith('Seestar S30 Pro') for d in devices):raise RuntimeError('Survey device identity changed')
             elif path.endswith('apiversions'):
                 if type(data['Value']) is not list or any(type(v) is not int for v in data['Value']) or 1 not in data['Value']:raise RuntimeError('Survey API version changed')
-            elif type(data['Value']) is not dict or data['Value'].get('ManufacturerVersion')!='1.3.1-1':raise RuntimeError('Survey driver changed')
+            elif type(data['Value']) is not dict or data['Value'].get('ManufacturerVersion')!=driver:raise RuntimeError('Survey driver changed')
         return devices
 
     def put(self,axis,rate):
@@ -337,11 +337,7 @@ class Survey:
                 approved=(value['authorized'] is True and value['clearance_confirmed'] is True) if self.horizontal_test else value['supervised'] is True
                 if not approved or value['no_other_controller'] is not True:raise PermissionError('Explicit authorization, clearance and no-other-controller confirmation required')
                 if self.active() or self.marker.exists() or self.busy():raise PermissionError('Resolve the existing survey first')
-                n=s._native_arm.view(record);age=time.time()-s._native_arm.state.get('observed_epoch',0)
-                native=n.get('native_state') or {}
-                known_pose=(type(native.get('close')) is bool and native.get('tracking') is False and native.get('equ_mode') is False) if self.horizontal_test else native=={'close':False,'tracking':False,'equ_mode':False}
-                if (not known_pose or not n.get('qualified_firmware') or not 0<=age<30 or n.get('unsafe')):
-                    raise PermissionError('Read a fresh known idle Alt/Az arm state before starting' if self.horizontal_test else 'Read and physically verify the deployed Alt/Az arm before starting')
+                self._ready_pose(record, deployed=not self.horizontal_test)
                 if self.horizontal_test:
                     if s._acquisition.enabled and (not s._acquisition.indoor_rehearsal or s._acquisition.attempts):raise PermissionError('Horizontal movement requires disabled acquisition or an unused indoor rehearsal budget')
                     self._owned(record)
@@ -417,15 +413,20 @@ class Survey:
             except FileNotFoundError:pass
             os.close(directory)
 
-    def _manual_ready(self,record,*,pose=True):
-        s=self.service;self._owned(record)
-        if s._native_filter.unsafe() or s._native_filter.busy() or s._acquisition.enabled:raise PermissionError('Finish other camera/filter operations before manual movement')
+    def _ready_pose(self, record, *, deployed):
+        pulse = self.pulse_factory(AlpacaEndpoint(record['ip'], record['port']), horizontal_test=True)
+        pulse.pose()
+        home = pulse.get('telescope', 0, 'athome')
+        parked = pulse.get('telescope', 0, 'atpark')
+        if deployed and (home or parked):
+            raise PermissionError('Verify the deployed Alt/Az arm with tracking off before movement')
+
+    def _manual_ready(self, record, *, pose=True):
+        self._owned(record)
+        if self.service._acquisition.enabled:
+            raise PermissionError('Finish the camera operation before manual movement')
         if pose:
-            native=s._native_arm.state
-            if (native.get('profile_id')!=record['id'] or not native.get('qualified_firmware')
-                    or native.get('native_state')!=dict(close=False,tracking=False,equ_mode=False)
-                    or not 0<=time.time()-native.get('observed_epoch',0)<30):
-                raise PermissionError('Read fresh native state: arm open, Alt/Az, tracking off (less than 30 seconds old)')
+            self._ready_pose(record, deployed=True)
 
     def _manual_action(self,value):
         action=value.get('action')
@@ -447,7 +448,7 @@ class Survey:
                 if self.busy() or not self.active() or value['stationary_no_warning'] is not True:raise PermissionError('Confirm the matching stationary telescope without warning before read-only recovery')
                 # Recovery observes only. It neither adopts an owner nor clears another process's hardware lock.
                 if s._hardware_lease is None and (s.directory/'hardware.lock').exists():raise PermissionError('Interrupted backend hardware guard requires existing local recovery; no lock was removed')
-                if s._session.busy() or s._native_arm.busy() or s._native_filter.busy():raise PermissionError('Wait for current device work')
+                if s._session.busy() or s.retired_operation_pending():raise PermissionError('Wait for current device work')
                 self._stationary(record)
                 self.state.update(phase='stopped',error=None,reconciled_at=stamp(),verification='stationary_readbacks_and_operator_confirmation')
                 self.clear_marker();s._end_hardware();self.retained=False;self.save();self._save_manual();self._restore_manual_observer()
@@ -578,14 +579,10 @@ class Survey:
 
     def _owned(self,record):
         s=self.service
-        native=s._native_arm.state
-        rehearsal_authority=(s._acquisition.indoor_rehearsal and native.get('profile_id')==record['id']
-            and native.get('qualified_firmware') is True
-            and native.get('native_state')==dict(close=False,tracking=False,equ_mode=False)
-            and 0<=time.time()-native.get('observed_epoch',0)<(90 if self.busy() else 30))
         if (not s.experimental_motion or s._stopped or s._resetting or s._session.safety or s._session.busy()
-                or not rehearsal_authority and (not s._live.owns(record) or s._live.links[record['id']]['phase']!='connected')
-                or s._live.busy() or s._equipment.unsafe() or s._equipment.busy() or s._motion.unsafe() or s._native_arm.unsafe()):
+                or not s._live.owns(record) or s._live.links[record['id']]['phase'] != 'connected'
+                or s._live.busy() or s._equipment.unsafe() or s._equipment.busy() or s._motion.unsafe()
+                or s.retired_operation_pending()):
             raise PermissionError('Current local mount ownership, idle interfaces and resolved control state are required')
 
     def _stationary(self,record,expected=None):

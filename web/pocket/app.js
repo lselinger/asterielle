@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {installOperatingContext} from '/observatory-mode.js';
+import {paintStorage} from '/observatory-storage.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {pictureFrame,temporaryImageColour} from '/picture-frame.js';
 const byId=id=>document.getElementById(id);
@@ -27,6 +29,21 @@ if(!demo){
     .then(settings=>{if(settings)installPlannerPresence(settings.config,settings.csrf_token);})
     .catch(()=>{});
 }
+const observatory=document.createElement('details');
+const observatoryCaption=document.createElement('summary');observatoryCaption.textContent='Observatory mode';
+observatory.append(observatoryCaption);document.querySelector('header.top').after(observatory);
+observatory.hidden=demo;
+const modeBar=document.createElement('div');modeBar.className='hud-mode-controls pocket-mode';
+const modeBadge=document.createElement('span');modeBadge.className='simulator-indicator';modeBadge.textContent='Simulator active';modeBadge.setAttribute('role','status');
+const exitSimulator=document.createElement('button');exitSimulator.type='button';exitSimulator.textContent='Exit Simulator';
+modeBar.append(modeBadge,exitSimulator);modeBar.hidden=true;
+observatory.before(modeBar);
+const {paint:paintMode,changeMode}=installOperatingContext(observatory,{
+  onMode(simulated,pending){modeBar.hidden=demo||!simulated;exitSimulator.disabled=pending;},
+  onError(){observatory.open=true;}
+});
+exitSimulator.onclick=()=>changeMode('live');
+document.addEventListener('asterielle:operating-context',event=>paintMode(event.detail));
 const since=performance.now();
 let state=null, timer, request, frameRequest, frameKey=null, frameURL=null, pendingStop=null, demoStopped=false;
 if(demo){try{demoStopped=sessionStorage.getItem('pocket.demo-stopped')==='1';}catch{}}
@@ -61,6 +78,9 @@ function showFrame(url,label){
 }
 function render(){
   const current=transport==='online'?state:null, hud=current?.hud, stack=current?.stack;
+  paintMode(hud?.operating_context);
+  byId('storage').hidden=demo;
+  if(!demo)paintStorage(byId('storage'),current?.storage);
   const phase=current?.phase||transport, imaging=phase==='imaging';
   text('phase',current?.stop_verified&&phase==='idle'?'Completed session':names[phase]||names.unavailable);
   tone('phase',imaging?'healthy':['reconnecting','unavailable','stopping'].includes(phase)?'warn':'quiet');
@@ -104,7 +124,6 @@ function render(){
     ...[number(stack?.processed)?pair('Frames processed',stack.processed+' / '+(stack.discovered??'—')):null,
         number(elapsed)?pair('Replay elapsed',time(elapsed)):null].filter(Boolean));
   else byId('context').replaceChildren(pair('Tracking',hud?.tracking===true?'On':hud?.tracking===false?'Off':'—'),
-    pair('Storage free',number(current?.storage_mib)?current.storage_mib+' MiB':number(current?.storage_gb)?current.storage_gb+' GB':'—'),
     pair('Session elapsed',time(elapsed)));
   byId('idle-links').hidden=phase==='imaging'||phase==='stopping'||phase==='preparing';
   byId('demo-link').hidden=demo;

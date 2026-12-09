@@ -14,6 +14,12 @@ from .simulator import snapshot
 
 DEFAULT_DEVICE_ID = "sim:2e76ca38-7688-5efb-9a10-80db38f32001"
 SECOND_DEVICE_ID = "sim:2e76ca38-7688-5efb-9a10-80db38f32002"
+MODEL_IDS = {
+    's30-pro': DEFAULT_DEVICE_ID, 's50': SECOND_DEVICE_ID,
+    's30': 'sim:2e76ca38-7688-5efb-9a10-80db38f32003',
+    's30-plus': 'sim:2e76ca38-7688-5efb-9a10-80db38f32004',
+    's50-pro': 'sim:2e76ca38-7688-5efb-9a10-80db38f32005',
+}
 
 
 @dataclass(frozen=True)
@@ -117,7 +123,12 @@ def create_registry():
         DeviceProfile(SECOND_DEVICE_ID, "Garden Observatory", "S50 · simulated", "unsupported",
                       temperature_support="unknown", storage_support="unsupported"),
     )
-    return MappingProxyType({profile.device_id: SimulatorAdapter(profile) for profile in profiles})
+    from .telescope_models import MODELS
+
+    additional = tuple(DeviceProfile(MODEL_IDS[key], MODELS[key]['name'],
+                                     MODELS[key]['name'].removeprefix('Seestar ')+' · simulated', 'unknown')
+                       for key in ('s30','s30-plus','s50-pro'))
+    return MappingProxyType({profile.device_id: SimulatorAdapter(profile) for profile in (*profiles, *additional)})
 
 
 DEVICES = create_registry()

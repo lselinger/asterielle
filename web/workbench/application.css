@@ -150,3 +150,106 @@ body.standalone-remote #rows{max-width:1440px}
 }
 
 .operational-actions .wb-actions.operational-motion[hidden],.operational-actions>details[hidden]{display:none}
+
+
+body.standalone-remote [data-tool="live-camera"] {position:relative;width:100%!important;left:auto!important;top:auto!important;height:auto!important;min-height:0;grid-template-rows:auto}
+body.standalone-remote [data-tool="live-camera"] .panel-body {container-type:normal;overflow:visible;height:auto}
+body.standalone-remote [data-tool="live-camera"] .panel-header {display:none}
+.live-camera-result {min-width:0}
+.live-camera-result .image-view-shell:not(:fullscreen) .image-view-viewport {
+ height:clamp(9rem, 68cqh, 75vh);max-height:none;min-height:0;aspect-ratio:auto
+}
+.live-camera-result .image-view-tools {gap:.35rem;padding:.35rem 0}
+.live-camera-result .image-view-tools button {min-height:2.25rem;padding:.3rem .55rem}
+.live-camera-result .image-view-tools button[aria-pressed="true"] {border-color:var(--accent)}
+
+
+/* Workbench instruments retain the canvas panel surface and its selected opacity. */
+.wb-equipment {container-type:inline-size}
+.wb-equipment-identity {display:flex;align-items:flex-start;gap:.9rem}
+.wb-equipment-identity>div {min-width:0;flex:1}
+.wb-equipment-identity h3 {font-size:1.05rem;font-weight:650;margin:0;overflow-wrap:anywhere}
+.wb-equipment-identity .wb-telescope-art {float:none;width:clamp(3.25rem,19%,6.25rem);max-height:8rem;border:1px solid var(--border);border-radius:8px}
+.wb-equipment .wb-facts {margin:0;grid-template-columns:max-content minmax(0,1fr);column-gap:.75rem}
+.wb-equipment-identity .equipment-state {margin:.2rem 0 .45rem;color:var(--muted)}
+.equipment-state[data-connected=true] {color:var(--success,#49cd91)}
+.equipment-state[data-connected=true]::before {content:'●';margin-inline-end:.45em;font-size:.7em}
+.wb-equipment-storage,.wb-equipment-actions {border-top:1px solid var(--border);padding-top:.7rem;margin-top:.7rem}
+.wb-equipment-storage small {color:var(--muted)}
+.wb-equipment-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.5rem}
+.wb-equipment-actions .wb-link {display:grid;place-items:center;text-align:center;border:1px solid var(--border);border-radius:6px;color:var(--text)}
+.equipment-detail > summary {cursor:pointer;color:var(--muted)}
+.equipment-readings {margin-top:.4rem}
+.wb-equipment [role=status]:empty {display:none}
+
+.wb-integrated-camera,.wb-passive-camera {min-width:0}
+.wb-integrated-camera .image-view-shell,.wb-passive-camera .image-view-shell {min-width:0}
+.wb-integrated-camera .live-camera-result,.wb-passive-camera .live-camera-result {border-radius:7px;overflow:hidden;background:color-mix(in srgb,#060c13 83%,var(--panel))}
+.wb-integrated-camera .live-camera-result .image-view-shell:not(:fullscreen) .image-view-viewport {
+ height:clamp(7rem,calc(100cqh - 32rem),62vh)
+}
+.wb-passive-camera {display:flex;flex-direction:column;height:100%;min-height:0}
+.wb-passive-camera .live-camera-result {flex:1;min-height:8rem}
+.wb-passive-camera .image-view-shell:not(:fullscreen) {display:flex;flex-direction:column;height:100%}
+.wb-passive-camera .live-camera-result .image-view-shell:not(:fullscreen) .image-view-viewport {
+ flex:1;height:auto;min-height:0
+}
+.wb-camera-empty {padding:2rem .65rem;text-align:center;color:var(--muted);font-size:.85rem}
+.wb-integrated-camera .wb-camera-empty {display:grid;place-items:center;min-height:clamp(7rem,calc(100cqh - 32rem),48vh)}
+.wb-passive-camera .wb-camera-empty {display:grid;place-items:center;height:100%}
+.wb-preview-receipt,.wb-camera-actions {display:flex;align-items:center;flex-wrap:wrap;min-width:0;gap:.3rem .6rem}
+.wb-preview-receipt {color:var(--muted)}
+.wb-preview-receipt p,.wb-preview-receipt a {margin:0}
+.wb-preview-receipt [data-preview-stats] {margin-inline-start:auto}
+.wb-preview-receipt a {white-space:normal}
+.wb-camera-actions {margin-block:.35rem}
+.wb-camera-actions select,.wb-filter-control select {width:auto;padding:.3rem .4rem}
+.wb-camera-actions>select {flex:1 1 7rem}
+.wb-camera-settings>summary {color:var(--muted);font-size:.76rem}
+.wb-camera-settings:open {flex-basis:100%}
+.wb-camera-settings,.wb-content label.wb-filter-control {margin:0}
+.wb-filter-control {align-items:center;display:flex!important;gap:.35rem;min-width:0}
+.wb-filter-control select {min-width:0}
+.remote-native .remote-actions {padding-block:.35rem;border-top:1px solid var(--border)}
+.remote-native .remote-actions>button {flex:1 1 auto}
+.remote-header-state {font-size:.72rem;padding-inline:.35rem}
+.remote-header-state:empty {display:none}
+.wb-equipment meter::-webkit-meter-bar {background:var(--border);border:0;border-radius:1rem}
+.wb-equipment meter::-webkit-meter-optimum-value {background:var(--success,#37aa6e)}
+.wb-equipment meter::-webkit-meter-suboptimum-value {background:var(--warn,#dca34f)}
+.wb-equipment meter::-webkit-meter-even-less-good-value {background:var(--danger,#dd6464)}
+.remote-native .arm-safety-note {margin:.2rem 0 .55rem;color:var(--muted)}
+.wb-manual-controls {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:.45rem;margin-top:.55rem}
+.wb-manual-controls .operational-steering {margin:0}
+.wb-manual-focus,.wb-manual-capture {display:grid;gap:.4rem}
+.wb-manual-controls .cosmic-pad {width:clamp(6.25rem,33cqw,11rem)}
+.wb-manual-controls .cosmic-pad::before {inset:0;border:0}
+.wb-manual-controls .cosmic-stick {inset:2%;border:0}
+.wb-manual-controls .cosmic-stick::before {
+ inset:0;box-sizing:border-box;border:1px solid color-mix(in srgb,var(--accent) 55%,transparent);
+ border-radius:50%;background:radial-gradient(circle closest-side,transparent calc(55% - 1px),
+ color-mix(in srgb,var(--accent) 55%,transparent) 55%,transparent calc(55% + 1px))
+}
+.wb-manual-controls button {min-height:34px;padding:.2rem .35rem;font-size:.78rem}
+.wb-manual-controls .wb-stop-motion:not(:disabled) {border-color:var(--danger,#dc6868);font-weight:700}
+.wb-manual-controls .wb-stop-motion:disabled {opacity:.75}
+@media (pointer:coarse){.wb-manual-controls button{min-height:44px}}
+.wb-manual-details > summary {color:var(--muted)}
+.live-camera-result .image-view-compact:not(:fullscreen) .image-view-tools {padding:.25rem .4rem;gap:.2rem}
+.live-camera-result .image-view-compact .image-view-tools button {min-width:2rem;padding:.2rem .38rem;font-size:.76rem}
+.image-view-compact .image-view-tools button svg{display:block;width:1em;height:1em;stroke:currentColor}
+.live-camera-result .image-view-compact .image-view-tools button:last-of-type {margin-inline-start:auto}
+body.standalone-camera #rows {max-width:none}
+body.standalone-camera :is(.workbench-heading,.wb-navigation,.lab-footer,.tool-rail) {display:none}
+body.standalone-camera #workbench {grid-column:1/-1;padding:.5rem}
+body.standalone-camera :is(#rows,[data-tool=live-camera] .panel-body) {min-height:0;padding:0;margin:0}
+body.standalone-camera .wb-passive-camera {height:calc(100dvh - 6rem)}
+body.standalone-remote .wb-integrated-camera .live-camera-result .image-view-shell:not(:fullscreen) .image-view-viewport {height:clamp(11rem,50dvh,42rem)}
+body.standalone-remote .wb-integrated-camera .wb-camera-empty {min-height:clamp(7rem,34dvh,25rem)}
+@media (max-width:700px){
+ .canvas-mobile .wb-integrated-camera .live-camera-result .image-view-shell:not(:fullscreen) .image-view-viewport {height:clamp(10rem,42vw,23rem)}
+ .canvas-mobile .wb-integrated-camera .wb-camera-empty {min-height:7rem}
+ .canvas-mobile:not(.standalone-camera) .wb-passive-camera {min-height:clamp(14rem,65vw,26rem)}
+}
+
+.wb-destinations>#connect-phone{justify-self:start;min-height:36px}

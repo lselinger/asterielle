@@ -13,7 +13,7 @@ from urllib.parse import urlencode
 from .alpaca import (HTTPTransport, AlpacaEndpoint, AlpacaError, _envelope, _property,
                      MAX_RESPONSE_BYTES)
 from .config_paths import directory_fd
-from .seestar_protocol import _check_depth, _object, _integer, _float, _reject_constant
+from .wire_json import _check_depth, _object, _integer, _float, _reject_constant
 
 BASE = '/api/v1/telescope/0/'
 COORDINATE_SYSTEMS = {0: 'Unknown/custom', 1: 'Topocentric (of date)', 2: 'J2000',
@@ -493,12 +493,13 @@ class LiveDashboard:
                     if self.equipment and link['phase']!='unknown':link['phase']='safety_stop'
                     if link['intent']=='local_confirmed':self._lose(key,link,result['outcome'])
             elif action == 'live_connect':
+                from .alpaca import S30_ALPACA_DRIVERS
                 version = query('interfaceversion');link['interface_version']=version
                 if not 1 <= version <= 3:
                     if not (field_accessory and self.kind=='focuser' and self.number==0 and version==4
-                            and record['model_key']=='s30-pro' and query('driverversion')=='1.3.1-1'):
+                            and record['model_key']=='s30-pro' and query('driverversion') in S30_ALPACA_DRIVERS):
                         raise AlpacaError('unsupported_interface_version')
-                if independent_camera and self.number==1 and (version!=3 or query('driverversion')!='1.3.1-1'):
+                if independent_camera and self.number==1 and (version!=3 or query('driverversion') not in S30_ALPACA_DRIVERS):
                     raise AlpacaError('wide_camera_driver_not_qualified')
                 if query() is not False:
                     link['intent']='uncertain' if self.marker.exists() else 'external'

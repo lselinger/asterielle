@@ -5,6 +5,7 @@ from dataclasses import dataclass, asdict
 import json
 import os
 from pathlib import Path
+import re
 import stat
 
 from .branding import ID
@@ -99,6 +100,22 @@ class Paths:
         else:
             fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
             with os.fdopen(fd,'w') as f:f.write(body)
+
+
+def mounts():
+    def decode(field):
+        return re.sub(r'\\([0-7]{3})', lambda m: chr(int(m[1], 8)), field)
+    rows = {}
+    for line in Path('/proc/self/mountinfo').read_text().splitlines():
+        front, back = [side.split() for side in line.split(' - ', 1)]
+        rows[front[0]] = (decode(front[4]), back[0], decode(back[1]))
+    return rows
+
+
+def mount_identity(fd):
+    with open(f'/proc/self/fdinfo/{fd}') as stream:
+        key = next(line.split()[1] for line in stream if line.startswith('mnt_id:'))
+    return mounts()[key]
 
 
 def area_fd(config,name,*,create=False):

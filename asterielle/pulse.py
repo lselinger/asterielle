@@ -203,6 +203,8 @@ class Pulse:
         if preservation := getattr(self.server,'native_sync',None):
             photon = dict(photon,**preservation.telemetry())
         observatory = self.observatory()
+        if observe and hasattr(observe, 'storage_status'):
+            observatory['storage'] = observe.storage_status()
         wire = WIRE.snapshot()
         failures = sum(data['failures'] for data in wire.values())
         if failures > self.protocol_failures:
@@ -239,34 +241,13 @@ class Pulse:
             from .telescope_service import MODELS
             if profile.get('model_key') in MODELS:
                 fields['model']=MODELS[profile['model_key']]['name']
-            live=telescope._scenery_live
             link=telescope._session.view(key)
-            if link.get('owned_interfaces') is not None:
-                fields['owned_interfaces']=len(link['owned_interfaces'])
-            if fields.get('connection')=='Connected':
-                if view:=telescope._scenery_live.hud(key):
-                    if view.get('phase')=='live':
-                        fields['live_viewers']=sum(live._viewer_current(viewer) for viewer in live.viewers)
-                        if live.last_frame > 0 and live.frame:
-                            fields['frame_age_ms']=round(max(0,monotonic()-live.last_frame)*1000,1)
-                if position:=live.position(key):
-                    fields.update(altitude=position['altitude'], azimuth=position['azimuth'])
-                if live.state.get('profile_id')==key and live.state.get('phase')=='live':
-                    if live.state.get('mount_mode') in ('eq','altaz','EQ','Alt/Az'):
-                        fields['mount_mode']='EQ' if live.state['mount_mode'].lower()=='eq' else 'Alt/Az'
-                    elapsed, sequence = monotonic(), live.state.get('sequence')
-                    if type(sequence) is int and live.hud(key).get('fresh'):
-                        if self.decoder_baseline:
-                            when, last = self.decoder_baseline
-                            if sequence >= last and 0 < elapsed-when <= 5:
-                                fields['decoder_fps']=round((sequence-last)/(elapsed-when),1)
-                        self.decoder_baseline=(elapsed, sequence)
-                    else:
-                        self.decoder_baseline=None
-                wheel=telescope._native_filter.view(profile)
-                if wheel.get('fresh') and wheel.get('position') in (1,2):
-                    fields['filter']=('IR/CUT' if wheel['position']==1 else 'LP')
-            recovering=bool(live.state.get('profile_id')==key and live.state.get('recovering'))
+            fields['owned_interfaces']=len(link.get('owned_interfaces', ()))
+            owner=getattr(telescope, 'immediate_observing', None)
+            observing=owner.state if owner and getattr(owner.adapter, 'key', None)==key else {}
+            if filter_data := observing.get('filterwheel'):
+                fields['filter']=filter_data.get('name')
+            recovering=observing.get('phase')=='recovering' or link.get('polling')=='backoff'
             if recovering!=self.last_recovery:
                 self.event('recovery-start' if recovering else 'recovery-end')
                 self.recovery_count+=recovering

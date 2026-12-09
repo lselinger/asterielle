@@ -3,8 +3,32 @@
 from time import monotonic, sleep
 from urllib.parse import urlencode
 
+from .alpaca import S30_ALPACA_DRIVERS
 from .alpaca_connection import BASE, ack
+from .first_light import DRIVER, INTERFACE
 from .survey import difference, stamp
+
+# The newer driver admission applies to manual Alt/Az only.
+UPDATED_MANUAL_DRIVER = '1.3.4'
+
+
+def manual_mount_driver(driver, interface):
+    return driver == DRIVER or (driver == UPDATED_MANUAL_DRIVER and interface == INTERFACE)
+
+
+def s30_alpaca_v3(driver, interface):
+    """Recognize the two observed S30 Pro Alpaca v3 implementations."""
+    return interface == INTERFACE and driver in S30_ALPACA_DRIVERS
+
+
+def verify_manual_driver(worker, *, verify_identity=False):
+    driver = worker.get('telescope',0,'driverversion')
+    if not manual_mount_driver(driver, None) and not manual_mount_driver(
+            driver, worker.get('telescope',0,'interfaceversion')):
+        raise PermissionError('Manual movement is unqualified for this telescope driver.')
+    if verify_identity or driver != DRIVER:
+        worker.identity(driver=driver)
+    return driver
 
 
 def stop_axes(endpoint, axes, *, factory, owned, rows):
@@ -51,7 +75,8 @@ class MountStopUnverified(RuntimeError):
         self.missing_readback = missing_readback
 
 
-def stationary_pose(read_pose, *, deadline, error, altitude_tolerance=.02, azimuth_tolerance=.02):
+def stationary_pose(read_pose, *, deadline, error, altitude_tolerance=.02, azimuth_tolerance=.02,
+                    while_settling=None):
     """Require two consistent encoder readings and no Slewing flag."""
     previous = None
     missing_readback = False
@@ -76,5 +101,8 @@ def stationary_pose(read_pose, *, deadline, error, altitude_tolerance=.02, azimu
                 return pose
             else:
                 previous = pose
-        sleep(min(.35, max(0, deadline - monotonic())))
+        next_sample = min(monotonic() + .35, deadline)
+        if while_settling is not None and previous is not None:
+            while_settling()
+        sleep(max(0, next_sample - monotonic()))
     raise MountStopUnverified(error, missing_readback=missing_readback)

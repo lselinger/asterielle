@@ -99,24 +99,9 @@ def preflight(root, release, args):
     from .catalogue import DATABASE
     if not DATABASE.is_file() or not os.access(DATABASE, os.R_OK):
         raise ValueError('Offline catalogue missing. Extract a complete copy of the bundle')
-    if release['ffmpeg'] is not None:
-        decoder_path = root / 'runtime/bin/ffmpeg'
-        with decoder_path.open('rb') as decoder_binary:
-            if file_digest(decoder_binary, 'sha256').hexdigest() != release['ffmpeg']['binary_sha256']:
-                raise ValueError('Bundled Live View decoder checksum mismatch')
-        decoder = subprocess.run([decoder_path, '-version'], capture_output=True,
-                                 text=True, timeout=5, check=True)
-        if not decoder.stdout.startswith('ffmpeg version ' + release['ffmpeg']['version'] + ' '):
-            raise ValueError('Bundled Live View decoder version mismatch')
-    elif not release.get('version'):
-        raise ValueError('Bundled Live View decoder metadata missing')
     from .settings import SettingsStore
     from .storage import Paths
     config = SettingsStore(args.config_dir).directory
-    reference = config / 'native-signer.json'
-    if reference.exists() or reference.is_symlink():
-        from .native_signer import signing_credential
-        signing_credential(config, portable=True)
     paths = Paths.read(config)
     paths.check_existing()
     if args.security_dir is not None:

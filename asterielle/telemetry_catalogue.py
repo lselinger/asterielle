@@ -6,30 +6,15 @@ Only the existing inspector's current, identity-scoped observations supply value
 An advertised interface or a community field definition is never a measurement.
 """
 from copy import deepcopy
-from datetime import datetime, timezone
 
-from .seestar_protocol import power_readings
 
 LABELS = {
     'available': 'Available', 'cached': 'Available (cached)', 'stale': 'Stale',
     'unsupported': 'Not supported', 'not_exposed': 'Not exposed by this interface',
-    'not_verified': 'Not yet verified', 'unavailable': 'Temporarily unavailable',
+    'not_verified': 'Not yet read or verified', 'unavailable': 'Temporarily unavailable',
     'connection_required': 'Connection required', 'disconnected': 'Disconnected',
 }
-NATIVE_FIELDS = {
-    'battery': ('Battery', '%', 'pi_status.battery_capacity'),
-    'charging': ('Charge status', '', 'pi_status.charger_status'),
-    'external_power': ('Charge input', '', 'pi_status.charge_online'),
-    'storage_free': ('Free storage', '', 'storage / get_disk_volume (units unqualified)'),
-    'storage_total': ('Total storage', '', 'storage / get_disk_volume (units unqualified)'),
-    'firmware': ('Firmware', '', 'device.firmware_ver_string'),
-    'level': ('Level / tilt', '', 'balance_sensor.data (axes and units unqualified)'),
-    'dew_heater': ('Dew heater', '', 'setting.heater_enable'),
-    'wifi': ('Device Wi-Fi', '', 'station (sensitive fields must not be collected)'),
-}
-
-
-def catalogue(inspection, native=None, position=None):
+def catalogue(inspection):
     """One coherent projection; preserve errors and old samples for diagnostics only."""
     fields = {}
     groups = inspection['groups']
@@ -56,43 +41,6 @@ def catalogue(inspection, native=None, position=None):
         fields[key] = result
         return result
 
-    for key, (label, unit, candidate) in NATIVE_FIELDS.items():
-        p = field(key, label, None, '', unit)
-        p.update(reason='No qualified read source on the current native Alpaca interfaces; '
-                        'the separate Seestar TCP path remains unverified.',
-                 candidate=candidate, qualification='documented_but_unverified')
-    # Profile identity is enforced by NativeArmControl.view(record). This projection
-    # does not request status, acquire ownership or turn an old sample into live data.
-    native = native or {}
-    observation = native.get('status_observation', native) or {}
-    configured = native.get('status_refresh', {}).get('credential_configured') is True
-    result = observation.get('result') or {}
-    stamp = observation.get('observed_at')
-    try:
-        age = (datetime.now(timezone.utc)-datetime.fromisoformat(stamp)).total_seconds()
-    except (ValueError, TypeError):
-        age = -1
-    power_fields = {'battery': 'battery_percent', 'charging': 'charger_status', 'external_power': 'charge_online'}
-    if age >= 0 and result.get('outcome') == 'OBSERVED':
-        readings = power_readings(result.get('battery_percent'), result.get('charge_online'), result.get('charger_status'))
-        for key, member in power_fields.items():
-            if member not in readings:
-                fields[key].update(state='unavailable', status_label=LABELS['unavailable'],
-                                   reason='The latest authenticated native reply did not report a supported value.')
-                continue
-            value = readings[member]
-            state = 'available' if age < 120 else 'stale'
-            fields[key].update(state=state, status_label=LABELS[state], value=value if state == 'available' else None,
-                               source='native_authenticated_status', path=NATIVE_FIELDS[key][2],
-                               received_at=stamp, age_seconds=age, fresh_for_seconds=120,
-                               last_success=dict(value=value, received_at=stamp), evidence='device_observed',
-                               reason=None, qualification='native_reported', outcome='observed')
-    else:
-        reason = ('Awaiting a successful authenticated native status read.' if configured else
-                  'This Alpaca interface exposes no qualified power readings. Authenticated native status requires a configured signer.')
-        for key in power_fields:
-            state = 'not_verified' if configured else 'not_exposed'
-            fields[key].update(state=state, status_label=LABELS[state], reason=reason)
     channels = []
     for g in groups:
         kind, number = g['device_type'], g['number']
@@ -100,7 +48,7 @@ def catalogue(inspection, native=None, position=None):
         mappings = {
             'telescope': ('tracking', 'slewing', 'atpark', 'equatorialsystem',
                           'rightascension', 'declination', 'altitude', 'azimuth',
-                          'alignmentmode', 'trackingrate', 'trackingrates'),
+                          'alignmentmode', 'athome', 'trackingrate', 'trackingrates'),
             'camera': ('camerastate', 'ccdtemperature', 'cameraxsize', 'cameraysize',
                        'pixelsizex', 'pixelsizey', 'sensorname', 'cooleron', 'coolerpower',
                        'cangetcoolerpower', 'cansetccdtemperature', 'heatsinktemperature',
@@ -143,22 +91,7 @@ def catalogue(inspection, native=None, position=None):
                                'maxswitchvalue', 'switchstep', 'getswitch', 'getswitchvalue'):
                     channel['properties'][member] = field(f'{prefix}/{member}:{index}', member, g, f'{member}:{index}')
                 channels.append(channel)
-    if position:
-        from time import time
-        stamp=datetime.fromtimestamp(position['timestamp'], timezone.utc).isoformat()
-        age=max(0,time()-position['timestamp'])
-        for key in ('altitude','azimuth'):
-            member=field(f'telescope:0/{key}',key.title(),None,'','°')
-            member.update(state='available',status_label='Available',value=position[key],
-                          received_at=stamp,age_seconds=age,fresh_for_seconds=12,
-                          source='native_scenery',path='scope_get_horiz_coord',
-                          evidence='device_observed',outcome='observed')
     if 'filter' not in fields:
         field('filter', 'Selected filter', None, '')
-    states = {fields[key]['state'] for key in power_fields}
-    native_state = next((state for state in ('available', 'stale', 'unavailable') if state in states), 'not_verified')
     return dict(schema_version=1, fields=fields, switch_channels=channels,
-                native=dict(enabled=configured or native_state != 'not_verified', state=native_state,
-                            reason='Power uses the existing authenticated status reader when available.'),
-                source_policy='Identity-scoped Alpaca and authenticated native observations. No model specifications or weather substituted. '
-                              'Switch names are retained without automatic battery/heater mappings.')
+                source_policy='Identity-scoped Alpaca readbacks. Switch names alone do not identify physical equipment.')

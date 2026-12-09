@@ -9,6 +9,7 @@ from types import MappingProxyType
 
 MODELS=MappingProxyType({
     's30':MappingProxyType({'name':'Seestar S30','art_slot':'seestar-s30','artwork':None}),
+    's30-plus':MappingProxyType({'name':'Seestar S30 Plus','art_slot':'seestar-s30-plus','artwork':None}),
     's30-pro':MappingProxyType({'name':'Seestar S30 Pro','art_slot':'seestar-s30-pro','artwork':None}),
     's50':MappingProxyType({'name':'Seestar S50','art_slot':'seestar-s50','artwork':None}),
     's50-pro':MappingProxyType({'name':'Seestar S50 Pro','art_slot':'seestar-s50-pro','artwork':None}),

@@ -1,39 +1,55 @@
 # Asterielle in Pictures
 
-Give the sky the whole Workbench, keep a plan close by, or put live processing metrics beside your image. Each view below is a full, unannotated Workbench capture from Asterielle v0.1.0-alpha.1 with the restored original cinematic environments. The panels use 55% opacity, so the scene is visible through them while image and chart surfaces remain readable. The telescope stayed disconnected. The images inside Picture Frames are completed **Recorded Sky** integrations of archived exposures. The Rosette Nebula uses 346 accepted 30-second exposures (2 h 53 min). The Cat’s Eye field uses 11 accepted 10-second exposures (1 min 50 s).
+The five Workbench environments below were captured in Asterielle Alpha.1.2 with **45% panel transparency** (55% in the **Panel opacity** control). Picture Frame shows completed **Recorded Sky** integrations from Lonny Selinger’s original astrophotography. The **Rosette Nebula** uses 346 accepted 30-second exposures (2 h 53 min). The **Cat’s Eye** field uses 11 accepted 10-second exposures (1 min 50 s). These are archived observations.
 
 ## Deep Space
 
-![Deep Space Workbench with a large landscape Picture Frame showing the Rosette Nebula](images/gallery-deep-space.webp)
+![Deep Space Workbench with a landscape view of the Rosette Nebula](images/gallery-deep-space.webp)
 
-The mountain observatory opens onto a galactic canopy. A Picture Frame shows Asterielle’s Artistic presentation of the completed Rosette replay.
+Set the Rosette beside your observing notes under the mountain observatory’s galactic canopy.
 
 ## Holodeck
 
-![Holodeck Workbench with an observing plan and a catalogue search alongside a nebula](images/gallery-holodeck.webp)
+![Holodeck Workbench with the Rosette Nebula and Tonight’s Plan](images/gallery-holodeck.webp)
 
-Holodeck’s projected galaxy fills the room behind Discover and Tonight’s Plan. The Rosette is a Recorded Sky image, and the plan is an example saved in the browser. It did not run an observation. Discover includes a partial view of the Andromeda catalogue reference credited to T. Rector and B. Wolpa (NOAO/AURA/NSF). [Reference image](https://esahubble.org/images/opo1204c/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+The projected galaxy fills the room behind a saved sky image and Tonight’s Plan. Holodeck here is the name of a Workbench environment.
 
 ## Starship
 
-![Starship Workbench with a nebula in Picture Frame and instrument panels](images/gallery-starship.webp)
+![Starship Workbench with two Picture Frames showing the Rosette and Cat’s Eye](images/gallery-starship.webp)
 
-Two independent Picture Frames share the bridge. On the left, the Rosette uses the Artistic presentation. On the right, the Cat’s Eye field uses Actual.
+Two independent Picture Frames share the bridge. Rosette uses the **Artistic** presentation. Cat’s Eye uses **Actual**.
 
 ## Mission Control
 
-![Mission Control Workbench showing the Pulse graphs alongside a Picture Frame](images/gallery-mission-control.webp)
+![Mission Control Workbench with a wide Rosette Picture Frame and Tonight’s Plan](images/gallery-mission-control.webp)
 
-The observatory window sits behind a saved portrait view of the Rosette. Pulse measures a separate Cat’s Eye Recorded Sky replay as it runs.
+Give the image a wide display while keeping your plan within reach.
 
 ## Red Night Vision
 
-![Red Night Vision Workbench with a dim red presentation of the archived sky](images/gallery-red-night-vision.webp)
+![Red Night Vision Workbench with two red-tinted Picture Frames](images/gallery-red-night-vision.webp)
 
-The red observatory scene stays subdued alongside the dimmed Rosette preview and instruments. The original exposures and scientific products remain unchanged.
+Red Night Vision dims the scene and tints the display. Saved images and scientific products retain their original pixels.
+
+## Workbench controls and Pocket
+
+![Workbench with consolidated Equipment and integrated Remote Control](images/cohesion-workbench.webp)
+
+**Equipment** shows mount readings and separates telescope storage from observatory storage. **Remote Control** puts the two-ring proportional joystick, focus, filter and viewfinder together. The screenshot uses recorded bench readings with private host details omitted. The viewfinder shows a clearly labelled Rosette display sample.
+
+![Remote Control beside the minimal Live Camera widget, both showing the same recorded display sample](images/cohesion-camera-pair.webp)
+
+![The detached Live Camera window showing a Rosette display sample and viewing controls](images/cohesion-live-camera.webp)
+
+**Live Camera** follows the same camera preview as Remote Control. Rotate, scale or zoom the image, or open a separate window. The Rosette display sample illustrates the viewer using an already integrated image.
+
+![Pocket Observatory in a phone-width browser](images/cohesion-pocket.webp)
+
+**Pocket** gives you a phone-sized view of the shared observatory session.
 
 ## Make it yours
 
-Choose a theme in Workbench, then open **Appearance** to adjust **Background treatment** and **Panel opacity**. A lower opacity reveals more of the theme’s built-in scenery. Individual instruments can override it in their layout menus. Select **Illustrated · cinematic artwork** to use the original panorama. Workbench remembers the treatment and opacity separately for each theme.
+Choose a Workbench theme, then open **Appearance → Background treatment** and select **Illustrated · cinematic artwork**. Adjust **Panel opacity** to reveal the scene. Workbench saves your preferences separately for each theme.
 
-[Arrange your Workbench](workbench.md) · [Follow the illustrated Quick Start](quick-start.md) · [Read the Alpha limits](alpha-release.md) · [Back to Asterielle](../README.md)
+[Arrange your Workbench](workbench.md) · [Illustrated Quick Start](quick-start.md) · [Image credits](images/README.md) · [Alpha.1.2 release notes](alpha-1.2.md)

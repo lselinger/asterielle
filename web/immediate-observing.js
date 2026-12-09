@@ -4,7 +4,9 @@ import {openPictureFrame,pictureFrame,observingFrame,imageIdentity} from '/pictu
 import {appendTarget,createStore,formatDuration,validateLibraryManifest} from '/planner-model.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {installTargetPictures} from '/target-pictures.js';
-import {preferredMode,rememberMode} from '/observatory-preferences.js';
+import {paintStorage} from '/observatory-storage.js';
+import {sessionFetch} from '/browser-session.js';
+
 
 const $ = id => document.getElementById('observe-'+id);
 let configuredSite = null;
@@ -118,7 +120,7 @@ const phases = {
 };
 const stoppable = ['preparing','acquiring','focusing','imaging','aligning','stopping'];
 let csrf, state, pending = false, polling = false, searchVersion = 0, networkError = '', lastCapture;
-let actionVersion = 0, connectionError = '', sourceChosen = false;
+let actionVersion = 0, connectionError = '';
 let planManifest;
 let lastSource = null, replayIntent = null;
 const checkControls = {'reject_trails':$('reject-trails'),'reject_clouds':$('reject-clouds')};
@@ -139,8 +141,13 @@ for(const control of Object.values(checkControls)){
 }
 const preferencesKey = 'openseestar.observe.capture-settings.v1';
 
+function retryEquipment(s) {
+  return s?.source==='alpaca' && (s.phase==='action_required'||
+    s.phase==='failed'&&(['recovery','disconnected'].includes(s.camera_link)||s.mount_link==='recovery'));
+}
+
 async function get(path, init = {}) {
-  const response = await fetch(path, {cache:'no-store',signal:AbortSignal.timeout(9000),...init});
+  const response = await sessionFetch(path, {cache:'no-store',signal:AbortSignal.timeout(9000),...init});
   if (response.status === 401) throw Error('Sign-in expired. Reload this page to sign in again.');
   const body = await response.json();
   if (!response.ok) throw Error(body.error || 'Observatory unavailable.');
@@ -284,7 +291,10 @@ function paintRecorded(s, selected, busy) {
 function paint() {
   const s = state || {};
   document.dispatchEvent(new CustomEvent('asterielle:observe-phase',{detail:connectionError?'unavailable':s.phase || 'disconnected'}));
-  const busy = pending || s.busy;
+  const exposure = Number($(s.settings?.count != null ? 'field-seconds' : 'exposure')?.value);
+  paintStorage($('storage'), connectionError ? null : s.storage, Number.isFinite(exposure) ? exposure : undefined);
+  const inTerrestrial = s.phase === 'terrestrial';
+  const busy = pending || s.busy || inTerrestrial;
   const connected = Boolean(s.source && s.source!=='recorded');
   const datasets=(s.recorded_datasets||[]).filter(entry=>entry.replayable!==false);
   const datasetSignature=JSON.stringify(datasets);
@@ -304,8 +314,9 @@ function paint() {
     if (!connected && $('source').value === 'telescope') $('source').value = 'indoor';
     $('source').querySelector('[value=telescope]').remove();
   }
+  if(!s.source&&$('source').value!=='recorded')
+    $('source').value=s.operating_context?.mode==='simulator'?'simulator':'alpaca';
   if (s.source && s.source !== lastSource) {
-    if (s.source!=='recorded') rememberMode(s.source==='simulator'?'simulator':'live');
     $('source').value = s.source;
     $('attended').checked = false;
     $('field-clearance').checked = false;
@@ -318,8 +329,13 @@ function paint() {
   $('add-equipment').hidden = connected || Boolean($('device').value);
   $('connect').textContent = connected ? 'Stow & Disconnect' : 'Connect';
   $('connect').disabled = !csrf || Boolean(busy) || (!connected && isPhysical() && !$('device').value);
+  if (!s.source&&s.operating_context?.mode==='simulator') $('connect').textContent='Connect Simulator';
   if (s.source === 'simulator' || s.source === 'alpaca') $('connect').textContent =
-    s.motion_stop_check?'Check mount position':s.source==='alpaca'&&['action_required','failed'].includes(s.phase)?'Retry connection':'Disconnect';
+    s.motion_stop_check?'Check mount position':retryEquipment(s)?'Retry connection':'Disconnect';
+  if (inTerrestrial) {
+    $('connect').textContent = 'Return to Observe';
+    $('connect').disabled = Boolean(!csrf || pending || s.busy);
+  }
   const recovery = Boolean(s.recovery_profile && isPhysical());
   $('recovery').hidden = !recovery;
   $('recover').disabled = !csrf || Boolean(busy) || !$('recovery-confirm').checked;
@@ -341,6 +357,7 @@ function paint() {
   $('connection').textContent = s.phase === 'connecting' ? 'Connecting…' : s.phase === 'disconnecting' ? 'Disconnecting…' :
     recovery ? 'Recovery needed' :
     !connected ? 'Disconnected' :
+    s.phase === 'terrestrial' ? 'Using the telescope in Terrestrial' :
     s.phase === 'action_required' ? 'Control needs attention' : s.source === 'simulator' ? 'Simulator connected' : s.source==='alpaca' ? (s.camera_link==='verified'?(s.mount_link==='verified'?'Connected':s.mount_link==='disconnected'?'Camera only':'Check mount connection'):'Check equipment') :
     s.source==='telescope'&&!s.mount_mode ? 'Mount setup needs a reading' : checkingLink ? s.telescope_link : 'Connected';
   const source = s.source==='recorded' || replayIntent ? 'recorded' : s.source || $('source').value;
@@ -368,6 +385,7 @@ function paint() {
   const staleCamera=field && s.source==='alpaca' && s.camera_link!=='verified';
   const cameraStatus=s.camera_link==='recovery'?'Camera ownership needs review in Equipment':'Waiting for a fresh camera readback';
   if(staleCamera && !busy) $('connection').textContent=cameraStatus;
+  if(inTerrestrial) $('connection').textContent=s.busy?'Returning to Observe…':'Telescope in Terrestrial';
   const enc=s.encoder_report||{};
   const lastRead=Date.parse(enc.read_at);
   const encoderFields=[({0:'Alt/Az',1:'Equatorial',2:'German equatorial'})[enc.alignmentmode],
@@ -378,7 +396,7 @@ function paint() {
   $('encoder').textContent=(Date.now()-lastRead<30000?'Mount readback':'Previous mount readback')+' · '+encoderFields.join(' · ');
   $('field-check').hidden=s.source!=='alpaca'||busy||s.camera_link==='recovery';
   $('field-check').disabled=!csrf||busy;
-  $('field-stow').disabled=!csrf||s.source!=='alpaca'||busy||!['ready','stopped','failed'].includes(s.phase);
+  $('field-stow').disabled=!csrf||s.source!=='alpaca'||(busy?!(s.camera_preview&&s.camera_preview.state!=='stopping'&&['terrestrial_preview','nudging'].includes(s.phase)):!['ready','stopped','failed'].includes(s.phase));
   $('field-abort').hidden=!field||!busy||!s.independent_stack||!['imaging','preparing'].includes(s.phase);
   $('field-start').disabled=!csrf||staleCamera||!field||s.source!=='alpaca'||Boolean(busy)||!['ready','stopped'].includes(s.phase);
   const accessoryReady=field&&!staleCamera&&s.source==='alpaca'&&!busy&&['ready','stopped'].includes(s.phase);
@@ -394,6 +412,8 @@ function paint() {
   $('focus-minus').disabled=$('focus-plus').disabled=!accessoryReady||!s.focuser;
   const fieldPointing=field&&s.independent_pointing_available;
   $('field-point-controls').hidden=!fieldPointing;
+  $('field-dither').closest('label').hidden=!s.dither_available;
+  if(!s.dither_available)$('field-dither').checked=false;
   $('native-capture').hidden=field;
   $('native-preferences').hidden=field;
   const siteName=s.field_site_selected||configuredSite;
@@ -501,9 +521,9 @@ function paint() {
   const hasSettings = settings && ['preparing','acquiring','focusing','imaging','stopping','stopped'].includes(s.phase);
   $('session-settings').hidden = !hasSettings;
   if (hasSettings) $('session-settings').textContent = (s.source==='indoor'?'Emulated ':'')+settings.seconds+' s subexposures requested · '+
-    (settings.minutes ? formatDuration(60*settings.minutes)+' goal' : s.source==='telescope'?'Bounded first stack':'Until stopped')+
-    (s.storage_free_mib == null ? '' : ' · '+s.storage_free_mib+' MiB free on telescope');
-  if (hasSettings && field) $('session-settings').textContent=settings.count+' requested × '+settings.seconds+' s';
+    (settings.minutes ? formatDuration(60*settings.minutes)+' goal' : s.source==='telescope'?'Bounded first stack':'Until stopped');
+  if (hasSettings && field) $('session-settings').textContent=settings.count===0
+    ? settings.seconds+' s exposures until Stop' : settings.count+' requested × '+settings.seconds+' s';
   $('error').textContent = (recordedSession ? '' : connectionError) || networkError || s.error || '';
   $('error').hidden = !$('error').textContent;
   const historical = !s.source || Boolean(connectionError) || ['stopped','failed'].includes(s.phase);
@@ -650,13 +670,13 @@ $('field-clearance').onchange = paint;
 $('field-goto').onclick = () => send('field_goto',{setup_confirmed:$('field-clearance').checked});
 $('field-image').onclick = () => send('field_image',{
   setup_confirmed:$('field-clearance').checked,seconds:Number($('target-seconds').value),
-  count:Number($('target-count').value),autofocus:$('field-autofocus').checked
+  count:Number($('target-count').value),autofocus:$('field-autofocus').checked,dither:$('field-dither').checked
 });
 $('field-abort').onclick = () => send('field_abort');
 $('field-start').onclick = () => send('field_capture',{seconds:Number($('field-seconds').value),count:Number($('field-count').value)});
 $('start-recorded').onclick = () => send('recorded_start',{dataset:$('dataset').value,speed:Number($('speed').value),...exposureChecks()});
-$('connect').onclick = () => state?.motion_stop_check ? send('field_check_stop') :
-  state?.source==='alpaca'&&['action_required','failed'].includes(state.phase)
+$('connect').onclick = () => state?.phase==='terrestrial' ? send('terrestrial_return') : state?.motion_stop_check ? send('field_check_stop') :
+  retryEquipment(state)
   ? send('connect',{source:'alpaca',profile_id:$('device').value})
   : state?.source ? send('disconnect') :
   send('connect',{source:$('source').value,profile_id:isPhysical()?$('device').value:null});
@@ -674,10 +694,8 @@ $('measure-alignment').onclick = () => send('polar_align',{recheck:false,setup_c
 $('recheck-alignment').onclick = () => send('polar_align',{recheck:true,setup_confirmed:$('attended').checked});
 $('plan').onclick = addToPlan;
 $('source').onchange = () => {
-  sourceChosen=true;
   if($('source').value!=='recorded'){
     replayIntent=null;
-    rememberMode($('source').value==='simulator'?'simulator':'live');
   }
   paint();
 };
@@ -685,7 +703,7 @@ $('device').onchange = $('attended').onchange = $('dataset').onchange = paint;
 $('recorded-cancel').onclick = () => {
   replayIntent=null;
   history.replaceState(null,'',location.pathname);
-  if(!state?.source)$('source').value='simulator';
+  if(!state?.source)$('source').value=state?.operating_context?.mode==='simulator'?'simulator':'alpaca';
   paint();
 };
 for (const field of ['exposure','filter','focus','subs','goal','minutes']) {
@@ -708,10 +726,7 @@ async function start() {
     else if ($('device').options.length === 2) $('device').selectedIndex = 1;
     const params = new URLSearchParams(location.search);
     const dataset = params.get('dataset');
-    if(!sourceChosen && !state.source && !state.indoor_available)
-      $('source').value=preferredMode(settings.config.welcome_mode||'live')==='simulator'?'simulator':'alpaca';
     if(dataset && state.recorded_datasets?.some(entry=>entry.id===dataset)) replayIntent=dataset;
-    if (!sourceChosen && !state.source && (params.get('source')==='simulator')) $('source').value='simulator';
     paint();
     if(replayIntent && !state.source){
       $('source').value='recorded';paint();
@@ -731,3 +746,5 @@ async function start() {
 restoreSettings();
 paint();
 start();
+
+document.addEventListener('asterielle:operating-context',()=>refresh());

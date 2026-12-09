@@ -5,7 +5,7 @@ from time import monotonic
 
 from .alpaca_connection import ack
 from .alpaca_motion import MotionTransport
-from .mount_recovery import stationary_pose, stop_axes
+from .mount_recovery import UPDATED_MANUAL_DRIVER, stationary_pose, stop_axes, verify_manual_driver
 from .survey import AxisPulse, difference, stamp
 
 
@@ -27,6 +27,7 @@ class ArmDeployment(AxisPulse):
         self.owned = owned
         self.deadline = monotonic() + 150
         self.moving = False
+        self.sample_interval = .1
 
     def checked(self):
         if not self.owned():
@@ -162,7 +163,7 @@ class ArmDeployment(AxisPulse):
                             raise RuntimeError('Unexpected tracking during arm preparation.')
                         next_safety_member = 'azimuth'
                     safety_check = monotonic() + .25
-                self.stop.wait(.1)
+                self.stop.wait(self.sample_interval)
         except OSError:
             interrupted = True
         finally:
@@ -178,7 +179,7 @@ class ArmDeployment(AxisPulse):
         return 'interrupted' if interrupted or expired.is_set() else 'finished'
 
     def open(self, mark):
-        self.identity()
+        driver = verify_manual_driver(self, verify_identity=True)
         start = self.stationary()
         azimuth = start['azimuth']
         if not start['home'] or not -90 <= start['altitude'] <= -89:
@@ -204,6 +205,12 @@ class ArmDeployment(AxisPulse):
             held=self.stationary(azimuth)
             if not held['home'] or abs(held['altitude']-start['altitude'])>.1:
                 raise RuntimeError('The arm moved unexpectedly during Unpark.')
+        if driver == UPDATED_MANUAL_DRIVER:
+            if not stop_axes(self.endpoint, (1,), factory=self.factory, owned=self.owned, rows=self.rows):
+                raise PermissionError('Stop could not be verified. The arm was left folded.')
+            start = self.settled(azimuth)
+            if not start['home'] or not -90 <= start['altitude'] <= -89:
+                raise PermissionError('The folded position changed before deployment.')
         speeds = [max(rate for rate in (maximum, 4., 2., 1., .65)
                       if rate <= maximum and supported(rate)) for _, maximum in self.SEGMENTS]
         pose = start

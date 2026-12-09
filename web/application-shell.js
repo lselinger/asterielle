@@ -21,7 +21,7 @@ function install(){
  let state={schema_version:1,sidebar:'auto',chrome:'atmosphere',artwork:true},readOnly=false;
  try{const saved=JSON.parse(localStorage.getItem(KEY));if(saved){if(saved.schema_version!==1||!['auto','compact','expanded'].includes(saved.sidebar)||!['atmosphere','quiet'].includes(saved.chrome)||typeof saved.artwork!=='boolean')throw Error();state=saved;}}catch{readOnly=true;}
  const page=location.pathname==='/planner'?'planner':location.pathname==='/imaging'?'imaging':location.pathname==='/settings'?'settings':'observatory';
- const labels={observatory:'Observatory',observe:'Observe',explore:'Explore Sky',plan:'Plan',capture:'Capture & Control',control:'Remote control',images:'Sessions & Images',equipment:'Equipment',setup:'Setup & Alignment',settings:'Settings',diagnostics:'Diagnostics'};
+ const labels={observatory:'Observatory',observe:'Observe',explore:'Explore Sky',plan:'Plan',capture:'Capture Planning',terrestrial:'Terrestrial',storage:'Storage',control:'Remote control',images:'Sessions & Images',equipment:'Equipment',setup:'Setup & Alignment',settings:'Settings',diagnostics:'Diagnostics'};
  function links(){
   const nav=node('nav');nav.setAttribute('aria-label','Main navigation');
   const tools=node('details','shell-tools'),summary=node('summary');summary.setAttribute('aria-label','Tools & settings');summary.append(instrumentIcon('settings',{tile:true}),node('span','nav-label','Tools & settings'));tools.append(summary);
@@ -44,7 +44,7 @@ function install(){
  const wordmark=node('a','shell-wordmark');wordmark.href='/';
  const mark=node('img','starlight-mark');mark.src='/branding/wordmark.webp';mark.alt='Asterielle · Beyond Light & Sky';mark.width=780;mark.height=208;wordmark.append(mark);
  const title=node('strong','shell-page');title.id='shell-page';
- const context=node('details','shell-context'),summary=node('summary','','Observatory status');summary.setAttribute('aria-label','Observatory status and appearance options');const tray=node('div','shell-context-content');
+ const context=node('details','shell-context'),summary=node('summary','','Observatory tools');summary.setAttribute('aria-label','Observatory tools, guides and appearance');const tray=node('div','shell-context-content');
  let identity=previous?.querySelector('.application-identity');
  if(!identity){
   identity=node('div','application-identity');
@@ -68,7 +68,8 @@ function install(){
  appearanceBody.append(chromeLabel,artLabel,preferenceStatus);
  appearance.append(appearanceBody);
  pinDetails(appearance,appearanceBody);
- tray.append(appearance);context.append(summary,tray);
+ const utilities=node('div','shell-utilities');
+ tray.append(appearance,utilities);context.append(summary,tray);
  const theme=previous?.querySelector('.theme-control')||document.querySelector('.theme-control');
  const identityNav=previous?.querySelector('.application-nav');identityNav?.remove();
  header.prepend(menu,wordmark,title);installObservatoryHUD(header);if(theme)header.append(theme);header.append(context);
@@ -100,8 +101,8 @@ function install(){
  document.addEventListener('openseestar:theme',()=>{chrome.value=state.chrome;});
  const watermark=document.querySelector('.preview-stage>.watermark');if(watermark)watermark.parentElement.after(watermark);
  paint();active();body.dataset.shellReady='true';
- import('/mobile-login.js').then(m=>m.installPhoneLogin({host:header})).catch(()=>{});
- import('/guided-workflows.js').then(m=>m.installGuides({host:header})).catch(()=>{/* Existing UI remains usable before coordinated asset activation. */});
+ import('/mobile-login.js').then(m=>m.installPhoneLogin({host:utilities})).catch(()=>{});
+ import('/guided-workflows.js').then(m=>m.installGuides({host:utilities})).catch(()=>{/* Existing UI remains usable before coordinated asset activation. */});
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',installPageEnvironment,{once:true});else queueMicrotask(installPageEnvironment);
 }
 

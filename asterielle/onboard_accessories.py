@@ -4,8 +4,9 @@
 from time import monotonic, sleep
 from urllib.parse import urlencode
 
-from .alpaca import AlpacaEndpoint, AlpacaError, HTTPTransport, COMMON, PROPERTIES, _envelope, _property
+from .alpaca import AlpacaEndpoint, AlpacaError, HTTPTransport, COMMON, PROPERTIES, S30_ALPACA_DRIVERS, _envelope, _property
 from .alpaca_connection import ack
+from .first_light import DRIVER
 
 
 class Accessory:
@@ -140,7 +141,10 @@ class Accessory:
             try:
                 self.deadline=monotonic()+35
                 self.stationary(mount_connected)
-                if self.get(self.kind,0,'driverversion')!='1.3.1-1':
+                driver = self.get(self.kind,0,'driverversion')
+                expected = 4 if self.kind == 'focuser' else 3
+                if driver != DRIVER and (driver not in S30_ALPACA_DRIVERS
+                        or self.get(self.kind,0,'interfaceversion') != expected):
                     raise RuntimeError('The accessory driver is outside the qualified version.')
                 before=self.read()
                 if focus_scan and requested is None:

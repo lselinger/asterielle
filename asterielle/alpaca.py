@@ -21,9 +21,10 @@ from urllib.parse import urlencode, parse_qsl
 
 from .alpaca_schedule import RequestCancelled, device_queue, request_priority
 from .pulse_wire import measured_exchange
-from .seestar_protocol import _check_depth, _integer, _float, _object, _reject_constant
+from .wire_json import _check_depth, _integer, _float, _object, _reject_constant
 
 MAX_RESPONSE_BYTES = 65536
+S30_ALPACA_DRIVERS = frozenset(('1.3.1-1', '1.3.4'))
 MANAGEMENT = {'configureddevices': '/management/v1/configureddevices',
               'description': '/management/v1/description', 'apiversions': '/management/apiversions'}
 DEVICE_TYPES = frozenset(('camera', 'focuser', 'filterwheel', 'telescope', 'switch',
@@ -37,6 +38,8 @@ PROPERTIES = {
                   'canslew': 'bool', 'canslewasync': 'bool', 'canslewaltaz': 'bool',
                   'canslewaltazasync': 'bool', 'aperturediameter':'nonnegative', 'focallength':'nonnegative',
                   'alignmentmode':'nonnegative_int','cansettracking':'bool','canfindhome':'bool',
+                  'canpulseguide':'bool','ispulseguiding':'bool','guideratedeclination':'nonnegative',
+                  'guideraterightascension':'nonnegative',
                   'trackingrate':'tracking_rate','trackingrates':'tracking_rates',
                   'utcdate':'utc_datetime','sitelatitude':'dec','sitelongitude':'finite',
                   'siteelevation':'finite','doesrefraction':'bool'},

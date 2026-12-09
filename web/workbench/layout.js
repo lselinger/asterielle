@@ -7,9 +7,10 @@ export const THEMES=['deep-space','mission-control','starship','red-night-vision
 export const TOOLS={telescope:{title:'Telescope',icon:'⌖',minWidth:300,minHeight:288,maxWidth:840,maxHeight:480},weather:{title:'Weather',icon:'☁',minWidth:240,minHeight:240,maxWidth:960,maxHeight:672},targets:{title:'Discover',icon:'✧',minWidth:320,minHeight:288,maxWidth:1200,maxHeight:600},preview:{title:'Image viewer',icon:'▣',minWidth:360,minHeight:300,maxWidth:1800,maxHeight:768},plan:{title:'Tonight’s plan',icon:'≡',minWidth:300,minHeight:264,maxWidth:1000,maxHeight:600},notes:{title:'Session notes',icon:'✎',minWidth:260,minHeight:240,maxWidth:960,maxHeight:600}};
 TOOLS.remote={title:'Remote Control',icon:'⌖',minWidth:300,minHeight:480,maxWidth:1060,maxHeight:900};
 TOOLS.catalogue={title:'Catalogue',icon:'✧',minWidth:320,minHeight:300,maxWidth:1200,maxHeight:720,href:'/planner#explore'};
-TOOLS.equipment={title:'Equipment',icon:'⌖',minWidth:300,minHeight:264,maxWidth:840,maxHeight:480,href:'/?classic=1#equipment'};
+TOOLS.equipment={title:'Equipment',icon:'⌖',minWidth:300,minHeight:264,maxWidth:1000,maxHeight:720,href:'/?classic=1#equipment'};
 TOOLS.pulse={title:'Pulse',icon:'∿',href:'/pulse',minWidth:300,minHeight:252,maxWidth:1800,maxHeight:1000};
-const optionalTools=['remote','catalogue','equipment','pulse'];
+TOOLS['live-camera']={title:'Live Camera',icon:'▣',minWidth:300,minHeight:480,maxWidth:1400,maxHeight:1000};
+const optionalTools=['remote','catalogue','equipment','pulse','live-camera'];
 const MAX_TOOLS=22;
 export const toolType=id=>/^preview-[a-z0-9-]{1,40}$/.test(id)?'preview':id;
 export const toolFor=id=>Object.hasOwn(TOOLS,toolType(id))?TOOLS[toolType(id)]:null;
@@ -78,7 +79,7 @@ export function settle(state,id,proposal,{fallback=state.widgets[id],radius=640,
 export function defaults(width=1200){
  const state={version:2,theme:'deep-space',compact:false,notes:'',widgets:{},order:Object.keys(TOOLS),status:{},viewers:{},maximized:{}};
  for(const [id,t]of Object.entries(TOOLS)){
-  const sizes={telescope:[360,384],weather:[528,552],targets:[384,432],preview:[600,456],plan:[360,360],notes:[336,336],remote:[528,696],catalogue:[456,432],equipment:[360,336],pulse:[640,528]},[ideal,h]=sizes[id],w=Math.max(toolFor(id).minWidth,Math.min(ideal,width-48));
+  const sizes={telescope:[360,384],weather:[528,552],targets:[384,432],preview:[600,456],plan:[360,360],notes:[336,336],remote:[528,696],'live-camera':[660,540],catalogue:[456,432],equipment:[360,336],pulse:[640,528]},[ideal,h]=sizes[id],w=Math.max(toolFor(id).minWidth,Math.min(ideal,width-48));
   state.widgets[id]={x:0,y:0,width:w,height:h};state.status[id]='removed';if(id==='notes'||optionalTools.includes(id))continue;
   const candidates=[{x:0,y:0},...shown(state).flatMap(k=>{const r=state.widgets[k];return [{x:r.x+r.width+GAP,y:r.y},{x:0,y:r.y+r.height+GAP}];})].filter(r=>r.x+w<=Math.max(width,w));
   const position=candidates.sort((a,b)=>a.y-b.y||a.x-b.x).find(r=>validPosition(state,id,{...r,width:w,height:h}));
@@ -162,8 +163,24 @@ export function migrate(value,width=1200){
  for(const id of Object.keys(old.status))if(!state.widgets[id]){state.widgets[id]={x:0,y,width:toolFor(id).minWidth,height:toolFor(id).minHeight};state.order.push(id);}
  return migrate(state,width);
 }
+export function consolidateEquipment(state){
+ const slot=state.status.telescope;
+ if(!slot)return state;
+ const existing=state.status.equipment;
+ // Keep an intentionally placed Equipment panel. Otherwise inherit the old Telescope slot.
+ const inherit=existing!=='shown'&&(slot==='shown'||existing==='removed'&&slot==='minimized');
+ if(inherit){
+  state.widgets.equipment=state.widgets.telescope;
+  state.status.equipment=slot;
+  if(state.maximized.telescope)state.maximized.equipment=state.maximized.telescope;
+  else delete state.maximized.equipment;
+  state.order=state.order.filter(id=>id!=='equipment').map(id=>id==='telescope'?'equipment':id);
+ }else state.order=state.order.filter(id=>id!=='telescope');
+ delete state.widgets.telescope;delete state.status.telescope;delete state.maximized.telescope;
+ return state;
+}
 export function validate(value){
- if(!value||value.version!==2||!THEMES.includes(value.theme)||typeof value.compact!=='boolean'||typeof value.notes!=='string'||value.notes.length>4000||!Array.isArray(value.order)||value.order.length>MAX_TOOLS||new Set(value.order).size!==value.order.length||Object.keys(TOOLS).filter(id=>!optionalTools.includes(id)).some(id=>!value.order.includes(id)))throw Error('Invalid Workbench layout');
+ if(!value||value.version!==2||!THEMES.includes(value.theme)||typeof value.compact!=='boolean'||typeof value.notes!=='string'||value.notes.length>4000||!Array.isArray(value.order)||value.order.length>MAX_TOOLS||new Set(value.order).size!==value.order.length||(!value.order.includes('telescope')&&!value.order.includes('equipment')||Object.keys(TOOLS).filter(id=>id!=='telescope'&&!optionalTools.includes(id)).some(id=>!value.order.includes(id))))throw Error('Invalid Workbench layout');
  const widgets={},status={},viewers={},maximized={};
  for(const id of value.order){
   if(!toolFor(id)||!['shown','minimized','removed'].includes(value.status?.[id]))throw Error('Invalid instrument');const r=value.widgets?.[id];

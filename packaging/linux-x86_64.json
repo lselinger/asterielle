@@ -6,13 +6,6 @@
     "sha256": "fe9a9c32d13870af632cbac3dfc7528ae53597e94472aa4c7d6a42e8166136cd",
     "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260414/cpython-3.14.4%2B20260414-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz"
   },
-  "ffmpeg": {
-    "version": "8.0.1",
-    "file": "ffmpeg-8.0.1.tar.xz",
-    "sha256": "05ee0b03119b45c0bdb4df654b96802e909e0a752f72e4fe3794f487229e5a41",
-    "url": "https://ffmpeg.org/releases/ffmpeg-8.0.1.tar.xz",
-    "source_signer": "FCF986EA15E6E293A5644F10B4322F04D67658D8"
-  },
   "timezone": {
     "version": "2026.2",
     "file": "tzdata-2026.2-py2.py3-none-any.whl",

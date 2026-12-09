@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: 2026 Lonny Selinger
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+export function paintStorage(root, storage, exposure = undefined, {compact = false, equipment = false} = {}) {
+  if (!root) return;
+  const size = bytes => bytes >= 1024**3 ? `${(bytes/1024**3).toFixed(1)} GiB` : `${(bytes/1024**2).toFixed(0)} MiB`;
+  root.classList.add('storage-capacities');
+  root.style.display = 'grid';
+  root.style.gap = '.55rem';
+  root.style.width = '100%';
+  const rows = [];
+  const now = Date.now();
+  const capacity = entry => {
+    const reserved = entry.reserved_bytes ?? 0;
+    const usable = Math.max(1, entry.total_bytes-reserved);
+    return {reserved, usable, ratio: Math.max(0,Math.min(1,entry.available_bytes/usable))};
+  };
+  const describe = entry => {
+    const {reserved} = capacity(entry);
+    return [`${size(entry.available_bytes)} available`, `${size(entry.used_bytes)} used`,
+      `${size(entry.total_bytes)} total`, ...(reserved ? [`${size(reserved)} reserved by the filesystem`] : [])].join(' · ');
+  };
+  for (const [key, label] of (equipment ? [['telescope','Telescope storage'], ['observatory','Observatory storage']] :
+    [['observatory','Observatory storage'], ['telescope','Telescope image share']])) {
+    const entry = storage?.[key];
+    const age = now - Date.parse(entry?.observed_at);
+    const current = entry?.state === 'available' && age >= -5000 && age < 1000*entry.fresh_for_seconds && entry.total_bytes > 0;
+    if (key === 'telescope' && !current) continue;
+    const section = document.createElement('div');
+    const heading = document.createElement('strong');
+    heading.textContent = !equipment && key === 'observatory' && current && entry.hostname ? label + ' · ' + entry.hostname : label;
+    const detail = document.createElement('small');
+    detail.style.display = 'block';
+    section.append(heading, detail);
+    if (current) {
+      detail.textContent = equipment
+        ? [entry.hostname, `${size(entry.available_bytes)} available of ${size(entry.total_bytes)}`].filter(Boolean).join(' · ')
+        : describe(entry);
+      const addLocation = volume => {
+        if (!volume.observation_directory || !volume.mount_point || !volume.device) return;
+        const location = document.createElement('small');
+        location.style.display = 'block';
+        location.style.overflowWrap = 'anywhere';
+        location.textContent = `${volume.device} mounted at ${volume.mount_point} · ${volume.observation_directory}`;
+        section.append(location);
+      };
+      if (key === 'observatory' && !equipment) addLocation(entry);
+      if (equipment && key === 'observatory' && entry.observation_directory) detail.title = [entry.device,entry.mount_point,entry.observation_directory].filter(Boolean).join(' · ');
+      const {ratio} = capacity(entry);
+      const gauge = document.createElement('meter');
+      gauge.max = 1;
+      gauge.low = equipment ? .03 : .90;
+      gauge.high = equipment ? .10 : .97;
+      gauge.optimum = equipment ? 1 : 0;
+      gauge.value = equipment ? ratio : 1-ratio;
+      gauge.setAttribute('aria-label',label+(equipment?' usable capacity available':' usable capacity used'));
+      gauge.style.display = 'block';
+      gauge.style.width = '100%';
+      gauge.style.height = compact ? '.65rem' : '.95rem';
+      if (equipment) section.insertBefore(gauge, detail);
+      else section.append(gauge);
+      if (!compact && entry.products) {
+        const products = document.createElement('small');
+        products.style.display = 'block';
+        products.textContent = 'Scientific products volume · '+describe(entry.products);
+        section.append(products);
+        addLocation(entry.products);
+      }
+      const remainingRatio = Math.min(ratio, entry.products ? capacity(entry.products).ratio : 1);
+      if (entry.low || remainingRatio < .10 || !compact && Number.isInteger(entry.remaining_frames) && (exposure===undefined||exposure===entry.exposure_seconds)) {
+        const status = document.createElement('small');
+        status.style.display = 'block';
+        status.textContent = entry.low ? 'Free space before acquiring. Available storage is below the capture minimum.' :
+          remainingRatio < .10 ? 'Low available storage. Check space before starting a long observation.' :
+          `About ${entry.remaining_frames.toLocaleString()} more ${entry.exposure_seconds} s exposures at the latest measured frame size.`;
+        section.append(status);
+      }
+    } else {
+      detail.textContent = entry?.state === 'stale' || entry?.state === 'available' ?
+        'Reading expired' : 'Capture destination unavailable';
+    }
+    rows.push(section);
+  }
+  root.replaceChildren(...rows);
+}

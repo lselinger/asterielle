@@ -48,7 +48,7 @@ def activity(server):
             state = observing.state
             if (observing.worker and observing.worker.is_alive() or
                     observing.residual_mount() or
-                    state.get('source') in ('telescope', 'indoor') and state.get('phase') != 'disconnected'):
+                    state.get('source') == 'alpaca' and state.get('phase') != 'disconnected'):
                 return 'Finish the observation and release telescope control in Observe.'
     for attr in ('native_sync', 'imaging_sessions'):
         worker = getattr(getattr(server, attr, None), 'worker' if attr == 'native_sync' else 'thread', None)
@@ -169,32 +169,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog='asterielle', description='Manage the local Asterielle observatory.')
     parser.add_argument('--config-dir', type=Path, help='Select an explicit profile')
     parser.add_argument('--unit', help='Select its systemd user service')
-    parser.add_argument('command', choices=('start', 'stop', 'restart', 'status', 'access-code', 'logs', 'native-signer'))
-    parser.add_argument('--key-file', type=Path, help='Register an existing authorized key for native-signer')
-    parser.add_argument('--allow-legacy-1024', action='store_true', help='Use legacy compatibility for this explicitly authorized key')
+    parser.add_argument('command', choices=('start', 'stop', 'restart', 'status', 'access-code', 'logs'))
     args = parser.parse_args(argv)
     try:
         directory = absolute(args.config_dir) if args.config_dir else default_config()
-        if args.command == 'native-signer':
-            from .native_signer import configure_reference, credential_configured, signing_credential
-
-            if args.unit or args.allow_legacy_1024 and args.key_file is None:
-                raise ValueError('Use --config-dir for native-signer and select a key explicitly for legacy compatibility.')
-            if args.key_file is not None:
-                configure_reference(directory, args.key_file.expanduser(), allow_legacy_1024=args.allow_legacy_1024)
-                print('Native signer reference saved. Device trust still needs local verification.')
-                return 0
-            if not credential_configured(directory):
-                print('No native signer reference is configured for this profile.')
-                return 3
-            try:
-                signing_credential(directory, portable=True)
-            except RuntimeError as error:
-                raise ValueError(str(error)) from None
-            print('Native signer reference passed local file checks. Device trust is unverified.')
-            return 0
-        if args.key_file is not None or args.allow_legacy_1024:
-            raise ValueError('Signer options require the native-signer command.')
         if args.unit and not re.fullmatch(r'[A-Za-z0-9_.@-]+\.service',args.unit):
             raise ValueError('Use a valid systemd user service name.')
         unit, running = (None, False) if args.config_dir and not args.unit else service(args.unit)

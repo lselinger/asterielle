@@ -3,11 +3,9 @@
 """Read-only companion projection of the shared telescope session."""
 from time import monotonic
 
-from .native_filter import FILTERS
 from .simulator import snapshot
 
 
-STACK_STAGES = ('single', 'stack', 'observe')
 
 
 def observe_status(observe, hud):
@@ -23,7 +21,7 @@ def observe_status(observe, hud):
                  session=observe.get('id'), target=target.get('name'),
                  can_stop=phase in ('preparing','acquiring','focusing','imaging'),
                  filter=observe.get('verified_filter'),mount_mode=observe.get('mount_mode'),
-                 storage_mib=observe.get('storage_free_mib'), stop_verified=phase=='stopped')
+                 storage=observe.get('storage'), stop_verified=phase=='stopped')
     if mode == 'recorded' or mode in ('alpaca','simulator') and observe.get('independent_stack'):
         label = {'recorded':'Recorded Sky','simulator':'Simulator · archived camera exposures','alpaca':'Onboard Alpaca'}[mode]
         value['picture'] = {key: observe.get(key) for key in
@@ -79,44 +77,11 @@ def status(service):
         hud = service.hud_snapshot()
         if observe and (observe['source'] or observe.get('id') and observe['phase']=='stopped'):
             return observe_status(observe,hud)
-        live = service._scenery_live
-        state = live.state
-        key = service._store.get('selected_id')
-        active = (key is not None and state.get('profile_id') == key and state.get('sky_stage') in STACK_STAGES
-                  and state['phase'] in ('starting', 'live', 'stopping', 'uncertain'))
-        phase = ('disconnected' if hud['connection'] == 'Disconnected' else
-                 'reconnecting' if hud['connection'] == 'Checking connection' else 'idle')
-        result = dict(hud=hud, phase=phase)
-        if not active:
-            if (key is not None and state.get('profile_id') == key
-                    and state.get('sky_stage') in STACK_STAGES and state['phase'] == 'stopped'):
-                result['session'] = state['session']
-                result['stop_verified'] = (state.get('sky_result') or {}).get('tracking_retained') is True
-            return result
-        age = monotonic() - state.get('sky_read_at', -100)
-        sky = state.get('sky') or {}
-        fresh = 0 <= age < 4 and sky.get('phase') == 'sky_stacking'
-        result['phase'] = {'starting':'preparing', 'live':'imaging' if fresh else 'reconnecting',
-                           'stopping':'stopping', 'uncertain':'unavailable'}[state['phase']]
-        result['session'] = state['session']
-        result['can_stop'] = state['phase'] in ('starting', 'live')
-        result['target'] = state.get('sky_target')
-        if fresh and state['phase'] == 'live':
-            counts = sky.get('stats') or {}
-            result['stack'] = {key:sky.get(key) for key in
-                               ('seconds', 'integration_seconds', 'goal_seconds', 'elapsed_seconds')}
-            result['stack'].update({name:counts.get(name) for name in ('accepted', 'rejected')})
-            result['mount_mode'] = 'Alt/Az'  # Continuous worker samples verify this mode.
-            wheel = service._native_filter.view(service._record(key))
-            if wheel.get('fresh') and wheel.get('wheel_idle'):
-                result['filter'] = FILTERS.get(wheel.get('position'))
-        storage = getattr(live, 'sky_storage_observation', None)
-        if storage and storage[0] == key and 0 <= monotonic() - storage[1] < 90:
-            result['storage_mib'] = storage[2]
-        if state['phase'] == 'uncertain':
-            result['hud']['warning'] = 'Imaging shutdown is unverified. Check Astronomical Imaging before resuming.'
-            result['hud']['warning_link'] = 'stargazing'
-        return result
+        if hud['connection'] == 'Simulator':
+            return dict(hud=hud, phase='idle', source='simulator', storage=observe.get('storage') if observe else None)
+        phase = ('disconnected' if hud['connection']=='Disconnected' else
+                 'reconnecting' if hud['connection']=='Checking connection' else 'idle')
+        return dict(hud=hud, phase=phase, storage=observe.get('storage') if observe else None)
 
 
 def demo(scenario, tick):
@@ -150,10 +115,4 @@ def stop(service, session):
     if observe and observe['source']:
         owner.stop_current(session)
         return
-    with service.lock:
-        state = service._scenery_live.state
-        if (type(session) is not str or state.get('session') != session or
-                state.get('sky_stage') not in STACK_STAGES or state['phase'] not in ('starting', 'live', 'stopping')):
-            raise PermissionError('That astronomical imaging session is no longer active')
-        if state['phase'] != 'stopping':
-            service._scenery_live.action({'action':'stop', 'session':session})
+    raise PermissionError('That astronomical imaging session is no longer active')

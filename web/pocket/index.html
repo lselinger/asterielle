@@ -12,6 +12,7 @@
 <link rel="icon" href="/branding/favicon.png" type="image/png">
 <link rel="apple-touch-icon" href="/pocket/icon-192.png">
 <link rel="stylesheet" href="/pocket/app.css">
+<link rel="stylesheet" href="/observatory-hud.css">
 <script type="module" src="/pocket/app.js"></script>
 <link rel="stylesheet" href="/branding/starlight.css"><link rel="stylesheet" href="/picture-frame.css">
 </head>
@@ -47,6 +48,7 @@
     </article>
     <dl class="stats card" id="stats"></dl>
     <dl class="context card" id="context"></dl>
+    <div class="card storage-card" id="storage" aria-label="Storage capacity"></div>
     <p id="idle-links" class="idle-links" hidden><a id="demo-link" href="/pocket?demo=1">Explore Simulator</a><a href="/observe">Observe</a></p>
   </section>
   <section id="activity" class="card activity" hidden aria-labelledby="activity-title"><header class="card-heading"><h2 id="activity-title">Recent activity</h2></header><ol id="history"></ol></section>

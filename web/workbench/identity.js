@@ -10,7 +10,7 @@ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className
 function shape(tag,attrs){const n=document.createElementNS(NS,tag);for(const [k,v]of Object.entries(attrs))n.setAttribute(k,v);return n;}
 export const CONCEPTS={current:{name:'01 · Galactic Current',note:'An atmospheric header and rail with a shared edge.'},meridian:{name:'02 · Meridian',note:'A split optical aperture and measured S-curve. An engineered flight-deck spine with precise registration marks.'},ribbon:{name:'03 · Orbital Ribbon',note:'Two interwoven observing arcs around an open core. A light, suspended rail and sweeping orbital horizon.'}};
 // Use the same observatory tiles as the application navigation.
-const WORKBENCH_SYMBOLS={preview:'layers',notes:'sessions',remote:'alignment',catalogue:'galaxy',equipment:'mount',targets:'targets'};
+const WORKBENCH_SYMBOLS={preview:'layers',notes:'sessions',remote:'alignment','live-camera':'camera',catalogue:'galaxy',equipment:'mount',targets:'targets'};
 export function instrumentIcon(id,theme=document.documentElement.dataset.theme){
  const icon=sharedIcon(WORKBENCH_SYMBOLS[id]||id,{tile:true});
  icon.classList.add('instrument-glyph');
@@ -58,10 +58,16 @@ export function installIdentity({production=false,page=false}={}){
  background.onchange=()=>{const theme=document.documentElement.dataset.theme;if(Object.hasOwn(backgrounds,theme)){backgrounds[theme]=background.value;try{localStorage.setItem(backgroundKey,JSON.stringify(backgrounds));}catch{backgroundNote.textContent='Background preference could not be saved; this selection is temporary.';}paint(theme);}};
  const art=document.querySelector('.cinematic-art');art.onerror=()=>{document.documentElement.dataset.identityBackground='minimal';backgroundNote.textContent='Artwork unavailable · showing the minimal environment.';};
 
- const opacityKey=preferenceKey+'.panel-opacity',widgetKey=preferenceKey+'.widget-opacity',opacities={},widgetOpacities={},opacityDefaults={'deep-space':88,'mission-control':94,'red-night-vision':97,starship:90,holodeck:80};
+ const opacityKey=preferenceKey+'.panel-opacity',legacyWidgetKey=preferenceKey+'.widget-opacity',widgetKey=legacyWidgetKey+(production?'.equipment':''),opacities={},widgetOpacities={},opacityDefaults={'deep-space':88,'mission-control':94,'red-night-vision':97,starship:90,holodeck:80};
  const validOpacity=v=>Number.isInteger(v)&&v>=25&&v<=100;
  try{const saved=JSON.parse(localStorage.getItem(opacityKey));for(const t of Object.keys(backgrounds))if(validOpacity(saved?.[t]))opacities[t]=saved[t];}catch{}
- try{const saved=JSON.parse(localStorage.getItem(widgetKey));for(const t of Object.keys(backgrounds))for(const id of Object.keys(saved?.[t]||{}))if(toolFor(id)&&validOpacity(saved?.[t]?.[id]))(widgetOpacities[t]??={})[id]=saved[t][id];}catch{}
+ try{const saved=JSON.parse(localStorage.getItem(widgetKey)||(production?localStorage.getItem(legacyWidgetKey):null));for(const t of Object.keys(backgrounds))for(const id of Object.keys(saved?.[t]||{}))if(toolFor(id)&&validOpacity(saved?.[t]?.[id]))(widgetOpacities[t]??={})[id]=saved[t][id];}catch{}
+ if(production){
+  for(const overrides of Object.values(widgetOpacities)){
+   if(!Object.hasOwn(overrides,'equipment')&&validOpacity(overrides.telescope))overrides.equipment=overrides.telescope;
+   delete overrides.telescope;
+  }
+ }
  const opacityLabel=el('label','identity-opacity-label','Panel opacity'),opacity=el('input'),opacityValue=el('output'),opacityReset=el('button','identity-opacity-reset','Use theme default'),opacityHelp=el('p','identity-opacity-help','Lower = more background. Text and controls stay solid. Image and chart viewing areas stay opaque. Individual overrides are in each panel’s layout menu.');
  opacity.id='identity-panel-opacity';opacity.type='range';opacity.min='25';opacity.max='100';opacity.step='1';opacityLabel.htmlFor=opacity.id;opacityValue.htmlFor=opacity.id;opacityReset.type='button';
  function applyOpacity(){

@@ -22,6 +22,7 @@ MAX_PIXELS = 9_000_000
 MAX_SIDE = 16_384
 DISPLAY_SIDE = 1024
 MAX_PNG_BYTES = 2 * 1024 * 1024
+MAX_NATIVE_DISPLAY_BYTES = 32 * 1024 * 1024
 FRESH_SECONDS = 30
 RETAIN_SECONDS = 120
 PREFLIGHT = ('connected', 'camerastate', 'imageready')
@@ -99,14 +100,19 @@ def decode_image(content_type, body, transaction):
     return Pixels(width, height, memoryview(body)[offset:], element,3 if IMAGE_HEADER.unpack_from(body)[7]==3 else 1)
 
 
-def display_png(image, check, *, limits=None, colour=None, row_major=False):
+def display_png(image, check, *, limits=None, colour=None, row_major=False, display_side=None, native=False):
     """Sample a grayscale display from Alpaca X-major or native row-major pixels."""
-    if image.channels==3 or colour_ready(colour):
+    # Inspect a Bayer frame at 1:1 using its measured scalar samples. The
+    # colour view uses demosaicing and remains bounded for routine preview.
+    if image.channels==3 or (not native and colour_ready(colour)):
         if row_major:raise PreviewError('colour_layout_unverified')
-        return colour_png(image,check,colour)
+        return colour_png(image,check,colour,display_side=display_side,native=native)
     size = max(image.width, image.height)
-    width = max(1, image.width * DISPLAY_SIDE // size) if size > DISPLAY_SIDE else image.width
-    height = max(1, image.height * DISPLAY_SIDE // size) if size > DISPLAY_SIDE else image.height
+    if native:
+        display_side = size
+    bound = display_side or DISPLAY_SIDE
+    width = max(1, image.width * bound // size) if size > bound else image.width
+    height = max(1, image.height * bound // size) if size > bound else image.height
     stride = image.element.size
     column_stride, row_stride = (stride, image.width * stride) if row_major else (image.height * stride, stride)
     columns = [x * image.width // width * column_stride for x in range(width)]
@@ -117,22 +123,37 @@ def display_png(image, check, *, limits=None, colour=None, row_major=False):
             offset = y * image.height // height * row_stride
             yield [image.element.unpack_from(image.data, column + offset)[0] for column in columns]
 
-    if limits is None:
+    if display_side is not None and limits is None and image.element.format == '<H':
+        import numpy as np
+        check()
+        values = np.frombuffer(image.data,dtype='<u2')
+        values = values.reshape(image.height,image.width) if row_major else values.reshape(image.width,image.height).T
+        rows_index = np.arange(height)*image.height//height
+        cols_index = np.arange(width)*image.width//width
+        sample = values[np.ix_(rows_index,cols_index)].astype(np.int32)
+        low = min(int(sample.min()),int(values[0,0]))
+        high = max(int(sample.max()),int(values[0,0]))
+        rows_png = np.zeros((height,width+1),dtype=np.uint8)
+        rows_png[:,1:] = (sample-low)*255//max(1,high-low)
+        raw = rows_png.tobytes()
+        check()
+    elif limits is None:
         low = high = image.element.unpack_from(image.data)[0]
         for row in rows():
             low, high = min(low, min(row)), max(high, max(row))
+        span = max(1, high - low)
+        raw = b''.join(b'\0' + bytes((value-low)*255//span for value in row) for row in rows())
     else:
         if type(limits) is not tuple or len(limits)!=2 or any(type(v) is not int for v in limits) or limits[0]>=limits[1]:
             raise ValueError('Fixed integer display limits required')
         low,high=limits
-    span = max(1, high - low)
-    raw = b''.join(b'\0' + bytes(max(0,min(255,(value - low) * 255 // span)) for value in row) for row in rows())
+        raw = b''.join(b'\0' + bytes(max(0,min(255,(value-low)*255//(high-low))) for value in row) for row in rows())
 
     def chunk(kind, data):
         return struct.pack('>I', len(data)) + kind + data + struct.pack('>I', zlib.crc32(kind + data))
 
     header = struct.pack('>IIBBBBB', width, height, 8, 0, 0, 0, 0)
-    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(raw)) + chunk(b'IEND', b'')
+    return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', header) + chunk(b'IDAT', zlib.compress(raw,1 if display_side else -1)) + chunk(b'IEND', b'')
 
 
 def colour_ready(meta):
@@ -145,14 +166,14 @@ def display_description(image=None,meta=None,*,channels=None):
     if colour_ready(meta):return 'Bayer RGB preview from driver pattern/offsets; bilinear interpolation, common-channel linear stretch; original unchanged'
     return 'Contrast-stretched monochrome preview; colour layout unverified; original unchanged'
 
-def colour_png(image,check,meta=None):
+def colour_png(image,check,meta=None,*,display_side=None,native=False):
     # All colour is measured/interpolated. No WB inference or sensor-name defaults.
     import numpy as np
     from .scientific import reconstruct,cfa_layout
     from .scientific_display import png_rgba
     if image.channels not in (1,3) or len(image.data)!=image.width*image.height*image.element.size*image.channels:raise PreviewError('malformed_image')
     check();values=np.frombuffer(image.data,dtype=image.element.format).reshape(image.width,image.height,image.channels).transpose(1,0,2)
-    display_bound=min(DISPLAY_SIDE,700)  # RGBA + PNG framing stays below the existing 2 MiB ceiling.
+    display_bound=max(image.width,image.height) if native else min(display_side or DISPLAY_SIDE,700)
     stride=max(1,(max(image.width,image.height)+display_bound-1)//display_bound)
     if image.channels==1:
         if not colour_ready(meta):raise PreviewError('colour_layout_unverified')

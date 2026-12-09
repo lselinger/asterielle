@@ -60,7 +60,7 @@ class DeveloperReset:
         s = self.service
         if (s.directory/'hardware.lock').exists() or (s.directory/'hardware.lock').is_symlink():
             raise RuntimeError('Reset refused: a hardware operation guard exists; active/uncertain operation')
-        if s._session.busy() or s._session.active or s._live.unsafe() or s._equipment.unsafe() or s._motion.unsafe() or s._native_filter.unsafe() or s._requests or s._live.marker.exists() or s._live.marker.is_symlink():
+        if s._session.busy() or s._session.active or s._live.unsafe() or s._equipment.unsafe() or s._motion.unsafe() or s.retired_operation_pending() or s._requests or s._live.marker.exists() or s._live.marker.is_symlink():
             raise RuntimeError('Reset refused: live connection ownership is active, pending or uncertain')
         if s._setup.job and s._setup.job['state'] in ('running','cancelling'):
             raise RuntimeError('Reset refused: a discovery or telemetry operation is pending')
@@ -233,7 +233,7 @@ class DeveloperReset:
                 s._resetting=True
                 for owner in s._owners.values():owner.shutdown()
                 s._session.reset();s._journey.reset();s._inspector.reset()
-                s._owners.clear();s._qualification.clear();s._live.links.clear();s._live.samples.clear();s._live.job=None;s._live._leases.clear()
+                s._owners.clear();s._live.links.clear();s._live.samples.clear();s._live.job=None;s._live._leases.clear()
                 for owner in s._equipment.owners.values():owner.links.clear();owner.samples.clear();owner.job=None;owner._leases.clear()
                 from .alpaca_motion import Motion
                 s._motion=Motion(s,transport_factory=s._motion.factory)

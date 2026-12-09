@@ -29,11 +29,11 @@
   </div>
 </header>
 <main id="main" class="observe">
-  <div class="observe-heading"><h1>Observe</h1><p id="observe-source-note" class="tag" hidden></p></div>
+  <div class="observe-heading"><h1>Observe</h1><a class="button" href="/?view=terrestrial&amp;standalone=1">Terrestrial</a><p id="observe-source-note" class="tag" hidden></p></div>
   <section class="observe-connection panel" aria-labelledby="equipment-heading">
     <div><h2 id="equipment-heading">Telescope</h2><p id="observe-connection" role="status">Checking connection…</p></div>
     <div class="observe-actions">
-      <label>Source <select id="observe-source" disabled><option value="alpaca">Telescope</option><option value="telescope">Native equipment mode</option><option value="simulator">Simulator</option></select></label>
+      <label hidden>Source <select id="observe-source" disabled><option value="alpaca">Telescope</option><option value="simulator">Simulator</option></select></label>
       <label id="observe-device-label">Equipment <select id="observe-device"><option value="">Select a telescope</option></select></label>
       <button type="button" id="observe-connect" disabled>Connect</button>
       <a id="observe-add-equipment" href="/welcome?connect=1" hidden>Find my telescope</a>
@@ -132,9 +132,10 @@
           <details id="observe-field-target-settings"><summary>Capture settings</summary>
             <div class="observe-actions">
               <label>Exposure <select id="observe-target-seconds"><option value="1">1 s</option><option value="5">5 s</option><option value="10" selected>10 s</option></select></label>
-              <label>Exposures <input id="observe-target-count" type="number" min="1" max="12" value="6"></label>
+              <label>Exposures <input id="observe-target-count" type="number" min="0" value="6"> (0 until Stop)</label>
             </div>
             <label class="check-label"><input type="checkbox" id="observe-field-autofocus" checked> Automatic focus</label>
+            <label class="check-label"><input type="checkbox" id="observe-field-dither"> Dither every 3 exposures</label>
           </details>
           <div class="observe-actions">
             <button type="button" class="primary-button" id="observe-field-image" disabled>Image Now</button>
@@ -164,6 +165,7 @@
       </details>
       <p id="observe-phase" role="status">Connect and choose a target.</p>
       <p id="observe-session-identity" class="picture-session-identity" hidden></p>
+      <div id="observe-storage" class="small" aria-label="Storage capacity"></div>
       <p id="observe-session-settings" class="small" hidden></p>
       <p id="observe-evidence" class="small" hidden></p>
       <p id="observe-error" role="alert" hidden></p>

@@ -48,24 +48,7 @@ let snapshotReceivedAt=0;
 const requestedSource=new URLSearchParams(location.search).get('source');
 $('imaging-source').value=['simulation','hardware'].includes(requestedSource)?requestedSource:preferredMode()==='simulator'?'simulation':'hardware';
 const remote=remoteControl({api,context:()=>({snapshot,profile:profile(),simulation:simulation(),fresh:sessionFresh&&Date.now()-snapshotReceivedAt<10000,hardwareFresh,manual:surveySnapshot,pointingArmed:!!pointingMotion?.pointing_enabled}),acceptHardware:data=>{hardwareLiveView=data.live_view;profiles=data.devices.filter(p=>p.source==='alpaca');pointingMotion=data.motion;surveySnapshot=data.survey;hardwareOperation=data.observatory_operation||data.live_operation;hardwareFresh=true;paintState();},accept:data=>{snapshot=data;snapshotReceivedAt=Date.now();sessionFresh=true;paintState();}});
-let nativeFilterLoading=false;
-const nativeFilter={paint(){
- if(nativeFilterLoading||!profiles.some(p=>p.native_filter))return;
- nativeFilterLoading=true;
- import('/native-filter.js').then(({nativeFilterControl})=>{
-  const controls=nativeFilterControl({api,context:()=>({profile:profile(),simulation:simulation(),fresh:hardwareFresh,operation:hardwareOperation}),accept:data=>{hardwareLiveView=data.live_view;profiles=data.devices.filter(p=>p.source==='alpaca');hardwareOperation=data.live_operation;hardwareFresh=true;paintState();}});
-  nativeFilter.paint=controls.paint;controls.paint();
- }).catch(()=>error('Filter controls need the updated backend at the next coordinated restart. No command was sent.','refresh'));
-}};
-let nativeArmLoading=false;
-const nativeArm={paint(){
- if(nativeArmLoading||!profiles.some(p=>p.native_arm))return;
- nativeArmLoading=true;
- import('/native-arm.js').then(({nativeArmControl})=>{
-  const control=nativeArmControl({api,profile:()=>profile(),simulation:()=>simulation(),accept:data=>{hardwareLiveView=data.live_view;profiles=data.devices.filter(p=>p.source==='alpaca');hardwareFresh=true;paintState();}});
-  nativeArm.paint=control.paint;control.paint();
- }).catch(()=>{error('Native arm controls could not load. Other workspaces remain available; no command was sent.','refresh');});
-}};
+
 const active=s=>s&&['running','pause_pending','paused','stopping'].includes(s.state);
 const simulation=()=>$('imaging-source').value==='simulation';
 const profile=()=>profiles.find(p=>p.id===$('imaging-profile').value);
@@ -153,8 +136,7 @@ function updateButtons(){
  const mountReady=!tracked||mount?.owned&&mount.connected&&good(mount.properties.tracking)&&mount.properties.tracking.value===true&&good(mount.properties.slewing)&&mount.properties.slewing.value===false;
  const connect=$('imaging-connect-camera'),equipment=profile();
  connect.hidden=simulation()||!hardwareFresh||equipment?.model_key!=='s30-pro'||d?.number!==0||d.connection_state!=='disconnected'||!mount?.owned;
- connect.disabled=pending||pointingPending||pointingLocked()||captureUncertain||!!a?.running||hardwareOperation?.state==='running'||!!equipment?.observatory?.safety_stop||
-  [equipment?.native_arm,equipment?.native_autofocus,equipment?.native_filter].some(control=>control?.busy||control?.unsafe);
+ connect.disabled=pending||pointingPending||pointingLocked()||captureUncertain||!!a?.running||hardwareOperation?.state==='running'||!!equipment?.observatory?.safety_stop;
  $('imaging-hardware-controls').hidden=!armed||!hardwareFresh;
  const prepare=$('imaging-prepare-single'),duration=armed?singleExposureDuration():null;
  prepare.hidden=duration===null||!(plan.count!==1||requestedDuration()!==null||plan.gain!==null||plan.duration_seconds!==duration);
@@ -168,7 +150,7 @@ function updateButtons(){
  put('imaging-capture-reason',tracked&&!mountReady?'Tracked First Light needs fresh connected, tracking-on, non-slewing readings and current mount ownership. No tracking command will be sent.':reason);$('imaging-capture-reason').hidden=!armed||!reason&&mountReady;
  $('imaging-inspect-camera').hidden=simulation();$('imaging-inspect-camera').disabled=pending||!d||hardwareOperation?.state==='running';
  $('imaging-cancel-wait').hidden=!a?.running;$('imaging-cancel-wait').disabled=pending;
- for(const id of ['imaging-source','imaging-profile','imaging-camera'])$(id).disabled=pending||pointingPending||pointingLocked()&&!simulation()||profiles.some(p=>p.native_filter?.busy||p.native_filter?.unsafe)||captureUncertain||!!a?.running;
+ for(const id of ['imaging-source','imaging-profile','imaging-camera'])$(id).disabled=pending||pointingPending||pointingLocked()&&!simulation()||captureUncertain||!!a?.running;
  put('imaging-start',$('imaging-run-kind').value==='deep_sky'?'Start observing simulation':'Start simulation');publishGuide();
 }
 function paintCamera(){
@@ -196,9 +178,8 @@ function paintCamera(){
  const mount=profile()?.hardware_capabilities.devices.find(d=>d.device_type==='telescope'&&d.number===0);
  $('imaging-mount').hidden=simulation();
  $('imaging-exposure-policy').hidden=simulation()||$('imaging-mode').value!=='deep_sky';
- const arm=profile()?.native_arm, mode=arm?.native_state?.equ_mode, age=Date.now()-Date.parse(arm?.observed_at);
- put('imaging-exposure-mount',Number.isFinite(age)&&age>=0&&age<30000&&typeof mode==='boolean'?
-  (mode?'Telescope reports EQ mode.':'Telescope reports Alt/Az mode.'):'');
+ const alignment=mount?.properties.alignmentmode;
+ put('imaging-exposure-mount',good(alignment)?['Telescope reports Alt/Az mode.','Telescope reports polar mode.','Telescope reports German equatorial mode.'][alignment.value]||'':'');
 
  $('imaging-mount-facts').replaceChildren(...[['Logical park state','atpark',v=>v?'Parked (driver)':'Not parked (driver)'],['Tracking','tracking',v=>v?'Tracking reported':'Not tracking'],['Mount activity','slewing',v=>v?'Moving reported':'Stationary reported'],['Async GoTo capability','canslewasync',v=>v?'Advertised · unqualified':'Unsupported'],['Driver frame','equatorialsystem',v=>['Unknown/custom','Topocentric of date','J2000 / ICRS','J2050','B1950'][v]]].flatMap(([label,key,format])=>{const p=mount?.properties[key];if(!p||p.state==='untested')return [];const row=node('div');row.append(node('dt',label),node('dd',good(p)?format(p.value):p.state));return [row];}));
  updateButtons();
@@ -390,7 +371,7 @@ $('imaging-analyse').onclick=async()=>{
  finally{if(generation===openGeneration)$('imaging-analyse').disabled=false;}
 };
 function paintState(){
- expireReadings();paintChoices();paintSourceBadge();remote.paint();nativeArm.paint();nativeFilter.paint();pointing.paint();survey.paint();
+ expireReadings();paintChoices();paintSourceBadge();remote.paint();pointing.paint();survey.paint();
  if(surveySnapshot?.positions?.length!==surveyCount){surveyCount=surveySnapshot?.positions?.length||0;if(surveyCount)refreshHistory();}
  if(reviewed&&(reviewed.signature!==signature()||Date.now()-reviewed.createdAt>=30000))invalidate('The readings changed or review expired. Review against current state again.');
  paintSession();paintHardwareCapture();
@@ -436,7 +417,7 @@ async function start(){
 }
 window.addEventListener('hashchange',()=>{changeMode();});
 setInterval(refresh,2000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});start();
-setInterval(()=>{if(document.hidden)return;expireReadings();paintCamera();remote.paint();nativeArm.paint();nativeFilter.paint();pointing.paint();if(reviewed&&(reviewed.signature!==signature()||Date.now()-reviewed.createdAt>=30000))invalidate('The readings changed or review expired. Review against current state again.');},1000);
+setInterval(()=>{if(document.hidden)return;expireReadings();paintCamera();remote.paint();pointing.paint();if(reviewed&&(reviewed.signature!==signature()||Date.now()-reviewed.createdAt>=30000))invalidate('The readings changed or review expired. Review against current state again.');},1000);
 imagingSessions({api,selection,simulation,onSaved:refreshHistory});
 
 installScientificDisplay();

@@ -32,7 +32,7 @@
       <header class="application-header" aria-label="Observatory identity and navigation">
         <div class="application-identity">
           <details class="identity-details"><summary><strong id="observatory-name-display">Asterielle</strong></summary>
-            <div class="identity-expanded"><p id="identity-full-name">Asterielle</p><p id="identity-default-site">Configured default: None selected</p><p id="identity-site-count"></p><p>Loopback only · simulator. <a href="/settings">Edit observatory &amp; sites</a></p></div>
+            <div class="identity-expanded"><p id="identity-full-name">Asterielle</p><p id="identity-default-site">Configured default: None selected</p><p id="identity-site-count"></p><p>Shared observatory mode <a href="/settings">Edit observatory &amp; sites</a></p></div>
           </details>
           <p id="active-site-display" class="small muted">Checking observing site…</p>
           <p id="configuration-state" class="small muted" role="status">Checking local settings…</p>
@@ -40,7 +40,7 @@
         <div class="theme-control"><label for="theme-select">Theme</label><select id="theme-select" aria-describedby="theme-status"></select><p id="theme-status" class="small muted" role="status"></p></div>
       </header>
 
-      <div class="page-heading"><div class="observatory-heading"><p class="eyebrow" id="workspace-eyebrow">YOUR NIGHT, AT A GLANCE</p><h1 id="workspace-title">Observatory</h1><div class="operating-field"><label for="operating-mode">Operating mode</label><select id="operating-mode"><option value="simulator">Simulator</option><option value="live">Live Telescope</option></select></div></div><details class="dashboard-controls" id="simulator-controls"><summary>Explore the simulator</summary><div class="simulation-options"><div class="scenario-field"><label for="device-selector">Simulated device</label><select id="device-selector" disabled><option>Loading devices…</option></select></div><div class="scenario-field"><label for="scenario">Simulation scenario</label><select id="scenario" disabled><option>Loading fixtures…</option></select></div></div></details></div>
+      <div class="page-heading"><div class="observatory-heading"><p class="eyebrow" id="workspace-eyebrow">YOUR NIGHT, AT A GLANCE</p><h1 id="workspace-title">Observatory</h1></div><details class="dashboard-controls" id="simulator-controls"><summary>Explore the simulator</summary><div class="simulation-options"><div class="scenario-field"><label for="device-selector">Simulated device</label><select id="device-selector" disabled><option>Loading devices…</option></select></div><div class="scenario-field"><label for="scenario">Simulation scenario</label><select id="scenario" disabled><option>Loading fixtures…</option></select></div></div></details></div>
       <div id="simulator-connect" class="simulator-connect"><span>Bring your own sky into the observatory.</span><button id="simulator-connection-action" class="primary-button" type="button" disabled>Find my telescope</button></div>
       <section id="live-controls" class="connection-strip" hidden aria-label="Live telescope connection">
         <div class="profile-choice"><label for="live-device-selector">Your telescope</label><select id="live-device-selector"></select></div>
@@ -69,7 +69,7 @@
         </details>
         <details><summary>Advanced connection details</summary><dl id="recovery-facts" class="telemetry"></dl><p>Connected is a driver state. It does not establish physical activity or identify a controlling application. Reverify checks the service; Check connection reads the device interfaces.</p><a href="#diagnostics">Open full diagnostics ↗</a></details>
       </section>
-      <section id="connection-banner" class="banner" role="status" aria-live="polite">Loading the local simulator…</section>
+      <section id="connection-banner" class="banner" role="status" aria-live="polite">Reading observatory status…</section>
       <div id="environment-standalone" hidden></div>
       <section id="contact-equipment" hidden aria-label="My telescope equipment console">
         <div class="eq-context"><span id="eq-site-context">Observing location not selected</span><span id="eq-sky-context">Sky background unknown</span><time id="eq-local-time"></time></div>

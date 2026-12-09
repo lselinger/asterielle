@@ -27,6 +27,10 @@ def timestamp(value):
     if stamp.tzinfo is None:raise ValueError('Timestamp needs explicit UTC offset')
     return stamp.astimezone(timezone.utc).isoformat(timespec='microseconds').replace('+00:00','')
 
+def valid_camera_driver(value):
+    # Even with FITS quote escaping, a 32-character value fits one card.
+    return type(value) is str and len(value) <= 32 and bool(value.strip()) and value.isascii() and value.isprintable()
+
 def header(image,meta):
     cards=[card('SIMPLE',True),card('BITPIX',16),card('NAXIS',3 if image.channels==3 else 2),card('NAXIS1',image.width),
            card('NAXIS2',image.height),card('BSCALE',1),card('BZERO',32768),card('EXTEND',True),
@@ -34,7 +38,7 @@ def header(image,meta):
     if image.channels==3:
         cards.insert(5,card('NAXIS3',3));cards.extend([card('CTYPE3','RGB'),card('CORDER','RGB')])
     number=meta.get('camera')
-    if meta.get('driver_version')=='1.3.1-1':cards.append(card('CAMDRVR',meta['driver_version']))
+    if valid_camera_driver(meta.get('driver_version')):cards.append(card('CAMDRVR',meta['driver_version']))
     if type(number) is int and number in (0,1):cards.append(card('CAMNUM',number))
     if meta.get('filter_name'):cards.append(card('FILTER',meta['filter_name']))
     if meta.get('imaging_mode') in ('deep_sky','terrestrial'):cards.append(card('OBSMODE',meta['imaging_mode']))

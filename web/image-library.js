@@ -16,10 +16,10 @@ function dateLabel(item,kind){
  if(!value||!Number.isFinite(Date.parse(value)))return '';
  return `${kind==='session'?'Session created':item.captured_at?'Captured':item.received_at?'Received · capture time unknown':'Saved · capture time unknown'} ${new Date(value).toLocaleString(undefined,{timeZoneName:'short'})}`;
 }
-export async function savedPreviewBlob(url){
+export async function savedPreviewBlob(url,{native=false}={}){
  const response=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});
  if(!response.ok||!response.headers.get('Content-Type')?.startsWith('image/png'))throw Error('Preview unavailable');
- const limit=8*1024*1024;if(Number(response.headers.get('Content-Length'))>limit)throw Error('Preview too large');
+ const limit=(native?32:8)*1024*1024;if(Number(response.headers.get('Content-Length'))>limit)throw Error('Preview too large');
  const reader=response.body.getReader(),chunks=[];let size=0;
  try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>limit)throw Error('Preview too large');chunks.push(value);}}finally{await reader.cancel();}
  const blob=new Blob(chunks,{type:'image/png'}),magic=new Uint8Array(await blob.slice(0,8).arrayBuffer());

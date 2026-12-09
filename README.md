@@ -18,9 +18,9 @@ No two observers are alike. Choose a theme, reveal its cinematic background with
 
 *Deep Space opens onto a galactic canopy, with the Rosette Nebula from a completed Recorded Sky replay.*
 
-![Holodeck Workbench with a genuine nebula preview and observing plans](docs/images/gallery-holodeck.webp)
+![Workbench with the consolidated Equipment and integrated Remote Control instruments](docs/images/cohesion-workbench.webp)
 
-*Holodeck pairs its projected galaxy with an example observing plan and archival sky imagery.*
+*Recorded bench telemetry and an archived Rosette integration. Connect, check storage and steer directly from Workbench. Remote Control includes the camera viewfinder. Live Camera can display the same image in its own panel or window.*
 
 [See all five themes in Asterielle in Pictures](docs/gallery.md) · [Make Workbench your own](docs/workbench.md)
 
@@ -37,25 +37,25 @@ No two observers are alike. Choose a theme, reveal its cinematic background with
 
 Asterielle works with measured astronomical pixels. It registers and integrates exposures while keeping source frames separate from the displayed image. Revisit your observations in **Sessions & Images**, arrange independent **Picture Frames**, and export scientific FITS data or presentation JPEG and PNG products where available.
 
-**Recorded Sky** lets you explore processing with genuine archived exposures. **Simulator** lets you explore the application without a telescope. Reference imagery, replay and simulated data are distinct from live acquisition.
+**Recorded Sky** lets you explore processing with genuine archived exposures. **Simulator** is available for exploring the interface without a telescope. It displays a global **Simulator active** indicator and an **Exit Simulator** control.
 
 ## Unpack. Launch. Observe.
 
-Download the archive for Linux x86-64 or Linux ARM64 (64-bit Raspberry Pi OS), extract it and open **launch** as your normal user. Open the local address it displays in your browser. The bundle supplies Python. Standard local observing uses the telescope’s onboard Alpaca service and needs no native authorization or Asterielle cloud account.
+Download the archive for Linux x86-64 or Linux ARM64 (64-bit Raspberry Pi OS), extract it and open **launch** as your normal user. Open the local address it displays in your browser. The bundle supplies Python. Standard local observing uses the telescope’s onboard Alpaca service and works without an Asterielle cloud account.
 
 Choose **Find my telescope**, then **Connect**, or choose **Try Simulator** to explore without hardware. Follow the [illustrated Quick Start](docs/quick-start.md) for first-time telescope preparation and your first session.
 
 ## An early release, an open invitation
 
-**v0.1.0-alpha.1.1** improves connection handover, live equipment status, stopping and capture recovery. The physically tested instrument is the Seestar S30 Pro with firmware 9.75 (2975), onboard driver 1.3.1-1, in Alt/Az mode. Earlier development builds successfully completed real-sky observations, including plate solving, target centring, tracking, autofocus and acquisition of genuine astronomical exposures of the Cat's Eye Nebula.
+**v0.1.0-alpha.1.2** brings connection, arm control, the proportional joystick, focus, filter and camera preview together in Workbench. Equipment displays shared mount and camera readings and separates telescope storage, when the image share is available, from observatory storage. Closing the arm ends active preview automatically. Preview refreshes with individual exposures.
 
-The current independent workflow has verified indoor movement, tracking initiation, acquisition, Abort and return home. Guided observing was also exercised with simulated motion and genuine archived exposures. Asterielle checks current equipment state before restoring controls and preserves completed exposures when a session is interrupted. Timed native steering and native battery and charging readings require separate compatible authorization.
+The current credential-free workflow has been exercised indoors with the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Mechanical pointing, tracking initiation, acquisition, Abort and stow are distinct from optical verification. Earlier development builds recorded real-sky observations of the Cat’s Eye Nebula. The gallery shows completed Recorded Sky products from archived exposures.
 
 Full real-sky qualification of the current release remains ongoing, including optical GoTo accuracy, stellar centring, stellar autofocus and sustained astronomical tracking. Independent EQ imaging is unqualified; existing EQ alignment is preserved and guided polar alignment is deferred.
 
 Attend outdoor Alpha sessions and verify equipment clearance and closure.
 
-See [release requirements and limitations](docs/alpha-release.md) before observing. Other telescope models are not qualified by this release.
+See [Alpha.1.2 release notes and limitations](docs/alpha-1.2.md) before observing. Other telescope models are not qualified by this release.
 
 Asterielle is independent and not affiliated with the telescope manufacturer. If you enjoy exploring new possibilities with your telescope, feedback, reproducible issue reports and contributions are welcome.
 Asterielle began development under the original working name OpenSeestar. The `openseestar` package retained within the source code is Asterielle's own original backend, not a separate upstream project.
@@ -83,6 +83,6 @@ Support is entirely optional and always appreciated. Simply using Asterielle and
 
 Clear skies!
 
-Asterielle is licensed under [GPL-3.0-or-later](LICENSE). Third-party software, catalogue data and reference imagery retain their own terms; see [notices and attribution](NOTICE.md).
+Asterielle is licensed under [GPL-3.0-or-later](LICENSE). Third-party software, catalogue data and reference imagery retain their own terms; see [notices and attribution](NOTICE.md) and the [branding policy](docs/branding.md).
 
 Clear skies, and welcome to Asterielle.
