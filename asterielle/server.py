@@ -385,10 +385,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.telescopes.indoor_pointing_proof = bool(getattr(self.server, 'indoor_pointing_proof', False))
             return self.server.telescopes
 
+    def image_library_directory(self):
+        from .observatory_context import ObservatoryContext, virtual_data_root
+
+        directory = self.settings().directory
+        simulated = ObservatoryContext.read_saved(directory)['mode'] == 'simulator'
+        return (virtual_data_root(directory) if simulated else directory), simulated
+
     def captures(self):
-        telescope = self.telescopes()
-        simulated = telescope._context.saved['mode'] == 'simulator'
-        directory = self.immediate_observing().virtual_root if simulated else self.settings().directory
+        directory, simulated = self.image_library_directory()
         name = 'virtual_captures' if simulated else 'captures'
         with TELESCOPE_SERVICE_LOCK:
             if not hasattr(self.server, name):
@@ -422,8 +427,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.server.immediate_observing
 
     def imaging_sessions(self):
-        simulated = self.telescopes()._context.saved['mode'] == 'simulator'
-        directory = self.immediate_observing().virtual_root if simulated else self.settings().directory
+        directory, simulated = self.image_library_directory()
         name = 'virtual_imaging_sessions' if simulated else 'imaging_sessions'
         with TELESCOPE_SERVICE_LOCK:
             if not hasattr(self.server, name):

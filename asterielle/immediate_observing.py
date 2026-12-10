@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from .imaging import ACTIVE
 from .holodeck_observing import OBSERVING_FILTERS, SimulatedSky, observing_filter_key
+from .observatory_context import virtual_data_root
 from .personal_targets import LocalLibrary
 from .settings import SettingsStore
 
@@ -49,7 +50,7 @@ class ImmediateObserving:
                               Paths.read(telescope.directory).data / 'recorded-sky')
         from .observatory_storage import ObservatoryStorage
         self.storage = ObservatoryStorage(telescope.directory, self.recorded_root)
-        self.virtual_root = Paths.read(telescope.directory).data / 'holodeck'
+        self.virtual_root = virtual_data_root(telescope.directory)
         self.virtual_stow = False
         self.recorded_source = None
         self.recorded_previews = {}

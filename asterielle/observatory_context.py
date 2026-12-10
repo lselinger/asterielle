@@ -17,11 +17,17 @@ SIMULATOR_SITES = {
 DEFAULTS = dict(mode='live', simulator_model='s30-pro', simulator_site='prairie')
 
 
+def virtual_data_root(directory):
+    from .storage import Paths
+
+    return Paths.read(directory).data / 'holodeck'
+
+
 class ObservatoryContext:
     def __init__(self, directory):
         self.directory = directory
         self.path = directory / 'observatory-mode.json'
-        self.saved = self.read()
+        self.saved = self.read_saved(directory)
         self.virtual = self.virtual_equipment()
 
     def virtual_equipment(self):
@@ -29,9 +35,10 @@ class ObservatoryContext:
 
         return VirtualEquipment(self.saved['simulator_model'], SIMULATOR_SITES[self.saved['simulator_site']])
 
-    def read(self):
+    @classmethod
+    def read_saved(cls, directory):
         try:
-            fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            fd = os.open(directory / "observatory-mode.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         except FileNotFoundError:
             return DEFAULTS.copy()
         with os.fdopen(fd, 'rb') as stream:
@@ -41,7 +48,7 @@ class ObservatoryContext:
             saved = json.load(stream)
         if not isinstance(saved, dict) or saved.keys() != DEFAULTS.keys():
             raise ValueError('Invalid observatory mode file; original preserved.')
-        self.validate(saved)
+        cls.validate(saved)
         return saved
 
     @staticmethod
