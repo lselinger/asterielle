@@ -10,6 +10,8 @@ Holodeck is a virtual observatory you can explore without a telescope. Pick a vi
 - Pocket keeps Simulator status and Exit Simulator visible on narrow displays. Exiting restores the saved live observatory context.
 - Before simulated pointing or autofocus, Holodeck verifies the requested filter. A mismatch stops the workflow before capture.
 
+See the virtual landscapes and the completed synthetic Iris observation in Pocket. [Holodeck gallery](gallery.md#holodeck-virtual-observatory)
+
 ## Limits
 
 Holodeck uses synthetic optics, imagery and equipment responses. Virtual product storage is separate from the live library. Supported virtual profiles are for rehearsal. Real equipment qualification continues to cover the Seestar S30 Pro in Alt/Az, with the scope described in the [Alpha.1.2 notes](alpha-1.2.md). The physical filter remains manually controlled. This update leaves Alpha.1.2’s live capture and recovery policy in place. Outdoor optical pointing, stellar focus and astronomical tracking still require current physical acceptance.

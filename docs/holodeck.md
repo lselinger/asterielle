@@ -4,6 +4,10 @@ Open the observatory status menu and choose **Enter Simulator**. Choose a model 
 
 ![Virtual Wide Angle view, orientation readouts and steering controls over the prairie](images/holodeck-prairie.png)
 
+![The virtual Seestar selector and First Virtual Night link in Observe](images/holodeck-equipment.webp)
+
+Choose **First Virtual Night** to open the walkthrough from Observe or from the observatory status menu.
+
 ## Try an observation
 
 1. In the observatory status menu, open **Virtual sky and equipment**. Choose clear sky and the Prairie observatory at **2026-10-15 05:00 UTC**.

@@ -2,21 +2,61 @@
 
 ![Asterielle — Beyond Light & Sky](web/branding/banner.webp)
 
-**Your telescope. Your observatory. Your night sky.**
-
 Asterielle is an open-source observatory experience for Seestar telescopes. Discover, connect, explore and capture the night sky. Runs on Linux or Raspberry Pi, accessible from any modern web browser.
 
 From choosing tonight's target to revisiting the photons you collected, Asterielle brings the observing experience together in one place. Make your workspace your own, explore the sky before heading outdoors, or follow your session from your phone. Your observations stay under your control.
 
 [Illustrated Quick Start](docs/quick-start.md) · [Download Alpha](https://github.com/lselinger/asterielle/releases) · [Explore features](docs/user-guide.md) · [Our story](docs/our-story.md)
 
+## Meet Holodeck — Your Virtual Observatory
+
+**No telescope? No clear skies? No problem.**
+
+Take a smart telescope for a spin from your browser. Open **Try Simulator** to explore Asterielle before your first night out, or while you wait for the clouds to clear.
+
+### Choose your ZWO Seestar smart telescope.
+
+Choose a virtual model and observing site, then connect and open the arm. **First Virtual Night** guides you from setup to your first simulated observation.
+
+![Holodeck equipment menu with five virtual Seestar models and the First Virtual Night link](docs/images/holodeck-equipment.webp)
+
+*Choose a virtual Seestar. Equipment and telemetry in Holodeck are simulated.*
+
+### Explore your surroundings
+
+Start **Wide Angle** and steer through the Saskatchewan prairie, along the coast or across desert ridges. The view follows the telescope as you move.
+
+![The joystick lowers the virtual telescope and trees come into the Wide Angle view](docs/images/holodeck-steering.gif)
+
+*Simulated Wide Angle view. See all three landscapes in [Asterielle in Pictures](docs/gallery.md#holodeck-virtual-observatory).*
+
+### Discover the night sky
+
+Find a target in **Observe** and follow the virtual telescope as it slews, centres and focuses. Try Iris with the [illustrated First Virtual Night guide](docs/holodeck.md#try-an-observation).
+
+### Watch the universe emerge
+
+Watch the first frames build into an integration, then open the finished image in **Sessions & Images** or [see it in Pocket](docs/gallery.md#holodeck-in-pocket).
+
+![A simulated Iris session progresses from acquisition to a developing nebula image](docs/images/holodeck-iris-progress.gif)
+
+*Simulated Iris observation. Integration time is shown separately from elapsed time.*
+
+### Ready for the real thing?
+
+Connect a supported Seestar to collect your own exposures. **Recorded Sky** lets you revisit genuine archived observations, including this Rosette Nebula integration.
+
+![Asterielle Workbench displaying the genuine archived Rosette Nebula integration](docs/images/gallery-deep-space.webp)
+
+*Rosette Nebula from Lonny Selinger’s archived telescope exposures, replayed in Recorded Sky. The integration uses 346 accepted 30-second exposures (2 h 53 min).*
+
+**Your telescope. Your observatory. Your night sky.**
+
+[Download Alpha](https://github.com/lselinger/asterielle/releases) · [Illustrated Quick Start](docs/quick-start.md) · [What’s new and supported hardware](docs/alpha-1.2.1.md)
+
 ## Your observatory. Your style.
 
 No two observers are alike. Choose a theme, reveal its cinematic background with translucent panels, and arrange Workbench's instruments around the way you like to observe. The image can take centre stage, or you can keep a plan or live telemetry alongside it. Your browser remembers your layout.
-
-![Deep Space Workbench with the Rosette Nebula filling the Picture Frame](docs/images/gallery-deep-space.webp)
-
-*Deep Space opens onto a galactic canopy, with the Rosette Nebula from a completed Recorded Sky replay.*
 
 ![Workbench with the consolidated Equipment and integrated Remote Control instruments](docs/images/cohesion-workbench.webp)
 
@@ -36,8 +76,6 @@ No two observers are alike. Choose a theme, reveal its cinematic background with
 ## Every photon matters
 
 Asterielle works with measured astronomical pixels. It registers and integrates exposures while keeping source frames separate from the displayed image. Revisit your observations in **Sessions & Images**, arrange independent **Picture Frames**, and export scientific FITS data or presentation JPEG and PNG products where available.
-
-**Recorded Sky** replays genuine archived exposures. **Holodeck** lets you choose a virtual telescope and site, steer through terrestrial views and complete a synthetic observation without hardware. [Explore Holodeck](docs/holodeck.md)
 
 ## Unpack. Launch. Observe.
 

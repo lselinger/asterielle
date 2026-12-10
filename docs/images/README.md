@@ -19,3 +19,5 @@ The earlier Holodeck screenshot remains in the [published Alpha.1.1 gallery](htt
 See [notices and attribution](../../NOTICE.md) for photo permissions and [Alpha.1.2 release notes](../alpha-1.2.md) for qualification limits.
 
 The four `holodeck-*.png` figures show the isolated simulator. The site panoramas were created with ImageGen and rendered by Holodeck. The Iris image is synthetic. The figures contain no original astronomical exposures.
+
+The Alpha.1.2.1 candidate’s browser captures show equipment selection, prairie steering, Iris progression and Pocket. Landscape views, telescope telemetry and Iris exposures in these captures are simulated. The Rosette Workbench image uses the genuine archive described above.

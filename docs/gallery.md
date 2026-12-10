@@ -65,3 +65,9 @@ Steer through three virtual sites and watch an observation come together. These 
 ![Desert ridges in Holodeck](images/holodeck-desert.png)
 
 ![Iris simulation in progress with the observation stages and separate elapsed and simulated integration times](images/holodeck-iris.png)
+
+### Holodeck in Pocket
+
+![Pocket showing the saved synthetic Iris stack and active Simulator badge](images/holodeck-pocket.webp)
+
+*Completed simulated Iris observation in Pocket. The saved stack uses synthetic exposures.*
