@@ -68,7 +68,7 @@ export function installTransientMenus(root=document){
 // A pin holds an open control panel in place until its trigger, Escape, or the pin is used.
 const popoverDocuments=new WeakMap();
 
-export function pinPopover(trigger,panel,{isOpen,setOpen,insert=button=>panel.prepend(button)}){
+export function pinPopover(trigger,panel,{isOpen,setOpen,additionalTrigger,insert=button=>panel.prepend(button)}){
  const pin=panel.ownerDocument.createElement('button');
  pin.type='button';pin.className='popover-pin';
  const ns='http://www.w3.org/2000/svg';
@@ -88,7 +88,7 @@ export function pinPopover(trigger,panel,{isOpen,setOpen,insert=button=>panel.pr
  pressed(false);
  pin.onclick=()=>pressed(pin.getAttribute('aria-pressed')!=='true');
  insert(pin);
- const entry={trigger,panel,isOpen,pin,close(){setOpen(false);pressed(false);}};
+ const entry={trigger,additionalTrigger,panel,isOpen,pin,close(){setOpen(false);pressed(false);}};
  function attach(document){
   let entries=popoverDocuments.get(document);
   if(!entries){
@@ -96,7 +96,7 @@ export function pinPopover(trigger,panel,{isOpen,setOpen,insert=button=>panel.pr
    const visible=()=>[...entries].filter(item=>item.panel.isConnected&&item.panel.ownerDocument===document&&item.isOpen());
    function dismissOutside(event){
     for(const item of visible()){
-     if(!item.trigger.contains(event.target)&&!item.panel.contains(event.target)&&
+     if(!item.trigger.contains(event.target)&&!item.additionalTrigger?.contains(event.target)&&!item.panel.contains(event.target)&&
         item.pin.getAttribute('aria-pressed')!=='true'){
       item.close();
      }
@@ -117,9 +117,9 @@ export function pinPopover(trigger,panel,{isOpen,setOpen,insert=button=>panel.pr
  return {attach,reset(){pressed(false);}};
 }
 
-export function pinDetails(details,body){
+export function pinDetails(details,body,additionalTrigger){
  const trigger=details.querySelector('summary');
  details.removeAttribute('data-transient-menu');
- const pin=pinPopover(trigger,body,{isOpen:()=>details.open,setOpen:value=>{details.open=value;}});
+ const pin=pinPopover(trigger,body,{additionalTrigger,isOpen:()=>details.open,setOpen:value=>{details.open=value;}});
  details.addEventListener('toggle',()=>{if(!details.open)pin.reset();});
 }

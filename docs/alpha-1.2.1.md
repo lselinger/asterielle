@@ -7,7 +7,7 @@ Holodeck is a virtual observatory you can explore without a telescope. Pick a vi
 - Terrestrial Remote Control puts the viewfinder beside the joystick and Stop Motion. Rotate or scale the displayed image, and turn on **Orientation** to see the virtual pointing and modelled horizon.
 - Observe shows deployment, slew, centring, focus and capture as they happen. Simulated integration and elapsed capture time have separate labels.
 - Sessions & Images and presentation exports distinguish simulated results, genuine archived observations and telescope acquisitions. Synthetic FITS record their simulated origin and time provenance. Recorded Sky continues to replay genuine archived exposures.
-- Pocket keeps Simulator status and Exit Simulator visible on narrow displays. Exiting restores the saved live observatory context.
+- Pocket keeps Observatory Mode accessible and shows the completed integration and frame counts. Choose **Exit Simulator** from Observatory Mode to restore the saved live context.
 - Before simulated pointing or autofocus, Holodeck verifies the requested filter. A mismatch stops the workflow before capture.
 
 See the virtual landscapes and the completed synthetic Iris observation in Pocket. [Holodeck gallery](gallery.md#holodeck-virtual-observatory)

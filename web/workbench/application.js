@@ -92,6 +92,7 @@ function navigation(){
  }
  const menu=el('details',undefined,'wb-navigation');
  const summary=el('summary','Navigate');summary.setAttribute('aria-label','Application navigation');
+ nav.prepend(button('Observatory Mode',event=>{menu.open=false;callbacks.openObservatoryMode(event);}));
  menu.append(summary,nav);header.append(menu);
  pinDetails(menu,nav);
  nav.addEventListener('click',event=>{

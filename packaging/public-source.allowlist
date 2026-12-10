@@ -61,3 +61,4 @@ docs/images/holodeck-*.png
 docs/images/holodeck-*.webp
 docs/images/holodeck-*.gif
 tests/test_holodeck*.py
+tests/test_pocket_session.py

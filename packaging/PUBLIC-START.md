@@ -18,7 +18,7 @@ Asterielle v0.1.0-alpha.1.2.1 runs locally on Linux. The current indoor qualific
 
 ## Explore without a telescope
 
-Choose **Try Simulator** on the welcome screen or **Simulator → Enter Simulator** from the observatory menu. Open **First Virtual Night** in Observe. You can leave with **Exit Simulator** to restore your saved live context. [Illustrated Holodeck guide](docs/holodeck.md)
+Choose **Try Simulator** on the welcome screen or **Observatory tools → Observatory Mode → Enter Simulator**. Open **First Virtual Night** in Observe. Select **Simulator active**, then choose **Exit Simulator** to restore your saved live context. [Illustrated Holodeck guide](docs/holodeck.md)
 
 ## Prepare and connect
 

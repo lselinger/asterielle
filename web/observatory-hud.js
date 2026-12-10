@@ -41,33 +41,36 @@ export function installObservatoryHUD(header){
  warning.hidden=true;
  tray.append(heading,activity,issue,action,grid);
  hud.append(summary,tray);header.append(hud);
- const modeEntry=node('button','hud-mode-entry','Simulator');
- modeEntry.type='button';
- modeEntry.setAttribute('aria-label','Observatory mode and site');
- modeEntry.setAttribute('aria-expanded','false');
- const modeBadge=node('span','simulator-indicator','Simulator active');
- modeBadge.setAttribute('role','status');
+ const modeMenu=node('details','hud-mode-menu');
+ const modeSummary=node('summary',null,'Observatory Mode');
+ modeMenu.append(modeSummary);tray.prepend(modeMenu);
+ const modeBadge=node('button','simulator-indicator','Simulator active');
+ modeBadge.type='button';
+ modeBadge.setAttribute('aria-expanded','false');
+ modeBadge.setAttribute('aria-label','Simulator active · Observatory Mode');
  modeBadge.hidden=true;
- const modeExit=node('button','hud-mode-entry','Exit Simulator');
- modeExit.type='button';
- modeExit.hidden=true;
- const modeControls=node('div','hud-mode-controls');
- modeControls.append(modeEntry,modeBadge,modeExit);
- header.append(modeControls);
- const {paint:paintMode,changeMode}=installOperatingContext(tray,{
-  onMode(simulated,pending){
-   modeBadge.hidden=modeExit.hidden=!simulated;
-   modeEntry.hidden=simulated;
-   modeExit.disabled=pending;
+ header.append(modeBadge);
+ function openMode(event){
+  event?.stopPropagation();
+  hud.open=true;modeMenu.open=true;
+  modeSummary.focus();
+ }
+ const {paint:paintMode}=installOperatingContext(modeMenu,{
+  onMode(simulated){
+   modeBadge.hidden=!simulated;
    header.toggleAttribute('data-simulator-active',simulated);
   },
-  onError(){hud.open=true;}
+  onError(){hud.open=modeMenu.open=true;}
  });
  tray.append(node('h3',null,'Recent activity'),history,empty);
- modeEntry.onclick=event=>{event.stopPropagation();hud.open=!hud.open;};
- modeExit.onclick=()=>changeMode('live');
- hud.addEventListener('toggle',()=>modeEntry.setAttribute('aria-expanded',String(hud.open)));
- pinDetails(hud,tray);
+ modeBadge.onclick=()=>{
+  if(hud.open&&modeMenu.open)hud.open=false;
+  else openMode();
+ };
+ const updateModeExpanded=()=>modeBadge.setAttribute('aria-expanded',String(hud.open&&modeMenu.open));
+ hud.addEventListener('toggle',updateModeExpanded);
+ modeMenu.addEventListener('toggle',updateModeExpanded);
+ pinDetails(hud,tray,modeBadge);
 
  function paint(value){
   if(value?.operating_context){
@@ -164,4 +167,5 @@ export function installObservatoryHUD(header){
   paint(null);poll();
  });
  poll();
+ return {openMode};
 }

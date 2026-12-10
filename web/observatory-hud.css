@@ -69,16 +69,13 @@ body[data-production=true] header.topbar > .lab-status{display:none}
 .operating-context div {display:grid;gap:.45rem}
 .operating-context :is([hidden],p:empty) {display:none}
 
-.hud-mode-entry {font-size:.78rem;min-height:2rem;padding:.3rem .5rem;white-space:nowrap}
-@media(max-width:540px){.hud-mode-entry {font-size:.7rem;min-height:1.75rem;padding:.25rem .4rem}}
-
-.hud-mode-controls{display:flex;align-items:center;gap:.35rem;flex:0 0 auto}
-.hud-mode-controls[hidden],.hud-mode-controls [hidden]{display:none!important}
-.simulator-indicator{color:var(--warn);border:1px solid currentColor;border-radius:5px;padding:.3rem .4rem;font-size:.73rem;font-weight:700;white-space:nowrap}
-.pocket-mode{margin-top:.6rem}
+.hud-mode-menu>summary{cursor:pointer;font-size:.82rem;font-weight:700}
+.simulator-indicator{color:var(--warn);border:1px solid currentColor;border-radius:5px;padding:.3rem .4rem;font-size:.73rem;font-weight:700;cursor:pointer}
+button.simulator-indicator{white-space:nowrap;min-height:2rem}
+.simulator-indicator[hidden]{display:none!important}
 .shell-header[data-simulator-active] .hud-connection[data-state=simulator]{color:var(--warn)}
 .shell-header[data-simulator-active] .hud-strip .hud-chip{display:none}
 @media(max-width:700px){
- .shell-header[data-simulator-active] .hud-mode-controls{order:4}
- body[data-production=true] header.topbar[data-simulator-active] .hud-mode-controls{order:4}
+ .shell-header[data-simulator-active]>.simulator-indicator{order:4}
+ body[data-production=true] header.topbar[data-simulator-active]>.simulator-indicator{order:4}
 }

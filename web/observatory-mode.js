@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {sessionFetch} from '/browser-session.js';
 
-export function installOperatingContext(host,{onMode=()=>{},onError=()=>{}}={}) {
+export function installOperatingContext(host,{onMode=()=>{},onError=()=>{},stayOnPage=false}={}) {
  const panel=document.createElement('section');
  panel.className='operating-context';
  panel.setAttribute('aria-label','Observatory mode and site');
@@ -82,7 +82,7 @@ export function installOperatingContext(host,{onMode=()=>{},onError=()=>{}}={}) 
     document.dispatchEvent(new CustomEvent('openseestar:settings',{detail:data.config}));
    }
    document.dispatchEvent(new CustomEvent('asterielle:operating-context',{detail:data.operating_context||null}));
-   if(action==='operating_mode'&&locationPath()!=='/observe')document.location.assign('/observe');
+   if(action==='operating_mode'&&!stayOnPage&&locationPath()!=='/observe')document.location.assign('/observe');
   }catch(error){note.textContent=error.message;onError();}
   finally{pending=false;paint(context);}
  }

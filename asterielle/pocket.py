@@ -21,7 +21,14 @@ def observe_status(observe, hud):
                  session=observe.get('id'), target=target.get('name'),
                  can_stop=phase in ('preparing','acquiring','focusing','imaging'),
                  filter=observe.get('verified_filter'),mount_mode=observe.get('mount_mode'),
-                 storage=observe.get('storage'), stop_verified=phase=='stopped')
+                 storage=observe.get('storage'), stop_verified=phase=='stopped',
+                 outcome=observe.get('recorded_outcome'))
+    if phase in ('imaging','stopping','stopped','failed') and stats:
+        subexposure = stats.get('cadence_seconds') if mode == 'recorded' else settings.get('seconds')
+        goal = settings.get('minutes')
+        value['stack'] = dict(stats, seconds=subexposure)
+        if goal:
+            value['stack'].setdefault('goal_seconds', goal * 60)
     if mode == 'recorded' or mode in ('alpaca','simulator') and observe.get('independent_stack'):
         label = {'recorded':'Recorded Sky','simulator':'Simulator · synthetic exposures','alpaca':'Onboard Alpaca'}[mode]
         value['picture'] = {key: observe.get(key) for key in
@@ -33,7 +40,6 @@ def observe_status(observe, hud):
         if mode == 'recorded':
             hud['battery'] = None
         if phase == 'imaging' and stats:
-            value['stack'] = dict(stats, seconds=stats.get('cadence_seconds') if mode=='recorded' else settings.get('seconds'))
             if observe.get('stack_revision'):
                 value.update(preview=f"/api/observe/v1/preview?session={value['session']}&revision={observe['stack_revision']}",
                              preview_label=label+' · evolving stack')
@@ -55,8 +61,6 @@ def observe_status(observe, hud):
     if observe.get('error'):
         hud.update(warning=observe['error'],warning_link='observe')
     if phase=='imaging' and stats:
-        value['stack'] = dict(stats,seconds=settings.get('seconds'),
-                              goal_seconds=settings['minutes']*60 if settings.get('minutes') else None)
         session = value['session']
         if mode=='simulator' and observe.get('stack_revision'):
             value.update(preview=f"/api/observe/v1/preview?session={session}&revision={observe['stack_revision']}",

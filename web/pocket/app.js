@@ -33,16 +33,14 @@ const observatory=document.createElement('details');
 const observatoryCaption=document.createElement('summary');observatoryCaption.textContent='Observatory mode';
 observatory.append(observatoryCaption);document.querySelector('header.top').after(observatory);
 observatory.hidden=demo;
-const modeBar=document.createElement('div');modeBar.className='hud-mode-controls pocket-mode';
-const modeBadge=document.createElement('span');modeBadge.className='simulator-indicator';modeBadge.textContent='Simulator active';modeBadge.setAttribute('role','status');
-const exitSimulator=document.createElement('button');exitSimulator.type='button';exitSimulator.textContent='Exit Simulator';
-modeBar.append(modeBadge,exitSimulator);modeBar.hidden=true;
-observatory.before(modeBar);
-const {paint:paintMode,changeMode}=installOperatingContext(observatory,{
-  onMode(simulated,pending){modeBar.hidden=demo||!simulated;exitSimulator.disabled=pending;},
+const {paint:paintMode}=installOperatingContext(observatory,{
+  stayOnPage:true,
+  onMode(simulated){
+    observatoryCaption.textContent=simulated?'Simulator active · Observatory Mode':'Observatory Mode';
+    observatoryCaption.classList.toggle('simulator-indicator',simulated);
+  },
   onError(){observatory.open=true;}
 });
-exitSimulator.onclick=()=>changeMode('live');
 document.addEventListener('asterielle:operating-context',event=>paintMode(event.detail));
 const since=performance.now();
 let state=null, timer, request, frameRequest, frameKey=null, frameURL=null, pendingStop=null, demoStopped=false;
@@ -82,7 +80,7 @@ function render(){
   byId('storage').hidden=demo;
   if(!demo)paintStorage(byId('storage'),current?.storage);
   const phase=current?.phase||transport, imaging=phase==='imaging';
-  text('phase',current?.stop_verified&&phase==='idle'?'Completed session':names[phase]||names.unavailable);
+  text('phase',current?.stop_verified&&phase==='idle'?(current.outcome==='stopped'?'Stopped session':'Completed session'):names[phase]||names.unavailable);
   tone('phase',imaging?'healthy':['reconnecting','unavailable','stopping'].includes(phase)?'warn':'quiet');
   text('connection',hud?.connection||names[phase]||names.unavailable);
   tone('connection',hud?.connection==='Connected'?'healthy':['reconnecting','unavailable'].includes(phase)?'warn':'quiet');
@@ -102,7 +100,7 @@ function render(){
   text('target',current?.target||'Observatory');
   text('exposure',[number(stack?.seconds)&&stack.seconds+(current?.source==='alpaca'?' s requested':' s subexposure'),current?.filter,current?.mount_mode,
     current?.alignment].filter(Boolean).join(' · '));
-  const integrated=stack?.integration_seconds,goal=stack?.goal_seconds,elapsed=stack?.elapsed_seconds;
+  const integrated=stack?.integration_seconds,goal=stack?.goal_seconds,elapsed=stack?.elapsed_seconds??stack?.elapsed_real_seconds;
   text('timer',time(integrated));text('goal',number(goal)?'Goal '+time(goal):number(integrated)?'No timed goal':'');
   const hasGoal=number(integrated)&&number(goal)&&goal>0;
   byId('goal-track').hidden=!hasGoal;
@@ -110,7 +108,7 @@ function render(){
     const pc=Math.min(100,Math.floor(integrated/goal*100));
     byId('progress').value=pc;text('percentage',pc+'%');
   }
-  const endMinutes=hasGoal&&integrated>0&&number(elapsed)&&elapsed>0?Math.ceil((goal-integrated)*elapsed/integrated/60):null;
+  const endMinutes=imaging&&hasGoal&&integrated>0&&number(elapsed)&&elapsed>0?Math.ceil((goal-integrated)*elapsed/integrated/60):null;
   byId('estimate').hidden=!number(endMinutes);
   if(number(endMinutes)){
     const expected=new Date(Date.now()+endMinutes*60000).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'});

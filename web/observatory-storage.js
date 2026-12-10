@@ -8,6 +8,9 @@ export function paintStorage(root, storage, exposure = undefined, {compact = fal
   root.style.display = 'grid';
   root.style.gap = '.55rem';
   root.style.width = '100%';
+  const expanded = new Set([...root.querySelectorAll('details[data-volume][open]')].map(node=>node.dataset.volume));
+  const focused = document.activeElement?.closest('details[data-volume]');
+  const focusedVolume = focused && root.contains(focused) ? focused.dataset.volume : null;
   const rows = [];
   const now = Date.now();
   const capacity = entry => {
@@ -16,9 +19,8 @@ export function paintStorage(root, storage, exposure = undefined, {compact = fal
     return {reserved, usable, ratio: Math.max(0,Math.min(1,entry.available_bytes/usable))};
   };
   const describe = entry => {
-    const {reserved} = capacity(entry);
     return [`${size(entry.available_bytes)} available`, `${size(entry.used_bytes)} used`,
-      `${size(entry.total_bytes)} total`, ...(reserved ? [`${size(reserved)} reserved by the filesystem`] : [])].join(' · ');
+      `${size(entry.total_bytes)} total`].join(' · ');
   };
   for (const [key, label] of (equipment ? [['telescope','Telescope storage'], ['observatory','Observatory storage']] :
     [['observatory','Observatory storage'], ['telescope','Telescope image share']])) {
@@ -36,16 +38,6 @@ export function paintStorage(root, storage, exposure = undefined, {compact = fal
       detail.textContent = equipment
         ? [entry.hostname, `${size(entry.available_bytes)} available of ${size(entry.total_bytes)}`].filter(Boolean).join(' · ')
         : describe(entry);
-      const addLocation = volume => {
-        if (!volume.observation_directory || !volume.mount_point || !volume.device) return;
-        const location = document.createElement('small');
-        location.style.display = 'block';
-        location.style.overflowWrap = 'anywhere';
-        location.textContent = `${volume.device} mounted at ${volume.mount_point} · ${volume.observation_directory}`;
-        section.append(location);
-      };
-      if (key === 'observatory' && !equipment) addLocation(entry);
-      if (equipment && key === 'observatory' && entry.observation_directory) detail.title = [entry.device,entry.mount_point,entry.observation_directory].filter(Boolean).join(' · ');
       const {ratio} = capacity(entry);
       const gauge = document.createElement('meter');
       gauge.max = 1;
@@ -64,7 +56,6 @@ export function paintStorage(root, storage, exposure = undefined, {compact = fal
         products.style.display = 'block';
         products.textContent = 'Scientific products volume · '+describe(entry.products);
         section.append(products);
-        addLocation(entry.products);
       }
       const remainingRatio = Math.min(ratio, entry.products ? capacity(entry.products).ratio : 1);
       if (entry.low || remainingRatio < .10 || !compact && Number.isInteger(entry.remaining_frames) && (exposure===undefined||exposure===entry.exposure_seconds)) {
@@ -75,6 +66,31 @@ export function paintStorage(root, storage, exposure = undefined, {compact = fal
           `About ${entry.remaining_frames.toLocaleString()} more ${entry.exposure_seconds} s exposures at the latest measured frame size.`;
         section.append(status);
       }
+      if (key === 'observatory') {
+        const technical = document.createElement('details');
+        technical.dataset.volume = key;
+        technical.open = expanded.has(key);
+        technical.style.overflowWrap = 'anywhere';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Storage technical details';
+        technical.append(summary);
+        for (const [volume, prefix] of [[entry, ''], [entry.products, 'Scientific products · ']]) {
+          if (!volume) continue;
+          const values = [
+            ['Device', volume.device], ['Mount point', volume.mount_point],
+            ['Capture directory', volume.observation_directory],
+            ['Reserved by the filesystem', volume.reserved_bytes ? size(volume.reserved_bytes) : null],
+          ];
+          for (const [name, value] of values) {
+            if (!value) continue;
+            const line = document.createElement('small');
+            line.style.display = 'block';
+            line.textContent = prefix + name + ' · ' + value;
+            technical.append(line);
+          }
+        }
+        if (technical.childElementCount > 1) section.append(technical);
+      }
     } else {
       detail.textContent = entry?.state === 'stale' || entry?.state === 'available' ?
         'Reading expired' : 'Capture destination unavailable';
@@ -82,4 +98,5 @@ export function paintStorage(root, storage, exposure = undefined, {compact = fal
     rows.push(section);
   }
   root.replaceChildren(...rows);
+  if (focusedVolume) root.querySelector(`details[data-volume="${focusedVolume}"] summary`)?.focus({preventScroll:true});
 }

@@ -72,7 +72,11 @@ function install(){
  tray.append(appearance,utilities);context.append(summary,tray);
  const theme=previous?.querySelector('.theme-control')||document.querySelector('.theme-control');
  const identityNav=previous?.querySelector('.application-nav');identityNav?.remove();
- header.prepend(menu,wordmark,title);installObservatoryHUD(header);if(theme)header.append(theme);header.append(context);
+ header.prepend(menu,wordmark,title);
+ const {openMode}=installObservatoryHUD(header);
+ const modeLink=node('button','','Observatory Mode');modeLink.type='button';
+ modeLink.onclick=event=>{context.open=false;openMode(event); };tray.prepend(modeLink);
+ if(theme)header.append(theme);header.append(context);
  const host=document.querySelector('.workspace,.imaging-shell')||body;
  host.prepend(header);if(notice)header.after(notice);previous?.remove();
  // One fixed decorative environment per document. Native routes remain native.

@@ -743,6 +743,7 @@ $('virtual-equipment').onclick=event=>{
   const hud=document.querySelector('.observatory-hud');
   if(hud){
     hud.open=true;
+    hud.querySelector('.hud-mode-menu').open=true;
     requestAnimationFrame(()=>hud.querySelector('#operating-virtual-model:not([disabled])')?.focus({preventScroll:true}));
   }
 };

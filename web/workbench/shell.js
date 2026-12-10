@@ -34,7 +34,7 @@ if(standalone){
  document.querySelector('.workbench-heading h1').textContent=requestedView.get('view')==='stargazing'?'Astronomical Imaging':requestedCamera==='live-camera'?'Live Camera':requestedView.get('view')==='terrestrial'?'Terrestrial':'Remote Control';
 }
 const identityController=identityReview?installIdentity({production}):null;
-if(production)installObservatoryHUD(document.querySelector('header.topbar'));
+const observatoryHUD=production?installObservatoryHUD(document.querySelector('header.topbar')):null;
 document.body.classList.add('freeform-workbench');$('rows').classList.add('workbench-canvas');$('rows').setAttribute('aria-label','Freeform observatory canvas');
 $('new-row').hidden=true;document.querySelector('.grid-tag').textContent='Freeform · 24px grid · magnetic edges';
 $('drag-help').textContent='Drag an instrument into any open space. Move freely; alignment and the 24px grid apply on release. Nearby edges prefer a 12px gap. Conflicts never move other instruments. On narrow screens the desktop arrangement is preserved.';
@@ -125,6 +125,7 @@ function render(){
  const minimized=state.order.filter(id=>state.status[id]==='minimized');$('shelf').replaceChildren(...minimized.map(id=>{const b=makeButton('',`Restore ${titleFor(id)}`,'tool');b.dataset.toolChoice=id;b.append(identityController?identityController.icon(toolType(id)):node('span','',toolFor(id).icon),node('span','rail-label',titleFor(id)));return b;}));document.querySelector('.rail-shelf').hidden=!minimized.length;
  $('rows').replaceChildren(...shown(state).map(panel));$('empty').hidden=shown(state).length>0;$('save-status').textContent=storageMessage;geometry();identityController?.paint(state.theme);
  if(production)application.mount({
+  openObservatoryMode:observatoryHUD.openMode,
   showActivePreview(view){
    if(!considerActivePreview||standalone||view?.stargazing||!(view?.requested||['starting','live','capturing'].includes(view?.phase)))return;
    considerActivePreview=false;

@@ -29,7 +29,6 @@ h1,h2,p{margin:0}h1{font-size:clamp(1.5rem,6vw,2.15rem);line-height:1.12;letter-
 @media(max-width:440px){
  .top{display:grid;gap:8px;padding-inline:max(12px,env(safe-area-inset-left)) max(12px,env(safe-area-inset-right))}
  .identity img{flex:none}
- .hud-mode-controls.pocket-mode{flex-wrap:wrap}
 }
 @media(min-width:600px){.top{padding-inline:max(16px,calc((100vw - 520px)/2))}.tabs{padding-inline:max(12px,calc((100vw - 520px)/2))}}
 
