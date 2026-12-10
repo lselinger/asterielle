@@ -18,6 +18,7 @@ web/visual/themes/mission-control.webp
 web/visual/themes/red-night-vision.webp
 web/visual/themes/starship.webp
 data/library.sqlite
+data/holodeck/*
 data/library-manifest.json
 data/catalogue-provenance.json
 data/astronomy/manifest.json
@@ -48,3 +49,6 @@ docs/s30-pro-capabilities.md
 LICENSE
 NOTICE.md
 docs/alpha-release.md
+CHANGELOG.md
+docs/alpha-1.2.1.md
+docs/holodeck.md

@@ -287,20 +287,23 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true,read
   text('eq-name',spec?.name||profile.model_name||'Configured telescope');
   text('eq-model-line','Configured equipment · Simulator is the acquisition source');
   paintModelArt({image:$('eq-model-render'),use:$('eq-model-use'),figure:$('eq-model-render').closest('figure'),caption:$('eq-art-caption')},key,spec?.name);
-  text('eq-status','Simulator selected');
+  text('eq-status',data.operating_context?.simulator_telemetry?.connected?'Simulator connected':'Simulator selected');
   text('eq-status-note','Telemetry and observations in this mode are simulated.');
   $('eq-status').parentElement.parentElement.dataset.state='waiting';
   text('eq-link','Simulated telescope');
   text('eq-storage',spec?.storage?'Published capacity · '+spec.storage:'Storage capacity unavailable');
   const readings=data.operating_context?.simulator_telemetry;
   text('eq-battery',Number.isFinite(readings?.battery_percent)?readings.battery_percent+'%':'Battery unavailable');
-  text('eq-charge','Simulated telemetry');
+  text('eq-charge',readings?.charging?'Charging · simulated':'Simulated telemetry');
   text('eq-free-storage',Number.isFinite(readings?.storage_free_gb)?readings.storage_free_gb+' GB simulated':'Free storage unavailable');
   for(const id of ['eq-battery','eq-charge','eq-free-storage'])$(id).removeAttribute('title');
   rows('eq-details',[['Model',spec?.name||profile.model_name,'Configured equipment'],
    ...[['Aperture','aperture'],['Focal length','focal'],['Sensor','sensor'],['Resolution','resolution'],['Field of view','fov']]
       .filter(([,field])=>spec?.[field]).map(([label,field])=>[label,spec[field],'Manufacturer specification'])]);
-  rows('eq-live',[['Acquisition source','Simulator','Synthetic capture mode'],['Hardware state','Unavailable','Switch to Live Observatory for current device readings']]);
+  rows('eq-live',[['Acquisition source','Simulator','Synthetic capture mode'],...(!readings?.connected?[]:[
+   ['Arm',readings.arm,'Simulated position'],['Tracking',readings.tracking?'On':'Off','Simulated state'],
+   ['Camera',readings.camera_state,'Simulated state'],['Filter',readings.filter,'Simulated selection'],
+   ['Focus',String(readings.focus_position),'Virtual encoder steps']])]);
   text('eq-reading-age','Published specifications describe the configured model.');
   $('eq-spec-source').href=spec?.url||'https://www.seestar.com/';
   $('eq-sensor-source').hidden=!spec?.pixel_source;

@@ -1,6 +1,6 @@
 # Quick Start
 
-Asterielle v0.1.0-alpha.1.2 runs locally on Linux. The current indoor qualification covers the Seestar S30 Pro in Alt/Az on firmware 9.75 (2975) and onboard Alpaca driver 1.3.4. Read the [Alpha.1.2 limits](docs/alpha-1.2.md) before moving equipment.
+Asterielle v0.1.0-alpha.1.2.1 runs locally on Linux. The current indoor qualification covers the Seestar S30 Pro in Alt/Az on firmware 9.75 (2975) and onboard Alpaca driver 1.3.4. Read the [Alpha.1.2 limits](docs/alpha-1.2.md) before moving equipment.
 
 ## Start Asterielle
 
@@ -15,6 +15,10 @@ Asterielle v0.1.0-alpha.1.2 runs locally on Linux. The current indoor qualificat
    ![Step 2 highlighting launch in the extracted Asterielle folder](docs/images/quick-extracted-launch.png)
 
    *Files from the extracted Alpha archive. Run **launch** from this folder.*
+
+## Explore without a telescope
+
+Choose **Try Simulator** on the welcome screen or **Simulator → Enter Simulator** from the observatory menu. Open **First Virtual Night** in Observe. You can leave with **Exit Simulator** to restore your saved live context. [Illustrated Holodeck guide](docs/holodeck.md)
 
 ## Prepare and connect
 

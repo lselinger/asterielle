@@ -372,6 +372,10 @@ class Stack:
             header['CMDSTART'] = (self.first_command.removesuffix('+00:00'), 'Host command UTC')
         if source != 'recorded':
             header['ACQSRC'] = source
+        header['ORIGSRC'] = {'alpaca':'ALPACA', 'synthetic_fixture':'SYNTHETIC'}.get(source, 'ARCHIVED')
+        if source == 'synthetic_fixture':
+            header['EXPSRC'] = header['TIMESRC'] = 'SIMULATED'
+            header['ORIGIN'] = 'Asterielle'
         header['TIMESYS'] = 'UTC'
         if self.integration is not None:
             header['EXPTIME'] = (self.integration, 'Sum of accepted exposure times, seconds')

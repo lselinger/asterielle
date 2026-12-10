@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {libraryFrame,pictureFrame} from '/picture-frame.js';
-import {datasetPath,nativePicture,recordedPicture,exposurePicture,sessionPath} from '/picture-sources.js';
+import {datasetPath,nativePicture,recordedPicture,exposurePicture,sessionPath,imageProvenance} from '/picture-sources.js';
 import {formatDuration} from '/planner-model.js';
 
 const node=(tag,text)=>{const element=document.createElement(tag);element.textContent=text??'';return element;};
@@ -12,9 +12,9 @@ const date=stamp=>stamp?new Date(stamp).toLocaleDateString():null;
 function sessionLabel(row) {
   const {accepted,integration_seconds}=row.stats;
   const status={completed:'Completed',stopped:'Stopped · partial',failed:'Failed'}[row.outcome];
-  return [status,row.source==='alpaca'?'Onboard Alpaca':row.source==='archived-rehearsal'?'Simulator · archived exposures':'Recorded Sky',row.filter,
+  return [status,imageProvenance(row).label,row.filter,
     row.exposure_seconds?row.exposure_seconds+' s subs':null,
-    accepted!=null?accepted+' accepted':null,integration_seconds?formatDuration(integration_seconds)+' integrated':null,
+    accepted!=null?accepted+' accepted':null,integration_seconds?formatDuration(integration_seconds)+(row.source==='synthetic_fixture'?' simulated integration':' integrated'):null,
     row.ended_at?new Date(row.ended_at).toLocaleString():null,
     row.qualification?'Engineering run':null].filter(Boolean).join(' · ');
 }
@@ -148,13 +148,13 @@ export async function installObservingLibrary(host) {
       }
       if(session.value==='native'){
         const product=nativePicture(next.dataset),m=next.dataset.native_metadata||{};
-        show(product,['Native telescope stack',date(m.observed_at),m.subframes&&m.exposure_seconds?m.subframes+' × '+m.exposure_seconds+' s':null,
+        show(product,['Archived observation · native telescope stack',date(m.observed_at),m.subframes&&m.exposure_seconds?m.subframes+' × '+m.exposure_seconds+' s':null,
           m.filter,m.mount_mode].filter(Boolean).join(' · '));
         return;
       }
       const row=rows.find(candidate=>candidate.id===session.value);
-      if(row?.source==='alpaca'&&row.has_originals){
-        exposures.append(selectOriginals(sessionPath(row.id,'originals'),file=>show(exposurePicture({id:row.id,name:next.name},file,true))));
+      if(['alpaca','synthetic_fixture'].includes(row?.source)&&row.has_originals){
+        exposures.append(selectOriginals(sessionPath(row.id,'originals'),file=>show(exposurePicture({id:row.id,name:next.name,source:row.source},file,true))));
       }
       show(row?recordedPicture(row):null,row?[sessionLabel(row),row.observed_at?'Captured '+date(row.observed_at):null].filter(Boolean).join(' · '):'Choose an original exposure or replay this collection.');
     };

@@ -310,6 +310,9 @@ class HTTPTransport:
                 raise AlpacaError('cancelled') from None
         return self._request_wire(endpoint, method, path, timeout, body, accept, consume, cancel)
 
+    def _open_socket(self, family, endpoint):
+        return socket.socket(family, socket.SOCK_STREAM)
+
     @measured_exchange('Alpaca HTTP')
     def _request_wire(self, endpoint, method, path, timeout, body, accept, consume, cancel):
         self.closed = None
@@ -323,7 +326,7 @@ class HTTPTransport:
             def connect(self):
                 transport.check_cancel()
                 family = socket.AF_INET if ipaddress.ip_address(endpoint.host).version == 4 else socket.AF_INET6
-                raw = socket.socket(family, socket.SOCK_STREAM)
+                raw = transport._open_socket(family, endpoint)
                 owned.append(raw)
                 # Publish before any failing syscall so finally always attempts close.
                 self.sock = _DeadlineSocket(transport, raw, deadline)

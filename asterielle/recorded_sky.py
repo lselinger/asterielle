@@ -26,16 +26,21 @@ PRODUCTS = {'preview': ('stack.jpg', 'image/jpeg'),
 def download_name(folder, session, product):
     """Name a saved product using recorded metadata and a header-safe character set."""
     import re
+    source = ''
     try:
         with open_registered(folder / 'session.json') as stream:
             report = json.loads(stream.read(65536))
+        if report.get('source') == 'synthetic_fixture':
+            source = 'Simulated'
+        elif report.get('source') in ('recorded', 'archived-rehearsal'):
+            source = 'Archived'
         name = re.sub(r'[^a-zA-Z0-9]+', '-', report['dataset']['name']).strip('-')[:60]
         stamp = report['ended_at'][:10]
         if not re.fullmatch(r'[0-9]{4}-[0-9]{2}-[0-9]{2}', stamp):
             stamp = ''
     except (KeyError, OSError, TypeError, ValueError):
         name, stamp = '', ''
-    return '-'.join(part for part in ('Asterielle',name,stamp,session[:8],product) if part)
+    return '-'.join(part for part in ('Asterielle',source,name,stamp,session[:8],product) if part)
 
 def datasets(config, native=None):
     if config is None:
@@ -169,7 +174,7 @@ def session_originals(folder):
         report = json.loads(stream.read(65536))
     directory = folder / 'exposures'
     if (not isinstance(report, dict) or report.get('id') != folder.name
-            or report.get('source') != 'alpaca' or directory.is_symlink() or not directory.is_dir()):
+            or report.get('source') not in ('alpaca','synthetic_fixture') or directory.is_symlink() or not directory.is_dir()):
         raise FileNotFoundError()
     return directory
 
@@ -190,7 +195,7 @@ def history(root):
                 continue
             row['source'] = value.get('source','recorded')
             row['qualification'] = row['id'] in qualifications
-            if row['source'] == 'alpaca':
+            if row['source'] in ('alpaca','synthetic_fixture'):
                 try:
                     row['has_originals'] = bool(original_names(session_originals(report.parent)))
                 except (OSError, ValueError):

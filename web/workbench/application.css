@@ -253,3 +253,24 @@ body.standalone-remote .wb-integrated-camera .wb-camera-empty {min-height:clamp(
 }
 
 .wb-destinations>#connect-phone{justify-self:start;min-height:36px}
+
+.wb-viewfinder-pose {position:absolute;left:.45rem;bottom:.45rem;z-index:1;pointer-events:none;
+ background:#04101ce8;color:#f3f8ff;border:1px solid #ffffff26;border-radius:.37rem;
+ padding:.26rem .44rem;font-size:.72rem;font-variant-numeric:tabular-nums}
+.wb-remote-operations {min-width:0}
+.wb-integrated-camera .wb-preview-receipt,.wb-passive-camera .wb-preview-receipt {
+ padding:.35rem .5rem;border-radius:0 0 .45rem .45rem;background:var(--surface-inset,#091521)
+}
+@container (min-width:740px) {
+ .operational-remote:has(.wb-remote-operations) {display:grid;grid-template-columns:minmax(0,1fr) minmax(15rem,33%);gap:.4rem .85rem;align-items:start}
+ .operational-remote:has(.wb-remote-operations)>.operational-top {grid-column:1/-1}
+ .wb-integrated-camera .live-camera-result .image-view-shell:not(:fullscreen) .image-view-viewport {height:clamp(13rem,calc(100cqh - 10.5rem),64vh)}
+}
+@media (min-width:950px) {
+ body.standalone-remote .operational-remote:has(.wb-remote-operations) {
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(16rem,29%);gap:.4rem 1rem;align-items:start
+ }
+ body.standalone-remote .operational-remote:has(.wb-remote-operations)>.operational-top {grid-column:1/-1}
+ body.standalone-remote .wb-integrated-camera .live-camera-result .image-view-shell:not(:fullscreen) .image-view-viewport {height:clamp(18rem,62dvh,44rem)}
+ body.standalone-remote .wb-manual-controls {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
+}

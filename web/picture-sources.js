@@ -28,15 +28,27 @@ const timing=value=>{
 };
 const named=(...values)=>values.filter(Boolean).join(' · ');
 
+export function imageProvenance(value){
+ const source=typeof value==='string'?value:value?.observation_source||value?.image_source||value?.source;
+ if(['simulator','synthetic_fixture'].includes(source))
+  return {label:'Simulated observation',token:'simulated'};
+ if(['recorded','archived-rehearsal','archived_rehearsal','native-archive'].includes(source))
+  return {label:'Archived observation / Recorded Sky',token:'archived'};
+ if(['alpaca','native_alpaca','telescope'].includes(source))
+  return {label:'Telescope observation',token:'telescope'};
+ return {label:'Source unrecorded',token:null};
+}
+
 export function recordedPicture(row){
  const source='recorded:'+row.id;
- const name=row.dataset?.name||row.target?.name||null;
+ const name=row.dataset?.name||row.target?.name||(typeof row.dataset==='string'?row.dataset:null);
  const acquired=day(row.observed_at)||day(row.ended_at);
  const integrated=timing(row.stats?.integration_seconds);
- return {id:row.id,source:row.source||'recorded',independent_stack:['alpaca','archived-rehearsal'].includes(row.source),archive:source,name,acquired,
-  description:named(name,'Asterielle integrated stack',acquired,integrated),
+ const provenance=imageProvenance(row);
+ return {id:row.id,source:row.source||'recorded',independent_stack:['alpaca','archived-rehearsal','synthetic_fixture'].includes(row.source),archive:source,name,acquired,
+  description:named(name,provenance.label,acquired,integrated),
   recorded_outcome:row.outcome,recorded_products:row.products||[],stack_revision:row.stats?.accepted,
-  downloads:[...(row.products?.includes('fits')?[item('FITS — Scientific Stack',sessionPath(row.id,'fits'))]:[]),
+  downloads:[...(row.products?.includes('fits')?[item(row.source==='synthetic_fixture'?'FITS — Simulated Stack':'FITS — Scientific Stack',sessionPath(row.id,'fits'))]:[]),
    ...(row.products?.includes('report')||row.ended_at?[item('Metadata',sessionPath(row.id,'report'))]:[])]};
 }
 export function nativePicture(row){
@@ -44,30 +56,31 @@ export function nativePicture(row){
  const name=row.name||null;
  const acquired=day(metadata.observed_at);
  return {id:row.id,source:'native-archive',archive:'native:'+row.id,name,acquired,
-  description:named(name,'Native telescope stack',acquired,timing(metadata.subframes*metadata.exposure_seconds)),
+  description:named(name,'Archived observation · native telescope stack',acquired,timing(metadata.subframes*metadata.exposure_seconds)),
   display:row.native_products?.includes('preview')&&row.available!==false?datasetPath(row.id,'preview'):null,
   downloads:row.available===false?[]:[
    ...(row.native_products?.includes('fits')?[item('FITS — Scientific Stack',datasetPath(row.id,'fits'))]:[]),
    ...(row.native_products?.includes('preview')?[item('Original native JPEG',datasetPath(row.id,'preview'))]:[])],
-  metadata:{source:'Native telescope stack',dataset:row.id,name,...metadata}};
+  metadata:{...metadata,source:'Archived observation · native telescope stack',dataset:row.id,name}};
 }
 export function exposurePicture(row,file,session=false){
  const path=session?sessionPath:datasetPath;
  const archive=exposureSource(row.id,file,session);
- const name=row.name||null;
- return {id:archive,archive,source:'exposure-archive',name,filename:file,
-  description:named(name,'Original exposure',file),
+ const name=row.name||null, observation_source=session?row.source:'native-archive';
+ const provenance=imageProvenance(observation_source);
+ return {id:archive,archive,source:'exposure-archive',observation_source,name,filename:file,
+  description:named(name,provenance.label,file),
   display:row.available===false?null:path(row.id,'original-preview')+fileQuery(file),
-  downloads:row.available===false?[]:[item('FITS — Original Exposure',path(row.id,'original')+fileQuery(file))],
-  metadata:{source:session?'Onboard Alpaca camera exposure in an Asterielle FITS container':'Native or recorded original exposure',...(session?{session:row.id}:{dataset:row.id}),name,filename:file}};
+  downloads:row.available===false?[]:[item('FITS — Original Exposure · '+provenance.label,path(row.id,'original')+fileQuery(file))],
+  metadata:{source:provenance.label,...(session?{session:row.id}:{dataset:row.id}),name,filename:file}};
 }
 export function capturePicture(row){
  const name=named(row.source==='synthetic_fixture'?'Simulator':null,row.target?.name||row.camera_name||'Saved camera capture');
  const acquired=day(row.captured_at||row.received_at);
- return {id:row.id,archive:'capture:'+row.id,source:'capture-archive',name,acquired,
-  description:named(name,acquired,timing(row.actual_exposure_seconds)),
+ return {id:row.id,archive:'capture:'+row.id,source:'capture-archive',observation_source:row.source,name,acquired,
+  description:named(name,imageProvenance(row).label,acquired,timing(row.actual_exposure_seconds)),
   display:row.preview_available!==false?capturePath(row.id,'preview'):null,
-  downloads:[item('FITS — Original Exposure',capturePath(row.id,'fits')),item('Original raster',capturePath(row.id,'original')),
+  downloads:[item('FITS — Original Exposure · '+imageProvenance(row).label,capturePath(row.id,'fits')),item('Original raster',capturePath(row.id,'original')),
    item('Metadata',capturePath(row.id,'metadata'))]};
 }
 export function activePicture(state,fixed=false){
@@ -78,7 +91,7 @@ export function activePicture(state,fixed=false){
  if(state.source!=='recorded'&&!state.independent_stack)return {...state,name};
  return {...state,name,archive:fixed?'recorded:'+state.id:null,
   downloads:state.recorded_outcome?[
-   ...(state.recorded_products?.includes('fits')?[item('FITS — Scientific Stack',sessionPath(state.id,'fits'))]:[]),
+   ...(state.recorded_products?.includes('fits')?[item(state.source==='simulator'?'FITS — Simulated Stack':'FITS — Scientific Stack',sessionPath(state.id,'fits'))]:[]),
    item('Metadata',sessionPath(state.id,'report'))]:[]};
 }
 export function boundPicture(key,library,captures,active){
@@ -96,8 +109,8 @@ export function boundPicture(key,library,captures,active){
   return row?capturePicture(row):null;
  }
  if(kind==='session-exposure'){
-  const row=library?.recorded_history?.find(entry=>entry.id===id&&entry.source==='alpaca'&&entry.has_originals);
-  return row?exposurePicture({id,name:row.dataset?.name},file,true):null;
+  const row=library?.recorded_history?.find(entry=>entry.id===id&&['alpaca','synthetic_fixture'].includes(entry.source)&&entry.has_originals);
+  return row?exposurePicture({id,name:row.dataset?.name,source:row.source},file,true):null;
  }
  const row=library?.recorded_datasets?.find(entry=>entry.id===id);
  return row?(kind==='native'?nativePicture(row):exposurePicture(row,file)):null;

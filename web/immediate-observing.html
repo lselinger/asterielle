@@ -36,6 +36,7 @@
       <label hidden>Source <select id="observe-source" disabled><option value="alpaca">Telescope</option><option value="simulator">Simulator</option></select></label>
       <label id="observe-device-label">Equipment <select id="observe-device"><option value="">Select a telescope</option></select></label>
       <button type="button" id="observe-connect" disabled>Connect</button>
+      <button type="button" id="observe-virtual-equipment" hidden>Choose virtual equipment</button>
       <a id="observe-add-equipment" href="/welcome?connect=1" hidden>Find my telescope</a>
     </div>
     <div id="observe-recovery" class="observe-actions" hidden>
@@ -61,11 +62,20 @@
         <button type="button" id="observe-use-eq">Use EQ</button>
         <button type="button" id="observe-use-altaz">Use Alt/Az</button>
         <button type="button" id="observe-measure-alignment">Measure alignment</button>
+        <button type="button" id="observe-virtual-wedge" hidden>Adjust virtual wedge</button>
         <button type="button" id="observe-recheck-alignment">Recheck alignment</button>
       </div>
       <p id="observe-alignment-result" role="status" hidden></p>
     </details>
   </section>
+  <details id="observe-virtual-guide" class="observe-virtual-guide" hidden>
+    <summary>First Virtual Night</summary>
+    <ol>
+      <li>Choose a virtual telescope and site in the observatory menu, then select <strong>Connect Simulator</strong>.</li>
+      <li><a href="/?view=terrestrial&amp;standalone=1">Explore the landscape</a> with Wide Angle preview and the joystick.</li>
+      <li>For a first observation, set Prairie observatory to 2026-10-15 05:00 UTC in Virtual sky and equipment. Search for Iris and select <strong>Image Now</strong>.</li>
+    </ol>
+  </details>
   <div class="observe-layout">
     <section id="observe-field" class="observe-target panel" aria-labelledby="field-heading" hidden>
       <h2 id="field-heading">Camera</h2>
@@ -110,11 +120,11 @@
       <ul id="observe-results" class="observe-results"></ul>
       <p id="observe-search-note" role="status"></p>
       <div id="observe-selection" hidden>
-        <h3 id="observe-target-name"></h3><details><summary>Reference imagery</summary><div id="observe-target-picture"></div></details>
+        <h3 id="observe-target-name"></h3><details><summary>Reference imagery</summary><div id="observe-target-picture"></div><button type="button" id="observe-archive-reference" hidden>Open archived observation</button></details>
         <p id="observe-visibility" class="small" hidden></p>
         <div id="observe-native-capture" class="observe-fields">
           <label>Subexposure <select id="observe-exposure"><option value="10">10 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds · EQ</option></select></label>
-          <label>Filter <select id="observe-filter"><option value="ircut">IR/CUT</option><option value="lp">LP</option></select></label>
+          <label>Requested filter <select id="observe-filter"><option value="ircut">IR/CUT</option><option value="lp">LP</option></select></label>
           <label>Integration <select id="observe-goal"><option value="">Until stopped</option><option value="1">1 minute</option><option value="5">5 minutes</option><option value="30">30 minutes</option><option value="custom">Custom minutes</option></select></label>
           <label id="observe-minutes-label" hidden>Minutes <input type="number" id="observe-minutes" value="10" min="1" max="1440"></label>
         </div>
@@ -145,6 +155,7 @@
         </div>
         <div class="observe-actions">
           <button type="button" id="observe-goto">GoTo</button>
+          <button type="button" id="observe-virtual-stow" hidden>Stow Simulator</button>
           <button type="button" id="observe-image" class="primary-button">Image Now</button>
           <button type="button" id="observe-plan">Add to Plan</button>
         </div>
@@ -156,25 +167,28 @@
         <button type="button" id="observe-pulse" aria-expanded="false" aria-controls="observe-pulse-panel">Pulse</button>
         <button type="button" id="observe-stop" class="observe-stop" hidden>Stop</button>
       </div></div>
-      <details id="observe-astrometry" hidden><summary>Verify sky pointing</summary>
-        <p>Match the first accepted sky exposure against the offline star catalogue. The telescope stays stationary.</p>
-        <div class="observe-actions"><label>Expected catalogue ID <input id="observe-expected-target" maxlength="100" placeholder="NGC6543"></label>
-        <button type="button" id="observe-field-verify">Check saved exposure</button></div>
-        <p class="small">For native Seestar FITS you may leave the ID blank to search near the recorded pointing.</p>
-        <p id="observe-field-solution" role="status"></p>
-      </details>
       <p id="observe-phase" role="status">Connect and choose a target.</p>
+      <ol id="observe-sequence" class="observe-sequence" aria-label="Observing sequence" hidden></ol>
+      <p id="observe-virtual-optics" class="small" hidden></p>
+      <p id="observe-session-clock" class="small" hidden></p>
       <p id="observe-session-identity" class="picture-session-identity" hidden></p>
-      <div id="observe-storage" class="small" aria-label="Storage capacity"></div>
       <p id="observe-session-settings" class="small" hidden></p>
-      <p id="observe-evidence" class="small" hidden></p>
       <p id="observe-error" role="alert" hidden></p>
+      <div id="observe-picture" hidden></div>
       <dl class="observe-stats" id="observe-stats" hidden></dl>
       <p id="observe-picture-hint" class="small" hidden>Hover over the image, then click <strong>⋯</strong> for image options. On touchscreens, tap <strong>⋯</strong>.</p>
-      <div id="observe-picture" hidden></div>
+      <p id="observe-evidence" class="small" hidden></p>
+      <div id="observe-storage" class="small" aria-label="Storage capacity"></div>
+      <details id="observe-astrometry" hidden><summary>Verify sky pointing</summary>
+        <p data-physical-verification>Match the first accepted sky exposure against the offline star catalogue. The telescope stays stationary.</p>
+        <div class="observe-actions" data-physical-verification><label>Expected catalogue ID <input id="observe-expected-target" maxlength="100" placeholder="NGC6543"></label>
+        <button type="button" id="observe-field-verify">Check saved exposure</button></div>
+        <p class="small" data-physical-verification>For native Seestar FITS you may leave the ID blank to search near the recorded pointing.</p>
+        <p id="observe-field-solution" role="status"></p>
+      </details>
 
       <section id="observe-recorded-products" hidden>
-        <h3>Recorded Sky results</h3>
+        <h3 id="observe-results-heading">Recorded Sky results</h3>
         <ul id="observe-recorded-downloads"></ul>
       </section>
       <details id="observe-recorded-details" hidden>

@@ -77,6 +77,7 @@ body[data-production=true] header.topbar > .lab-status{display:none}
 .simulator-indicator{color:var(--warn);border:1px solid currentColor;border-radius:5px;padding:.3rem .4rem;font-size:.73rem;font-weight:700;white-space:nowrap}
 .pocket-mode{margin-top:.6rem}
 .shell-header[data-simulator-active] .hud-connection[data-state=simulator]{color:var(--warn)}
+.shell-header[data-simulator-active] .hud-strip .hud-chip{display:none}
 @media(max-width:700px){
  .shell-header[data-simulator-active] .hud-mode-controls{order:4}
  body[data-production=true] header.topbar[data-simulator-active] .hud-mode-controls{order:4}

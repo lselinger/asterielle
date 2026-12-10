@@ -23,7 +23,7 @@ def observe_status(observe, hud):
                  filter=observe.get('verified_filter'),mount_mode=observe.get('mount_mode'),
                  storage=observe.get('storage'), stop_verified=phase=='stopped')
     if mode == 'recorded' or mode in ('alpaca','simulator') and observe.get('independent_stack'):
-        label = {'recorded':'Recorded Sky','simulator':'Simulator · archived camera exposures','alpaca':'Onboard Alpaca'}[mode]
+        label = {'recorded':'Recorded Sky','simulator':'Simulator · synthetic exposures','alpaca':'Onboard Alpaca'}[mode]
         value['picture'] = {key: observe.get(key) for key in
                             ('id','source','stack_revision','recorded_outcome','recorded_products','independent_stack','preview_id')}
         if mode != 'alpaca':
@@ -51,7 +51,7 @@ def observe_status(observe, hud):
                               'Alignment needs adjustment' if alignment else 'Polar alignment pending')
     hud['tracking'] = observe.get('tracking') if mode and phase not in ('stopped','disconnected','failed') else None
     if mode=='simulator':
-        hud.update(connection='Simulator',battery=None)
+        hud.update(connection='Simulator',battery=(observe.get('operating_context', {}).get('simulator_telemetry') or {}).get('battery_percent'))
     if observe.get('error'):
         hud.update(warning=observe['error'],warning_link='observe')
     if phase=='imaging' and stats:

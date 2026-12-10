@@ -171,7 +171,7 @@ class TelescopeService:
     def _begin_hardware(self, *, read_only=False):
         from .config_paths import HardwareLease
         if self._hardware_lease is not None:raise RuntimeError('A hardware operation is finishing')
-        if self._context.saved['mode'] == 'simulator' and not self.live_in_use():
+        if self._context.saved['mode'] == 'simulator':
             raise PermissionError('Switch to Live Observatory before communicating with the telescope.')
         if self.retired_operation_pending() and not read_only:
             raise RuntimeError('Check the telescope and retire its previous operation record before taking control.')
@@ -325,8 +325,11 @@ class TelescopeService:
                                  terrestrial_snapshot=deepcopy(observing.state.get('terrestrial_snapshot')),
                                  stow_evidence=observing.state.get('stow_evidence'), focuser=deepcopy(observing.state.get('focuser')),
                                  filterwheel=deepcopy(observing.state.get('filterwheel'))) if adapter else None
+            context = self.operating_context()
+            if context['mode'] == 'simulator' and candidate and observing.state['source'] == 'simulator':
+                observe_control = candidate.control_snapshot()
             return {'schema_version':self._store['schema_version'],'revision':self._store['revision'],'models':models(),
-                    'observe_control':observe_control,'operating_context':self.operating_context(),
+                    'observe_control':observe_control,'operating_context':context,
                     'storage':observing.storage_status() if observing else None,
                     'motion_stop_check':candidate.key if can_check_motion else None,
                     'devices':devices,'selected_id':self._store['selected_id'],
@@ -344,6 +347,9 @@ class TelescopeService:
 
     def preview_bytes(self, identifier):
         with self.lock:
+            if self._context.saved['mode'] == 'simulator':
+                frame = self._context.virtual.frames.get(identifier)
+                return frame[1] if frame else None
             return self._acquisition.preview_bytes(identifier) or self._preview.bytes_for(identifier)
 
     def _preview_target(self, profile_id, camera):
@@ -370,7 +376,10 @@ class TelescopeService:
         if action == 'session_check_stop' and set(value) == {'action', 'id'} and observing:
             observing.action({'action': 'field_check_stop'}, equipment_profile=value['id'])
             return self.snapshot()
-        if observing and observing.hardware_reserved.is_set() and action != 'session_view':
+        simulated = self._context.saved['mode'] == 'simulator'
+        if simulated and value.get('id') != 'simulator' and action not in ('session_view', 'simulation', 'reset'):
+            raise PermissionError('Exit Simulator before using physical equipment controls.')
+        if observing and (observing.hardware_reserved.is_set() or simulated and value.get('id') == 'simulator') and action != 'session_view':
             if (action=='session_read_state' and set(value)=={'action','id'}
                     and type(value['id']) is str and observing.state.get('source')=='alpaca'):
                 # Use the existing owner and its idle, bounded read path.
@@ -389,7 +398,7 @@ class TelescopeService:
             if action == 'session_steering_start' and {'x','y'} <= value.keys():
                 fields[action] = fields[action] | {'x','y'}
             if (action in fields and set(value) == fields[action] | {'action', 'id'}
-                    and type(value['id']) is str and observing.state.get('source') == 'alpaca'):
+                    and type(value['id']) is str and observing.state.get('source') in ('alpaca','simulator')):
                 field_action = actions[action][0]
                 result = observing.action(dict(action=field_action, **{key:value[key] for key in fields[action]}),
                                           equipment_profile=value['id'])

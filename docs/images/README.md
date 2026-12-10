@@ -17,3 +17,5 @@ The Alpha.1.2 Workbench and Pocket figures were captured from the candidate appl
 The earlier Holodeck screenshot remains in the [published Alpha.1.1 gallery](https://github.com/lselinger/asterielle/blob/v0.1.0-alpha.1.1/docs/gallery.md). It includes a cropped Andromeda reference, credited to T. Rector and B. Wolpa (NOAO/AURA/NSF), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Original](https://esahubble.org/images/opo1204c/).
 
 See [notices and attribution](../../NOTICE.md) for photo permissions and [Alpha.1.2 release notes](../alpha-1.2.md) for qualification limits.
+
+The four `holodeck-*.png` figures show the isolated simulator. The site panoramas were created with ImageGen and rendered by Holodeck. The Iris image is synthetic. The figures contain no original astronomical exposures.

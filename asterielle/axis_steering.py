@@ -12,10 +12,11 @@ from .survey import AxisPulse, difference
 class SteeringIntent:
     LEASE = .8
 
-    def __init__(self, gesture):
+    def __init__(self, gesture, *, clock=monotonic):
         self.gesture = gesture
+        self.clock = clock
         self.lock = Lock()
-        self.deadline = monotonic() + self.LEASE
+        self.deadline = self.clock() + self.LEASE
         self.sequence = -1
         self.vector = (0, 0)
         self.ended = Event()
@@ -26,7 +27,7 @@ class SteeringIntent:
                 or hypot(x, y) > 1.002):
             raise ValueError('Invalid joystick position.')
         with self.lock:
-            now = monotonic()
+            now = self.clock()
             if self.ended.is_set() or now >= self.deadline or sequence <= self.sequence:
                 return False
             self.sequence = sequence
@@ -36,7 +37,7 @@ class SteeringIntent:
 
     def sample(self):
         with self.lock:
-            if self.ended.is_set() or monotonic() >= self.deadline:
+            if self.ended.is_set() or self.clock() >= self.deadline:
                 return None
             return self.sequence, self.deadline, self.vector
 

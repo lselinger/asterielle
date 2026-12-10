@@ -9,11 +9,22 @@ export function installOperatingContext(host,{onMode=()=>{},onError=()=>{}}={}) 
  const mode=document.createElement('button'), note=document.createElement('p');
  mode.type='button';mode.hidden=true;note.setAttribute('role','status');
  const simulator=document.createElement('div'), model=document.createElement('select'), location=document.createElement('select');
- const site=document.createElement('select');
+ const site=document.createElement('select'), scenario=document.createElement('select');
+ const guide=document.createElement('a');
+ guide.href='/observe#observe-virtual-guide';guide.textContent='First Virtual Night';
+ guide.addEventListener('click',()=>{const steps=document.querySelector('#observe-virtual-guide');if(steps)steps.open=true;});
+ const environment=document.createElement('details'), utc=document.createElement('input'), charge=document.createElement('input');
+ const heater=document.createElement('button');heater.type='button';
+ model.id='operating-virtual-model';location.id='operating-virtual-site';
+ const time=document.createElement('p'), save=document.createElement('button'), title=document.createElement('summary');
+ title.textContent='Virtual sky and equipment';
+ utc.type='datetime-local';utc.required=true;charge.type='checkbox';save.type='button';save.textContent='Apply virtual conditions';
  function field(caption, input){const label=document.createElement('label');label.append(caption,input);return label;}
  const siteField=field('Observing site',site);
  siteField.hidden=simulator.hidden=true;
- simulator.append(field('Simulated telescope',model),field('Simulated site',location));
+ simulator.append(field('Simulated telescope',model),field('Simulated site',location),guide);
+ environment.append(title,time,field('Scenario',scenario),field('Date and time (UTC)',utc),
+  field('External power',charge),save,heater);simulator.append(environment);
  panel.append(mode,note,siteField,simulator);host.append(panel);
  let context=null,pending=false;
  function options(input,values,value,empty){
@@ -37,6 +48,18 @@ export function installOperatingContext(host,{onMode=()=>{},onError=()=>{}}={}) 
   options(site,value.sites.map(({id,name})=>[id,name]),value.active_site_id,'Choose a site');
   options(model,Object.entries(value.simulator_models),value.simulator_model);
   options(location,Object.entries(value.simulator_sites),value.simulator_site);
+  if(synthetic&&value.simulator_telemetry){
+   const virtual=value.simulator_telemetry;
+   time.textContent='Virtual UTC '+virtual.simulated_at.slice(0,19).replace('T',' ')+' · Cloud cover '+virtual.cloud_cover+'%';
+   if(!environment.open){
+    options(scenario,Object.entries(value.simulator_scenarios),virtual.scenario);
+    utc.value=virtual.simulated_at.slice(0,16);charge.checked=Boolean(virtual.charging);
+   }
+  }
+  heater.hidden=!value.simulator_telemetry?.connected;
+  heater.disabled=pending;
+  heater.textContent=value.simulator_telemetry?.dew_heater?'Turn virtual heater off':'Turn virtual heater on';
+  save.disabled=pending;
   site.disabled=pending;
   model.disabled=location.disabled=pending;
  }
@@ -67,6 +90,10 @@ export function installOperatingContext(host,{onMode=()=>{},onError=()=>{}}={}) 
  const changeMode=mode=>request('operating_mode',{mode});
  mode.onclick=()=>changeMode(context.mode==='simulator'?'live':'simulator');
  model.onchange=location.onchange=()=>request('simulator_profile',{simulator_model:model.value,simulator_site:location.value});
+ heater.onclick=()=>request('field_accessory',{kind:'heater',selection:!context.simulator_telemetry?.dew_heater});
+ save.onclick=()=>{
+  if(utc.reportValidity())void request('simulator_environment',{scenario:scenario.value,utc:utc.value+'Z',charging:charge.checked});
+ };
  site.onchange=()=>request('site',{id:site.value});
  return {paint,changeMode};
 }

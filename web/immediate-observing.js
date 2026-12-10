@@ -221,7 +221,7 @@ function paintRecorded(s, selected, busy) {
   if ($('recorded-history').dataset.sessions!==archiveKey) {
     $('recorded-history').dataset.sessions=archiveKey;
     $('recorded-history').replaceChildren(...archive.map(row=>{
-      const summary=node('summary',row.dataset.name+' · '+new Date(row.ended_at).toLocaleString()+
+      const summary=node('summary',(row.dataset?.name||row.dataset)+' · '+new Date(row.ended_at).toLocaleString()+
         ' · '+row.stats.accepted+' accepted');
       const links=node('ul');
       productLinks(links,row.id,[...row.products,'report','frames']);
@@ -358,7 +358,7 @@ function paint() {
     recovery ? 'Recovery needed' :
     !connected ? 'Disconnected' :
     s.phase === 'terrestrial' ? 'Using the telescope in Terrestrial' :
-    s.phase === 'action_required' ? 'Control needs attention' : s.source === 'simulator' ? 'Simulator connected' : s.source==='alpaca' ? (s.camera_link==='verified'?(s.mount_link==='verified'?'Connected':s.mount_link==='disconnected'?'Camera only':'Check mount connection'):'Check equipment') :
+    s.phase === 'action_required' ? 'Control needs attention' : s.source === 'simulator' ? (s.camera_link==='verified'?'Simulator connected':'Reconnecting virtual camera') : s.source==='alpaca' ? (s.camera_link==='verified'?(s.mount_link==='verified'?'Connected':s.mount_link==='disconnected'?'Camera only':'Check mount connection'):'Check equipment') :
     s.source==='telescope'&&!s.mount_mode ? 'Mount setup needs a reading' : checkingLink ? s.telescope_link : 'Connected';
   const source = s.source==='recorded' || replayIntent ? 'recorded' : s.source || $('source').value;
   document.body.dataset.observeSource=source;
@@ -375,12 +375,20 @@ function paint() {
   paintRecorded(s, recorded, busy);
   const field = source==='alpaca';
   $('field').hidden=!field;
-  $('astrometry').hidden=!s.can_verify_field;
+  const astrometry=$('astrometry'), virtualAstrometry=s.source==='simulator';
+  astrometry.hidden=!s.can_verify_field && !(virtualAstrometry && (s.field_solution||s.virtual_optics));
+  astrometry.querySelector('summary').textContent=virtualAstrometry?'Virtual pointing and focus':'Verify sky pointing';
+  for(const element of astrometry.querySelectorAll('[data-physical-verification]'))element.hidden=virtualAstrometry;
+  if(virtualAstrometry&&s.virtual_optics&&astrometry.dataset.virtualPhase!==s.phase){
+    astrometry.dataset.virtualPhase=s.phase;
+    astrometry.open=['acquiring','focusing'].includes(s.phase);
+  }
   $('field-verify').disabled=!csrf||busy||!s.can_verify_field;
   const solution=s.field_solution;
   $('field-solution').textContent=solution?.state==='verified'
-    ? 'Measured centre (J2000) · RA '+solution.ra_degrees.toFixed(4)+'° · Dec '+solution.dec_degrees.toFixed(4)+'° · '+
-      solution.stars+' matched HYG stars · '+solution.rms_px.toFixed(2)+' px RMS · '+solution.offset_arcmin.toFixed(2)+'′ from '+solution.seed
+    ? (source==='simulator'?'Synthetic pointing frame · ':'')+'Measured centre (J2000) · RA '+solution.ra_degrees.toFixed(4)+'° · Dec '+solution.dec_degrees.toFixed(4)+'° · '+
+      solution.stars+' matched HYG stars · '+solution.rms_px.toFixed(2)+' px RMS · '+solution.offset_arcmin.toFixed(2)+'′ from '+solution.seed+
+      (Number.isFinite(solution.initial_offset_arcmin)?' · Initial error '+solution.initial_offset_arcmin.toFixed(2)+'′':'')
     : solution?.state==='checking'?'Matching catalogue stars…':solution?.reason||'';
   const staleCamera=field && s.source==='alpaca' && s.camera_link!=='verified';
   const cameraStatus=s.camera_link==='recovery'?'Camera ownership needs review in Equipment':'Waiting for a fresh camera readback';
@@ -411,6 +419,8 @@ function paint() {
   $('focus-position').textContent=s.focuser?'Position '+s.focuser.position:'';
   $('focus-minus').disabled=$('focus-plus').disabled=!accessoryReady||!s.focuser;
   const fieldPointing=field&&s.independent_pointing_available;
+  $('virtual-guide').hidden=source!=='simulator';
+  $('virtual-equipment').hidden=source!=='simulator'||Boolean(connected);
   $('field-point-controls').hidden=!fieldPointing;
   $('field-dither').closest('label').hidden=!s.dither_available;
   if(!s.dither_available)$('field-dither').checked=false;
@@ -437,7 +447,7 @@ function paint() {
     recorded:'Recorded Sky · real images, replayed acquisition',
     alpaca:s.field_simulated?'Qualification fixture · simulated mount':'',
     indoor:'Indoor Hybrid · real telescope, emulated sky',
-    simulator:s.independent_stack?'Simulator · emulated sky and archived camera exposures':'Simulator · synthetic sky and camera',
+    simulator:'Simulator · synthetic sky and camera',
     telescope:'Astronomical imaging · real telescope and sky',
   }[source] || '';
   $('source-note').hidden = !$('source-note').textContent || (!connected && !s.indoor_available && !recorded);
@@ -457,6 +467,8 @@ function paint() {
   $('use-altaz').disabled = !canSetMode || s.mount_mode==='Alt/Az';
   $('measure-alignment').disabled = !canSetMode || !eq;
   const alignment=s.alignment;
+  $('virtual-wedge').hidden=s.source!=='simulator'||!eq||!alignment||alignment.ready;
+  $('virtual-wedge').disabled=Boolean(busy);
   $('recheck-alignment').disabled = !canSetMode || !eq || !alignment;
   $('alignment-result').hidden = !eq;
   $('alignment-result').textContent = !alignment ? 'Polar alignment has not been measured.' :
@@ -475,13 +487,34 @@ function paint() {
   $('target-name').textContent = s.target ? s.target.name+' · '+s.target.id : '';
   $('visibility').hidden = !s.visibility;
   if (s.visibility) {
-    $('visibility').textContent = 'Calculated at target selection · Alt '+s.visibility.altitude_degrees.toFixed(1)+'° · Az '+s.visibility.azimuth_degrees.toFixed(1)+'°';
+    $('visibility').textContent = 'Calculated at target selection · Alt '+s.visibility.altitude_degrees.toFixed(1)+'° · Az '+s.visibility.azimuth_degrees.toFixed(1)+'°'+(s.visibility.horizon_degrees==null?'':' · Virtual horizon '+s.visibility.horizon_degrees.toFixed(1)+'°');
   }
+  const virtualOptics=s.source==='simulator'?s.virtual_optics:null;
+  const virtualFigure=$('virtual-optics');
+  virtualFigure.hidden=!virtualOptics||Boolean(s.stack_revision);
+  virtualFigure.textContent=virtualOptics?'Synthetic · '+virtualOptics.label:'';
+  const archiveReference=$('archive-reference');
+  archiveReference.hidden=true;
+  if(source==='simulator'&&s.target?.id){
+    const normalize=value=>value.toLowerCase().replace(/\b(?:nebula|galaxy)\b/g,'').replace(/[^a-z0-9]/g,'');
+    const names=[normalize(s.target.name),normalize(s.target.id)].filter(Boolean);
+    const reference=s.recorded_datasets?.find(row=>row.available!==false&&row.native_products?.includes('preview')&&
+      [row.name.split(' · ')[0],row.native_metadata?.object,row.native_metadata?.target]
+        .some(candidate=>typeof candidate==='string'&&names.includes(normalize(candidate))));
+    if(reference){
+      archiveReference.hidden=false;
+      archiveReference.textContent='Open archived '+s.target.name+' observation';
+      archiveReference.onclick=()=>openPictureFrame('native:'+reference.id);
+    }
+  }
+  $('results-heading').textContent=source==='simulator'?'Virtual observation results':'Recorded Sky results';
   const eqBlocked = eq && (s.source==='telescope' && !s.eq_qualification || !alignment?.ready);
   const mountMissing=s.source==='telescope'&&!s.mount_mode;
   const ready = !mountMissing && !checkingLink && connected && !busy && !connectionError && !eqBlocked && s.phase !== 'action_required' && (!isPhysical() || $('attended').checked);
   $('goto').hidden = field;
   $('image').hidden = field;
+  $('virtual-stow').hidden=s.source!=='simulator' || s.encoder_report?.athome!==false;
+  $('virtual-stow').disabled=Boolean(busy);
   $('goto').disabled = !ready || !s.target;
   $('image').disabled = !ready || !s.target;
   $('plan').disabled = !s.target;
@@ -511,6 +544,34 @@ function paint() {
   if (s.phase==='stopped') $('phase').textContent=recordedSession?
     (s.recorded_outcome==='completed'?'Replay complete · saved stack':'Replay stopped · saved session'):
     'Imaging stopped · completed session';
+  if(s.source==='simulator'&&s.phase==='stopped'){
+    $('phase').textContent=s.recorded_outcome==='completed'?'Virtual observation complete · stack saved':
+      s.recorded_outcome==='stopped'?'Virtual observation stopped · completed frames retained':'Virtual observation stopped';
+  }
+  const stages={filter:'Verify filter',deploy:'Deploy',slew:field?'Deploy & slew':'Slew',centre:'Centre',
+    focus:'Focus',capture:'Capture',finish:'Complete',stow:'Stow'};
+  const sequence=$('sequence'), steps=Object.entries(s.observing_sequence||{}).filter(([,result])=>result!=='skipped');
+  const sequenceSignature=JSON.stringify(steps);
+  sequence.hidden=!steps.length;
+  if(sequence.dataset.steps!==sequenceSignature){
+    sequence.dataset.steps=sequenceSignature;
+    sequence.replaceChildren(...steps.map(([step,result])=>{
+      const item=node('li',stages[step]), symbol=node('span',{done:'✓',active:'●',interrupted:'!',pending:'○'}[result]);
+      symbol.setAttribute('aria-hidden','true');item.prepend(symbol);
+      item.dataset.result=result;
+      item.setAttribute('aria-label',stages[step]+', '+result);
+      if(result==='active')item.setAttribute('aria-current','step');
+      return item;
+    }));
+  }
+  const elapsed=s.stats?.elapsed_real_seconds;
+  $('session-clock').hidden=s.source!=='simulator'||!s.observing_sequence;
+  const simulatedTime=s.stats?.integration_seconds;
+  $('session-clock').textContent=[
+    simulatedTime>0?formatDuration(simulatedTime)+' simulated integration':null,
+    elapsed==null?null:elapsed+' s real capture elapsed',
+    'Accelerated simulation',
+  ].filter(Boolean).join(' · ');
   if (recorded && !recordedSession && !busy) $('phase').textContent=connected?'An observing connection is still open.':'Ready for replay';
   if (field && s.phase==='ready') $('phase').textContent=staleCamera?cameraStatus:'Camera connected · idle';
   if (field && s.phase==='stopped') $('phase').textContent=s.stats?.accepted?'Field capture ended · saved integration':'Field capture ended · inspect exposure results';
@@ -524,17 +585,24 @@ function paint() {
     (settings.minutes ? formatDuration(60*settings.minutes)+' goal' : s.source==='telescope'?'Bounded first stack':'Until stopped');
   if (hasSettings && field) $('session-settings').textContent=settings.count===0
     ? settings.seconds+' s exposures until Stop' : settings.count+' requested × '+settings.seconds+' s';
+  if(s.requested_filter&&s.observing_sequence){
+    const label=s.requested_filter==='lp'?'LP':'IR/CUT';
+    const status=s.verified_filter?' · '+s.verified_filter+' verified for this run':' · '+label+' requested, awaiting verification';
+    $('session-settings').textContent=(hasSettings?$('session-settings').textContent:'Filter')+status;
+    $('session-settings').hidden=false;
+  }
   $('error').textContent = (recordedSession ? '' : connectionError) || networkError || s.error || '';
   $('error').hidden = !$('error').textContent;
   const historical = !s.source || Boolean(connectionError) || ['stopped','failed'].includes(s.phase);
   $('evidence').textContent = historical ? '' : [s.acquisition_evidence, s.capture_evidence,
     s.tracking === true ? (s.source === 'simulator' ? 'Simulated tracking on' : 'Tracking on') : null,
-    s.verified_filter, s.mount_mode, s.focus_evidence,
+    s.mount_mode, typeof s.focus_evidence==='object'&&s.focus_evidence ? 'Virtual focus step '+s.focus_evidence.position : s.focus_evidence,
     s.movement_evidence ? 'Measured indoor turn '+Math.abs(s.movement_evidence.azimuth_delta).toFixed(3)+'°' : null].filter(Boolean).join(' · ');
   $('evidence').hidden = !$('evidence').textContent;
   const keepImage = recordedSession || Boolean(s.independent_stack);
   const preview = !historical || keepImage ? observingFrame(s,'artistic') : null;
-  pictureHost.hidden = !keepImage && !preview;
+  pictureHost.hidden = !keepImage && !preview && !steps.length;
+  pictureHost.classList.toggle('observe-sequence-view',Boolean(steps.length));
   $('picture-hint').hidden = !preview;
   sessionPicture.update(historical && !keepImage ? {} : s);
   const identity = historical && !keepImage ? '' : imageIdentity(s);
@@ -544,7 +612,7 @@ function paint() {
   $('stats').hidden = !stats || (historical && !keepImage) || (!recordedSession && Boolean(connectionError));
   if (stats) {
     const total = stats.accepted != null && stats.rejected != null ? stats.accepted+stats.rejected : null;
-    const prefix=keepImage?'Independent ':s.source==='telescope'?'Native ':'';
+    const prefix=s.source==='simulator'?'':keepImage?'Independent ':s.source==='telescope'?'Native ':'';
     const rows = [['Accepted',stats.accepted,prefix],['Rejected',stats.rejected,prefix],
                   ['Requested integration',stats.integration_seconds==null && stats.requested_integration_seconds?formatDuration(stats.requested_integration_seconds)+' requested · shutter time unavailable':null],
                   ['Acceptance',total ? Math.round(100*stats.accepted/total)+'%' : null],
@@ -558,7 +626,7 @@ function paint() {
         $('stats').append(metric);
       }
       metric.hidden=value==null;
-      const term=(stats.emulated?'Emulated ':'')+(scope?scope+label.toLowerCase():label);
+      const term=(stats.emulated?'Simulated ':'')+(scope?scope+label.toLowerCase():label);
       if(metric.firstChild.textContent!==term) metric.firstChild.textContent=term;
       if(value!=null && metric.lastChild.textContent!==String(value)) metric.lastChild.textContent=value;
     }
@@ -575,9 +643,11 @@ function paint() {
     lastCapture = captureKey;
     $('captures').replaceChildren(...captures.slice(-4).reverse().map(capture=>{
       const item = node('li');
-      const kind = capture.source==='alpaca'?'onboard camera':capture.source==='physical_indoor'?'indoor':capture.source==='tracked_exposure'?'tracked':'simulated';
+      const kind = s.source==='simulator'?'simulated':capture.source==='alpaca'?'telescope':capture.source==='physical_indoor'?'indoor':capture.source==='tracked_exposure'?'tracked':'saved';
       const download = node('a', 'Download '+kind+' FITS');
-      download.href = '/api/captures/v1/'+capture.id+'/fits';
+      download.href = capture.file && s.source==='simulator'
+        ? recordedProduct(s.id,'original')+'?'+new URLSearchParams({file:capture.file})
+        : '/api/captures/v1/'+capture.id+'/fits';
       item.append(download);
       if (capture.width && capture.height) item.append(' · '+capture.width+' × '+capture.height);
       return item;
@@ -615,6 +685,7 @@ async function search() {
     if (generation === searchVersion) $('search-note').textContent = error.message;
   }
 }
+if(location.hash==='#observe-virtual-guide')$('virtual-guide').open=true;
 function settings() {
   const goal = $('goal').value;
   return {
@@ -667,6 +738,14 @@ $('field-stow').onclick = () => {
 $('field-use-location').onclick = () => send('field_location',{timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'});
 $('field-check').onclick = () => send('field_check');
 $('field-clearance').onchange = paint;
+$('virtual-equipment').onclick=event=>{
+  event.stopPropagation();
+  const hud=document.querySelector('.observatory-hud');
+  if(hud){
+    hud.open=true;
+    requestAnimationFrame(()=>hud.querySelector('#operating-virtual-model:not([disabled])')?.focus({preventScroll:true}));
+  }
+};
 $('field-goto').onclick = () => send('field_goto',{setup_confirmed:$('field-clearance').checked});
 $('field-image').onclick = () => send('field_image',{
   setup_confirmed:$('field-clearance').checked,seconds:Number($('target-seconds').value),
@@ -682,6 +761,7 @@ $('connect').onclick = () => state?.phase==='terrestrial' ? send('terrestrial_re
   send('connect',{source:$('source').value,profile_id:isPhysical()?$('device').value:null});
 $('recover').onclick = () => send('recover',{profile_id:state.recovery_profile,source:$('source').value==='alpaca'?'alpaca':'telescope',setup_confirmed:$('recovery-confirm').checked});
 $('recovery-confirm').onchange = paint;
+$('virtual-stow').onclick = () => send('field_close_arm',{attended:false});
 $('goto').onclick = () => send('goto',{settings:settings(),setup_confirmed:$('attended').checked});
 $('image').onclick = () => send('image',{settings:settings(),setup_confirmed:$('attended').checked});
 $('field-verify').onclick = () => send('verify_field',{session_id:state.id,expected_target:$('expected-target').value.trim()});
@@ -691,6 +771,7 @@ $('level').onclick = () => send('level');
 $('use-eq').onclick = () => send('mount_mode',{mode:'EQ',setup_confirmed:$('attended').checked});
 $('use-altaz').onclick = () => send('mount_mode',{mode:'Alt/Az',setup_confirmed:$('attended').checked});
 $('measure-alignment').onclick = () => send('polar_align',{recheck:false,setup_confirmed:$('attended').checked});
+$('virtual-wedge').onclick = () => send('simulator_wedge');
 $('recheck-alignment').onclick = () => send('polar_align',{recheck:true,setup_confirmed:$('attended').checked});
 $('plan').onclick = addToPlan;
 $('source').onchange = () => {

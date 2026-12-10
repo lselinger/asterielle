@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {pictureFrame,libraryFrame} from '/picture-frame.js';
 import {installImageView} from '/image-view.js';
-import {boundPicture,parsePictureSource} from '/picture-sources.js';
+import {boundPicture,parsePictureSource,imageProvenance} from '/picture-sources.js';
 import {pictureSourcePicker} from '/picture-source-picker.js';
 import {instrumentIcon} from '/instrument.js';
 import {circularControl} from '/circular-control.js';
@@ -44,7 +44,8 @@ const operating=()=>tel?.operating_context;
 const profile=()=>{
  const context=operating();
  if(context?.mode==='simulator')return {id:'simulator',source:'simulated',model_key:context.simulator_model,
-  name:context.simulator_name,model_name:context.simulator_name};
+  name:context.simulator_name,model_name:context.simulator_name,
+  observatory:{optional_camera:context.simulator_telemetry?.camera_count>1}};
  return tel?.devices?.find(p=>p.id===(tel.observe_control?.profile_id||tel.selected_id)&&p.source==='alpaca')||null;
 };
 const source=p=>p?.source==='simulated'?'SIMULATED DEVICE':p?.source==='alpaca'?'Real telescope':'Unverified device';
@@ -57,7 +58,7 @@ async function api(url,value){
 function report(message){const n=document.getElementById('save-status');if(n)n.textContent=message;}
 function accept(data){
  const previous=operating();tel=data;const p=profile(),next=operating();
- if(previous?.mode!==next?.mode||previous?.active_site_id!==next?.active_site_id||previous?.simulator_site!==next?.simulator_site){
+ if(previous?.mode!==next?.mode||previous?.active_site_id!==next?.active_site_id||previous?.simulator_site!==next?.simulator_site||previous?.simulator_telemetry?.scenario_revision!==next?.simulator_telemetry?.scenario_revision){
   weatherDue=0;
   if(next?.mode==='simulator'||weatherPrefs.enabled)void loadWeather();
   else if(next){
@@ -128,7 +129,13 @@ function paintEquipment(){
  if(p?.source==='simulated'){
   const readings=operating()?.simulator_telemetry;
   add('Observatory',operating()?.simulated_site.name);
-  add('Camera','Simulated telephoto');
+  add('Camera',readings?.camera_count===2?'Telephoto and Wide Angle · simulated':'Telephoto · simulated');
+  if(readings?.connected){
+   add('Mount',(readings.encoder.alignmentmode===0?'Alt/Az':'EQ')+' · Tracking '+(readings.tracking?'on':'off'));
+   add('Arm',readings.arm);
+   add('Camera state',readings.camera_state);
+   add('Dew heater',readings.dew_heater?'On · simulated':'Off · simulated');
+  }
   if(Number.isFinite(readings?.battery_percent))add('Battery',readings.battery_percent+'% simulated');
   if(Number.isFinite(readings?.temperature_c))add('Temperature',readings.temperature_c+' °C simulated');
   if(Number.isFinite(readings?.storage_free_gb))add('Telescope storage',readings.storage_free_gb+' GB simulated');
@@ -251,7 +258,7 @@ function liveView(){
   const disconnecting=Boolean(owner());
   connecting=true;failure='';paint();
   try{
-   await api('/api/observe/v1',disconnecting?{action:'disconnect'}:{action:'connect',source:'alpaca',profile_id:p.id});
+   await api('/api/observe/v1',disconnecting?{action:'disconnect'}:{action:'connect',source:p.source==='simulated'?'simulator':'alpaca',profile_id:p.source==='simulated'?null:p.id});
    for(let i=0;i<100;i++){
     const state=await api('/api/observe/v1');
     if(!state.busy){
@@ -378,8 +385,10 @@ function liveView(){
  cameraAction.append(camera,startPreview,stopPreview,cameraSettings);
  const savedLinks=el('div',undefined,'wb-actions');
  let savingPhoto=false;
- function showDownloads(id){
-  savedLinks.replaceChildren(link('Download Original',`/api/captures/v1/${id}/original`),link('Download FITS',`/api/captures/v1/${id}/fits`));
+ function showDownloads(id,source){
+  const label=source==='synthetic_fixture'?'Simulated frame':'Camera frame';
+  savedLinks.replaceChildren(el('span',label,'small'),link('Download Original',`/api/captures/v1/${id}/original`),
+    link('Download FITS',`/api/captures/v1/${id}/fits`),link('Metadata',`/api/captures/v1/${id}/metadata`));
  }
  const savePhoto=button('Save Frame',async()=>{
   const photo=remoteViewer.photo;
@@ -388,7 +397,7 @@ function liveView(){
   savingPhoto=true;snapshotError='';paint();
   try{
    const saved=await api('/api/observe/v1',{action:'field_preview_save',frame_id:photo.capture_id});
-   if(selected===profileId)showDownloads(saved.capture_id);
+   if(selected===profileId)showDownloads(saved.capture_id,photo.source);
   }catch(error){snapshotError=error.message;}
   finally{savingPhoto=false;paint();}
  });
@@ -404,11 +413,21 @@ function liveView(){
   message.dataset.previewStatus='';stats.dataset.previewStats='';
   const receipt=el('div',undefined,'wb-preview-receipt');receipt.append(message,stats);
   area.append(empty,image);container.append(area,receipt);
-  const view={container,image,empty,message,stats,photo:null,native:false};
+  const overlay=el('div','','wb-viewfinder-pose');overlay.hidden=true;
+  const orientation=button('Orientation',()=>{
+   view.orientation=!view.orientation;
+   orientation.setAttribute('aria-pressed',String(view.orientation));
+   paint();
+  });
+  orientation.hidden=true;
+  orientation.setAttribute('aria-pressed','false');
+  const view={container,image,empty,message,stats,photo:null,native:false,orientation:false,overlay,orientationButton:orientation};
   installImageView(image,{scaleModes:true,compact:true,onModeChange(mode){
    view.native=mode==='native';
    paint();
   }});
+  area.querySelector('.image-view-viewport').append(overlay);
+  receipt.append(orientation);
   if(passive){
    const detach=link('Open in new window','/?view=camera&standalone=1');
    detach.target='_blank';detach.rel='noopener';
@@ -437,7 +456,8 @@ function liveView(){
    if(previous?.id===id){
     if(previous.url&&view.image.getAttribute('src')!==previous.url){
      view.photo=photo;view.image.src=previous.url;view.image.dataset.frameId=id;
-     view.image.alt=(photo.camera===1?'Wide Angle exposure':'Telephoto exposure')+(native?' · Native sensor raster':'');
+     view.image.alt=(photo.camera===1?'Wide Angle exposure':'Telephoto exposure')+
+       ' · '+imageProvenance(photo).label+(native?' · Full raster':'');
      view.image.hidden=false;view.empty.hidden=true;
     }
     continue;
@@ -455,7 +475,7 @@ function liveView(){
      if(frames.get(native)!==entry)return;
      if(entry.priorUrl){URL.revokeObjectURL(entry.priorUrl);entry.priorUrl=null;}
      entry.url=next;next=null;
-     if(!photo.transient)showDownloads(id);
+     if(!photo.transient)showDownloads(id,photo.source);
     }catch{
      if(frames.get(native)===entry)entry.failed=true;
     }finally{
@@ -477,6 +497,11 @@ function liveView(){
    current?.preview_stowing?'Stopping preview and stowing':preview?[waiting&&lostFrame?'Waiting for the next frame':waiting?'Updating viewfinder':labels[preview.state],preview.message].filter(Boolean).join(' · '):
    current?.phase==='snapshot'?current.status:current?.error||(!current?'Connect from Remote Control to start preview.':'Preview stopped'));
   if(view.message.textContent!==text)view.message.textContent=text;
+  const pose=view.photo?.pose;
+  view.orientationButton.hidden=!pose;
+  view.overlay.hidden=!pose||!view.orientation;
+  if(pose&&view.orientation)view.overlay.textContent=
+   `Alt ${pose.altitude.toFixed(1)}° · Az ${pose.azimuth.toFixed(1)}° · Modelled horizon ${pose.horizon.toFixed(1)}°`;
   const shownStamp=view.photo?.transient&&view.photo.received_at;
   const age=shownStamp&&snapshotAt&&Number.isFinite(preview?.last_frame_age_seconds)?
    Math.floor(preview.last_frame_age_seconds+Math.max(0,Date.parse(preview.last_frame_at)-Date.parse(shownStamp))/1000):null;
@@ -490,7 +515,7 @@ function liveView(){
   position.hidden=!values.length;
  }
  function paint(){
-  const p=profile(),available=p?.source==='alpaca'&&p.model_key==='s30-pro', current=owner(), pose=current?.encoder;
+  const p=profile(), virtual=p?.source==='simulated', available=virtual||p?.source==='alpaca'&&p.model_key==='s30-pro', current=owner(), pose=current?.encoder;
   if(selected!==p?.id){
    selected=p?.id;solar.checked=false;failure='';snapshotError='';
    clearFrames();savedLinks.replaceChildren();
@@ -502,12 +527,12 @@ function liveView(){
   const holding=Boolean(gesture&&gesture.profile===selected);
   for(const control of [connection,equipmentConnection]){
    control.hidden=!available;
-   control.textContent=current?'Disconnect Telescope':'Connect Telescope';
+   control.textContent=(current?'Disconnect ':'Connect ')+(virtual?'Simulator':'Telescope');
    control.disabled=!csrf||connecting||current?.busy||(!current&&Boolean(tel?.observe_control));
   }
   chooseTelescope.hidden=available||p?.source==='simulated';
   status.textContent=failure||current?.error||current?.status||(connecting?'Checking telescope connection…':
-   current?'':available?'Connect Telescope to get started.':p?.source==='simulated'?'Use Observe for simulated operations.':'Select a telescope in Equipment.');
+   current?'':available?'Connect to get started.':'Select a telescope in Equipment.');
   const indicator=remotePanel.closest('[data-tool=remote]')?.querySelector('[data-remote-header-status]');
   if(indicator){
    const label=telescopeStatus(p,current);
@@ -518,7 +543,7 @@ function liveView(){
   if(connectionFeedback)connectionFeedback.textContent=failure||(!remotePanel.isConnected&&connecting?'Checking telescope connection…':'');
   independent.hidden=!available;movement.hidden=!available||Boolean(pose&&!altaz);
   if(!remotePanel.isConnected&&gesture)stick.reset();
-  armNote.hidden=Boolean(pose&&!altaz);eqNote.hidden=!pose||altaz;
+  armNote.hidden=virtual||Boolean(pose&&!altaz);eqNote.hidden=!pose||altaz;
   openArm.disabled=!valid||!altaz||pose.athome!==true;closeArm.disabled=!altaz||controlPending||(!valid&&!(previewing&&!current.preview_stowing));
   openArm.hidden=closeArm.hidden=Boolean(pose&&!altaz);
   stopArm.hidden=!(current?.arm_moving);stopArm.disabled=controlPending;
@@ -531,20 +556,21 @@ function liveView(){
    filterSignature=signature;filters.replaceChildren(...(fw?.names||[]).map(name=>new Option(name,name)));
    if(fw)filters.value=fw.name;
   }
-  readFocus.disabled=readFilter.disabled=focusMinus.disabled=focusPlus.disabled=!valid;
+  const accessoryReady=valid||virtual&&previewing&&!current?.preview_stowing&&!controlPending;
+  readFocus.disabled=readFilter.disabled=focusMinus.disabled=focusPlus.disabled=!accessoryReady;
   readFilter.hidden=Boolean(fw);
   readFilter.title=previewing?'Stop preview to check or change the filter.':'Read the available filters from the telescope.';
-  focusMinus.title=previewing?'Stop preview to adjust focus.':'Move focus −10 steps';
-  focusPlus.title=previewing?'Stop preview to adjust focus.':'Move focus +10 steps';
+  focusMinus.title=previewing&&!virtual?'Stop preview to adjust focus.':'Move focus −10 steps';
+  focusPlus.title=previewing&&!virtual?'Stop preview to adjust focus.':'Move focus +10 steps';
   focus.textContent=fo?`Focus position ${fo.position}`:'';
-  filterLabel.hidden=!fw;filters.disabled=!valid;
-  filterLabel.title=previewing?'Stop preview to change the filter.':'';
+  filterLabel.hidden=!fw;filters.disabled=!accessoryReady;
+  filterLabel.title=previewing&&!virtual?'Stop preview to change the filter.':'';
   if(!controlPending&&fw)filters.value=fw.name;
-  confirm.hidden=!steerable||solar.checked;
+  confirm.hidden=virtual||!steerable||solar.checked;
   cameraAction.hidden=!available;
-  take.disabled=!steerable||!solar.checked||snapshotPending;
+  take.disabled=!steerable||(!virtual&&!solar.checked)||snapshotPending;
   startPreview.hidden=previewing;stopPreview.hidden=!previewing;
-  startPreview.disabled=!steerable||!solar.checked||snapshotPending;
+  startPreview.disabled=!steerable||(!virtual&&!solar.checked)||snapshotPending;
   camera.disabled=exposure.disabled=previewing||snapshotPending;
   camera.options[1].disabled=!p?.observatory?.optional_camera;
   const preview=current?.camera_preview;
@@ -563,8 +589,10 @@ function liveView(){
  captureControls.append(savePhoto,stopMotion);
  const steering=el('div',undefined,'wb-manual-controls');steering.append(focusControls,movement,captureControls);
  const detail=el('details',undefined,'wb-manual-details');detail.append(el('summary','Focus details'),focus,readFocus);
- viewfinder.querySelector('.wb-preview-receipt').before(cameraAction,confirm);
- remotePanel.append(top,independent,viewfinder,steering,savedLinks,detail);
+ viewfinder.prepend(cameraAction,confirm);
+ const controls=el('section',undefined,'wb-remote-operations');
+ controls.append(independent,steering,savedLinks,detail);
+ remotePanel.append(top,viewfinder,controls);
  window.addEventListener('pagehide',()=>{stick.reset();clearFrames();});
  document.addEventListener('visibilitychange',()=>{if(document.hidden)stick.reset();else paint();});
  return {paint,cameraPanel,remotePanel,equipmentConnection};
@@ -611,7 +639,7 @@ function weatherControls(root){
 }
 async function loadWeather(){
  if(operating()?.mode==='simulator'){
-  callbacks?.setWeather(demoWeather('night',operating().simulated_site));
+  callbacks?.setWeather(demoWeather('night',operating().simulated_site,operating().simulator_telemetry));
   weatherDue=Infinity;
   return;
  }

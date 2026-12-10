@@ -22,6 +22,7 @@ installTaskWorkspace();
 installFirstLight();
 const $=id=>document.getElementById(id),node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 const put=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text;};
+let sharedSimulator=false;
 let snapshot=null,profiles=[],csrf=null,pending=false,startUncertain=false,sessionFresh=false,sessionGeneration=0,reviewed=null,reviewGeneration=0,searchGeneration=0,chosenTarget=null,sessionPaint='',history=[],openGeneration=0,profileSignature='',cameraSignature='',refreshing=false,equipmentRefreshing=false;
 let pointingMotion=null,pointingLoading=false,pointingPending=false;
 const pointingLocked=()=>pointingMotion?.kind==='pointing'&&!['idle','complete','preflight_failed','reconciled','pointing_prepared'].includes(pointingMotion.phase);
@@ -152,6 +153,7 @@ function updateButtons(){
  $('imaging-cancel-wait').hidden=!a?.running;$('imaging-cancel-wait').disabled=pending;
  for(const id of ['imaging-source','imaging-profile','imaging-camera'])$(id).disabled=pending||pointingPending||pointingLocked()&&!simulation()||captureUncertain||!!a?.running;
  put('imaging-start',$('imaging-run-kind').value==='deep_sky'?'Start observing simulation':'Start simulation');publishGuide();
+ if(sharedSimulator)$('imaging-start').disabled=true;
 }
 function paintCamera(){
  const d=device(),props=d?.properties||{},current=props.connected;
@@ -236,7 +238,7 @@ $('imaging-form').onsubmit=async event=>{
  }catch(e){error(e.message);}finally{pending=false;updateButtons();}
 };
 async function sessionAction(body){sessionGeneration++;pending=true;updateButtons();error();try{snapshot=await api('/api/imaging/v1',body);snapshotReceivedAt=Date.now();sessionFresh=true;paintState();}catch(e){sessionFresh=false;if(body.action==='start_simulation'&&![400,403,409].includes(e.status)){startUncertain=true;error('The simulation start response was lost. Start is disabled until Session status is read. No automatic replay.');}else error(e.message);}finally{pending=false;updateButtons();}}
-$('imaging-start').onclick=()=>{if($('imaging-start').disabled)return;sessionAction({action:'start_simulation',plan:selection(),workflow:$('imaging-run-kind').value,confirmed_simulation:true,request_id:newBrowserId()});};
+$('imaging-start').onclick=()=>{if(sharedSimulator||$('imaging-start').disabled)return;sessionAction({action:'start_simulation',plan:selection(),workflow:$('imaging-run-kind').value,confirmed_simulation:true,request_id:newBrowserId()});};
 $('imaging-pause').onclick=()=>{const s=snapshot?.session;if(s)sessionAction({action:['paused','pause_pending'].includes(s.state)?'resume':'pause',session_id:s.id});};
 $('imaging-stop').onclick=()=>{const s=snapshot?.session;if(s)sessionAction({action:'stop',session_id:s.id});};
 async function hardwareAction(body){
@@ -397,6 +399,19 @@ async function refresh(){
  await Promise.allSettled(tasks);
 }
 async function start(){
+ api('/api/observe/v1').then(state=>{
+  sharedSimulator=state.operating_context?.mode==='simulator';
+  if(!sharedSimulator)return;
+  $('imaging-source').value='simulation';
+  $('imaging-source').disabled=true;
+  changeMode();
+  if(document.body.dataset.task!=='images'){
+   put('imaging-source-note','The shared virtual telescope is operated from Observe and Workbench.');
+   $('imaging-source-note').append(document.createTextNode(' '),Object.assign(node('a','Open Observe'),{href:'/observe'}));
+  }
+  updateButtons();
+ }).catch(()=>{});
+
  refresh();changeMode();refreshHistory();api('/api/settings/v1').then(data=>installPlannerPresence(data.config,data.csrf_token)).catch(()=>{});const params=new URLSearchParams(location.search);let id=params.get('target');
  if(params.has('plan')||params.has('entry'))try{
   const context=await loadPlanContext(api,params);id=context.item.target_id;guideOrigin={planId:context.plan.id,entryId:context.item.id,targetId:context.item.target_id};

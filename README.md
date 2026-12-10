@@ -37,7 +37,7 @@ No two observers are alike. Choose a theme, reveal its cinematic background with
 
 Asterielle works with measured astronomical pixels. It registers and integrates exposures while keeping source frames separate from the displayed image. Revisit your observations in **Sessions & Images**, arrange independent **Picture Frames**, and export scientific FITS data or presentation JPEG and PNG products where available.
 
-**Recorded Sky** lets you explore processing with genuine archived exposures. **Simulator** is available for exploring the interface without a telescope. It displays a global **Simulator active** indicator and an **Exit Simulator** control.
+**Recorded Sky** replays genuine archived exposures. **Holodeck** lets you choose a virtual telescope and site, steer through terrestrial views and complete a synthetic observation without hardware. [Explore Holodeck](docs/holodeck.md)
 
 ## Unpack. Launch. Observe.
 
@@ -47,7 +47,7 @@ Choose **Find my telescope**, then **Connect**, or choose **Try Simulator** to e
 
 ## An early release, an open invitation
 
-**v0.1.0-alpha.1.2** brings connection, arm control, the proportional joystick, focus, filter and camera preview together in Workbench. Equipment displays shared mount and camera readings and separates telescope storage, when the image share is available, from observatory storage. Closing the arm ends active preview automatically. Preview refreshes with individual exposures.
+**v0.1.0-alpha.1.2.1** introduces Holodeck. Start with **Try Simulator**, then open **First Virtual Night** to choose a virtual observatory and take your first simulated exposures. [What’s new](docs/alpha-1.2.1.md) · [Changelog](CHANGELOG.md)
 
 The current credential-free workflow has been exercised indoors with the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Mechanical pointing, tracking initiation, acquisition, Abort and stow are distinct from optical verification. Earlier development builds recorded real-sky observations of the Cat’s Eye Nebula. The gallery shows completed Recorded Sky products from archived exposures.
 
@@ -55,7 +55,7 @@ Full real-sky qualification of the current release remains ongoing, including op
 
 Attend outdoor Alpha sessions and verify equipment clearance and closure.
 
-See [Alpha.1.2 release notes and limitations](docs/alpha-1.2.md) before observing. Other telescope models are not qualified by this release.
+See [release notes and limitations](docs/alpha-1.2.1.md) before observing. Other telescope models are not qualified by this release.
 
 Asterielle is independent and not affiliated with the telescope manufacturer. If you enjoy exploring new possibilities with your telescope, feedback, reproducible issue reports and contributions are welcome.
 Asterielle began development under the original working name OpenSeestar. The `openseestar` package retained within the source code is Asterielle's own original backend, not a separate upstream project.

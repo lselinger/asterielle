@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {imageProvenance} from '/picture-sources.js';
 import {pinPopover} from '/observatory-preferences.js';
 const preference = 'asterielle.picture-frame.v1';
 
@@ -15,6 +16,8 @@ export function recordedFrame(state, mode) {
 }
 
 export function observingFrame(state, mode) {
+  if (state?.source==='simulator' && state.virtual_optics && !state.stack_revision)
+    return '/api/preview/v1/frame/'+state.virtual_optics.id;
   if (state?.independent_stack)
     return recordedFrame(state,mode);
   if (state?.source === 'recorded') return recordedFrame(state, mode);
@@ -33,11 +36,7 @@ export function libraryFrame(state,mode) {
 
 export function imageIdentity(state) {
   if (!state?.id) return '';
-  const source = {
-    'archived-rehearsal':'Simulator · archived exposures', alpaca:'Onboard Alpaca', recorded:'Recorded Sky', telescope:'Native telescope', 'native-archive':'Native telescope',
-    indoor:'Indoor Hybrid', simulator:'Simulator', 'capture-archive':'Saved capture',
-    'exposure-archive':'Original exposure',
-  }[state.image_source||state.source];
+  const source = state.source==='indoor'?'Indoor Hybrid · emulated sky':imageProvenance(state).label;
   const outcome = state.recorded_outcome;
   const phase = outcome === 'completed' ? 'Completed' :
     outcome === 'failed' || state.phase === 'failed' ? 'Interrupted' :
@@ -48,6 +47,28 @@ export function imageIdentity(state) {
     state.phase === 'imaging' ? 'Active' : '';
   const target = state.observing_target?.name || state.name || state.filename;
   return [target, source, phase].filter(Boolean).join(' · ');
+}
+
+// Carry the origin in an ordinary image comment without changing its pixels.
+async function annotatePresentation(blob, label){
+  const comment=new TextEncoder().encode('Asterielle: '+label);
+  if(blob.type==='image/jpeg'){
+    const length=comment.length+2;
+    return new Blob([blob.slice(0,2),Uint8Array.of(255,254,length>>8,length&255),
+      comment,blob.slice(2)],{type:blob.type});
+  }
+  const text=new TextEncoder().encode('Description\0Asterielle: '+label);
+  const bytes=new Uint8Array(text.length+12), view=new DataView(bytes.buffer);
+  view.setUint32(0,text.length);
+  bytes.set([116,69,88,116],4); // PNG tEXt
+  bytes.set(text,8);
+  let crc=0xffffffff;
+  for(const value of bytes.subarray(4,-4)){
+    crc^=value;
+    for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+  }
+  view.setUint32(bytes.length-4,crc^0xffffffff);
+  return new Blob([blob.slice(0,33),bytes,blob.slice(33)],{type:blob.type});
 }
 
 export function temporaryImageColour(host, button) {
@@ -410,7 +431,7 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
       state?.source==='native-archive'?'native-display':'display';
     const date=supplied?null:state?.acquired||null;
     const tag=!supplied&&/^[a-f0-9]{32}$/.test(state?.id)?state.id.slice(0,8):null;
-    return [name||'Asterielle-image',date,tag,mode].filter(Boolean).join('-')+'.'+ext;
+    return [name||'Asterielle-image',imageProvenance(state).token,date,tag,mode].filter(Boolean).join('-')+'.'+ext;
   }
   function download(blob,name){
     const url=URL.createObjectURL(blob),link=make('a');
@@ -420,7 +441,10 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
   function presentation(type,ext){
     if(!current||desired!==published)return;
     const name=filename(ext);
-    canvas.toBlob(blob=>{if(blob)download(blob,name);},type,type==='image/jpeg' ? .95 : undefined);
+    const provenance=imageProvenance(state);
+    canvas.toBlob(async blob=>{
+      if(blob)download(provenance.token?await annotatePresentation(blob,provenance.label):blob,name);
+    },type,type==='image/jpeg' ? .95 : undefined);
   }
   function exportButton(label,fn){
     const button=make('button',label);

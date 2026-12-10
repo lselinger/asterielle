@@ -53,3 +53,15 @@ Red Night Vision dims the scene and tints the display. Saved images and scientif
 Choose a Workbench theme, then open **Appearance → Background treatment** and select **Illustrated · cinematic artwork**. Adjust **Panel opacity** to reveal the scene. Workbench saves your preferences separately for each theme.
 
 [Arrange your Workbench](workbench.md) · [Illustrated Quick Start](quick-start.md) · [Image credits](images/README.md) · [Alpha.1.2 release notes](alpha-1.2.md)
+
+## Holodeck virtual observatory
+
+Steer through three virtual sites and watch an observation come together. These screenshots show the simulator’s synthetic terrain, preview and Iris image. [Illustrated Holodeck guide](holodeck.md)
+
+![Wide Angle preview over the Saskatchewan prairie in Holodeck](images/holodeck-prairie.png)
+
+![Rocky coastal terrain in Holodeck](images/holodeck-coastal.png)
+
+![Desert ridges in Holodeck](images/holodeck-desert.png)
+
+![Iris simulation in progress with the observation stages and separate elapsed and simulated integration times](images/holodeck-iris.png)

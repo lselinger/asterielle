@@ -35,6 +35,38 @@ PRESERVE_LIMIT = 70  # One prior-image GET + eight independent fresh state GETs.
 SECONDS = 240
 
 
+def recover_camera_read(read, *, can_retry, notify):
+    """Repeat one verified read without ever replaying an exposure command."""
+    try:
+        return read()
+    except (TimeoutError, ConnectionError, AlpacaError) as error:
+        if isinstance(error, AlpacaError) and str(error) != 'truncated_response':
+            raise
+        if not can_retry():
+            raise
+        notify(camera_read_retry_attempted=True)
+        result = read()
+        notify(camera_read_retry_verified=True)
+        return result
+
+
+def recover_image_read(read, *, expected_identity, identity, ready, notify):
+    """Retry a transfer only while it still refers to the same completed exposure."""
+    try:
+        return read()
+    except (TimeoutError, ConnectionError):
+        if expected_identity is None or not ready():
+            raise
+        if identity() != expected_identity:
+            raise PreviewError('image_transfer_buffer_changed') from None
+        notify(image_transfer_retry_attempted=True)
+        pixels = read()
+        if identity() != expected_identity:
+            raise PreviewError('image_transfer_buffer_changed') from None
+        notify(image_transfer_retry_verified=True)
+        return pixels
+
+
 class PreviewInterrupted(Exception):
     """Yield a preview between exchanges before opening the shutter."""
 

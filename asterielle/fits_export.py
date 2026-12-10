@@ -35,6 +35,12 @@ def header(image,meta):
     cards=[card('SIMPLE',True),card('BITPIX',16),card('NAXIS',3 if image.channels==3 else 2),card('NAXIS1',image.width),
            card('NAXIS2',image.height),card('BSCALE',1),card('BZERO',32768),card('EXTEND',True),
            card('ORIGIN','OpenSeestar'),card('ORIGSRC',{'native_alpaca':'ALPACA','synthetic_fixture':'SYNTHETIC','archived_rehearsal':'ARCHIVED'}.get(meta.get('source'),'UNKNOWN'))]
+    if meta.get('source') == 'synthetic_fixture':
+        if meta.get('captured_at'):
+            cards.append(card('TIMESRC', 'SIMULATED'))
+        if meta.get('requested_exposure_seconds') is not None and meta.get('actual_exposure_seconds') is None:
+            cards.append(card('EXPSRC', 'SIMULATED'))
+            cards.append(card('EXPTIME', meta['requested_exposure_seconds'], 'Simulated exposure seconds'))
     if image.channels==3:
         cards.insert(5,card('NAXIS3',3));cards.extend([card('CTYPE3','RGB'),card('CORDER','RGB')])
     number=meta.get('camera')

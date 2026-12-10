@@ -6,12 +6,12 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from shutil import disk_usage
-import struct
 from threading import Event, RLock, Thread
 from time import monotonic
 from uuid import uuid4
 
 from .imaging import ACTIVE
+from .holodeck_observing import OBSERVING_FILTERS, SimulatedSky, observing_filter_key
 from .personal_targets import LocalLibrary
 from .settings import SettingsStore
 
@@ -41,7 +41,6 @@ class ImmediateObserving:
         self.steering_intent = None
         self.preview_interrupt = None
         self.preview_stow = None
-        self.synthetic_preview = None
         self.field_reference = None
         self.recorded_datasets = recorded_datasets or {}
         from .storage import Paths
@@ -50,6 +49,8 @@ class ImmediateObserving:
                               Paths.read(telescope.directory).data / 'recorded-sky')
         from .observatory_storage import ObservatoryStorage
         self.storage = ObservatoryStorage(telescope.directory, self.recorded_root)
+        self.virtual_root = Paths.read(telescope.directory).data / 'holodeck'
+        self.virtual_stow = False
         self.recorded_source = None
         self.recorded_previews = {}
         self.recorded_history = None
@@ -60,6 +61,8 @@ class ImmediateObserving:
             state = deepcopy(self.state)
             state['busy'] = bool(self.worker and self.worker.is_alive())
             state['camera_preview'] = self.camera_preview()
+            if isinstance(self.adapter, SimulatedSky) and self.adapter.camera_peer:
+                state['camera_readback_available'] = self.adapter.rig.camera_readback_available
             state['can_verify_field'] = bool(self.field_reference and self.field_reference[0] == state.get('id')
                                              and state['phase'] == 'stopped' and state['source'] in ('alpaca','recorded'))
             state['recovery_profile'] = None if state['source'] in ('simulator','recorded') else self.residual_mount()
@@ -101,16 +104,24 @@ class ImmediateObserving:
                             original_count=row['originals'], expected=row['expected'], acquired_at=row['date'],
                             replayable=bool(row['originals'] and row['expected']==row['originals']),
                             native_products=list(products), native_metadata=row.get('metadata',{})))
-            if self.recorded_history is None:
+            if self.telescope._context.saved['mode'] == 'simulator':
+                from .recorded_sky import history
+                state['recorded_history'] = history(self.product_root())
+            elif self.recorded_history is None:
                 from .recorded_sky import history
                 self.recorded_history = history(self.recorded_root)
-            if self.recorded_history:
+            if self.recorded_history and 'recorded_history' not in state:
                 state['recorded_history'] = deepcopy(self.recorded_history if all_recordings else self.recorded_history[:12])
             if self.recorded_source is not None and (state['source']=='recorded' or state.get('independent_stack')):
                 state['stats'] = dict(state.get('stats') or {}, **self.recorded_source.snapshot())
                 state['stats']['elapsed_seconds'] = round(monotonic() - self.recorded_started, 1)
 
-        state['operating_context'] = self.telescope.operating_context()
+            state['operating_context'] = self.telescope.operating_context()
+        if state['source'] == 'simulator':
+            report = state['operating_context'].get('simulator_telemetry')
+            state.update(tracking=report['tracking'], encoder_report=report['encoder'],
+                         mount_link='verified' if report['connected'] else 'checking',
+                         camera_link='verified' if report['connected'] and state.get('camera_readback_available',True) else 'checking')
         state['storage'] = self.storage_status(state.get('settings'))
         return state
 
@@ -166,6 +177,17 @@ class ImmediateObserving:
                 self.pulse_storage_at = monotonic()
             if self.pulse and self.state.get('source') != 'recorded' and self.state['phase'] != previous:
                 self.pulse.event(self.state['phase'], source=self.state.get('source'))
+
+    def observing_step(self, step, result):
+        with self.lock:
+            self.publish(observing_sequence={**(self.state.get('observing_sequence') or {}), step:result})
+
+    def interrupt_observing_step(self):
+        with self.lock:
+            sequence = self.state.get('observing_sequence')
+            if sequence:
+                self.publish(observing_sequence={step:'interrupted' if result=='active' else result
+                                                 for step,result in sequence.items()})
 
     def pulse_snapshot(self):
         if not self.lock.acquire(blocking=False):
@@ -248,6 +270,8 @@ class ImmediateObserving:
             'recover': {'profile_id', 'setup_confirmed'},
             'disconnect': set(),
             'operating_mode': {'mode'},
+            'simulator_environment': {'scenario','utc','charging'},
+            'simulator_wedge': set(),
             'simulator_profile': {'simulator_model','simulator_site'},
             'target': {'target_id'},
             'goto': {'setup_confirmed', 'settings'},
@@ -287,6 +311,12 @@ class ImmediateObserving:
         }.get(action, set())
         if action not in fields or set(value)-optional != fields[action] | {'action'}:
             raise ValueError('Choose a supported observing action.')
+        if action.startswith('field_') or action in ('simulator_environment','simulator_wedge'):
+            with self.lock:
+                if self.telescope._context.saved['mode'] == 'simulator':
+                    if self.closed:
+                        raise RuntimeError('The Simulator is shutting down.')
+                    return self.virtual_action(action, value, equipment_profile)
         if action == 'field_preview_save':
             from .alpaca_observing import AlpacaCamera
 
@@ -299,6 +329,8 @@ class ImmediateObserving:
             if self.closed:
                 raise RuntimeError('The observing service is shutting down.')
             busy = self.worker and self.worker.is_alive()
+            if action in ('simulator_environment','simulator_wedge'):
+                raise PermissionError('Enter Simulator to change the virtual environment.')
             if action == 'operating_mode':
                 return self.change_operating_mode(value['mode'], busy)
             if action == 'simulator_profile':
@@ -309,6 +341,8 @@ class ImmediateObserving:
                                                  simulator_site=value['simulator_site'])
                     if isinstance(self.adapter, SimulatedSky):
                         self.adapter.connect()
+                    self.publish(target=None, visibility=None, alignment=None, acquired_target=None,
+                                 camera_preview=None, terrestrial_snapshot=None)
                 return self.snapshot()
             if action in ('field_stow', 'field_close_arm') and busy and self.preview_interrupt is not None:
                 self.check_stow(value, equipment_profile)
@@ -575,10 +609,13 @@ class ImmediateObserving:
                     checks = self.recorded_root / 'pointing' / uuid4().hex
                     checks.mkdir(mode=0o700, parents=True)
                     verified = self.prepare_field(target, checks)
+                    if not verified:
+                        self.interrupt_observing_step()
                     self.publish(phase='ready' if verified else 'stopped', status=None)
 
                 self.publish(phase='preparing', status='Checking site and mount', error=None, commanded_target=None,
-                             verified_field_target=None, field_solution=None)
+                             observing_sequence=dict(slew='pending', centre='pending'),
+                             verified_field_target=None, field_solution=None, requested_filter=None, verified_filter=None)
                 self.start(point_field)
                 return self.snapshot()
             if action == 'field_capture':
@@ -611,6 +648,8 @@ class ImmediateObserving:
                 self.publish(target=target, error=None, **self.visibility(target))
                 return self.snapshot()
             if action == 'recover':
+                if self.telescope._context.saved['mode'] == 'simulator':
+                    raise PermissionError('Exit Simulator before recovering a physical telescope.')
                 key = self.residual_mount()
                 if (not key or value['profile_id']!=key or value['setup_confirmed'] is not True
                         or self.state['source']=='simulator'):
@@ -659,7 +698,7 @@ class ImmediateObserving:
                         from .alpaca_observing import AlpacaCamera
                         self.adapter = AlpacaCamera(self, key)
                         self.hardware_reserved.set()
-                self.publish(source=source, phase='connecting', error=None, status=None, tracking=None,
+                self.publish(source=source, phase='connecting', error=None, status=None, tracking=None, observing_sequence=None, requested_filter=None, recorded_products=None,
                              id=None, observing_target=None, commanded_target=None, pointing_evidence=None, field_simulated=False, stats=None, captures=[], preview_id=None, independent_stack=False, image_source=None, stow_evidence=None, arm_evidence=None, recorded_outcome=None,
                              native_session=None, stack_revision=None, storage_free_mib=None, storage_total_mib=None,
                              stack_ready=False,imaging_unlocked=False,filterwheel=None,focuser=None,encoder_report=None,terrestrial_snapshot=None,camera_preview=None,
@@ -680,12 +719,115 @@ class ImmediateObserving:
                     raise PermissionError('Confirm the physical setup and clear movement path before observing.')
                 settings = validate_settings(value['settings'], self.state.get('mount_mode'))
                 self.publish(id=uuid4().hex, phase='preparing', error=None, observing_target=target,
-                             settings=settings, stats=None, captures=[], preview_id=None,
-                             preview_kind=None, native_session=None, status=None, capture_evidence=None,
-                             archive_note=None, stack_revision=None, focus_evidence=None)
-                self.synthetic_preview = None
+                             requested_filter=settings['filter'], verified_filter=None,
+                             observing_sequence=dict(filter='active', deploy='pending', slew='pending', centre='pending',
+                                                     focus='pending' if action=='image' and settings['focus'] else 'skipped',
+                                                     capture='pending' if action=='image' else 'skipped',
+                                                     finish='pending' if action=='image' else 'skipped', stow='pending'),
+                             settings=settings, stats=None, captures=[], preview_id=None, independent_stack=self.state['source']=='simulator',
+                             preview_kind=None, native_session=None, status=None, capture_evidence=None, recorded_products=None, recorded_outcome=None,
+                             archive_note=None, stack_revision=None, focus_evidence=None, virtual_optics=None, field_solution=None,
+                             camera_read_retry_verified=None, image_transfer_retry_verified=None, simulated_recovery=None)
+                self.recorded_previews.clear()
                 self.start(self.run, action == 'image', target, settings)
             return self.snapshot()
+
+    def virtual_action(self, action, value, equipment_profile):
+        if equipment_profile not in (None, 'simulator'):
+            raise PermissionError('The Simulator cannot control physical equipment.')
+        rig = self.telescope._context.virtual
+        busy = bool(self.worker and self.worker.is_alive())
+        if action == 'simulator_environment':
+            if busy:
+                raise PermissionError('Stop the current operation before changing the virtual environment.')
+            if not isinstance(self.adapter, SimulatedSky) and self.state['source']:
+                raise PermissionError('Leave the current observing source before changing the virtual environment.')
+            rig.configure(value['scenario'], value['utc'], value['charging'])
+            self.publish(**self.visibility(self.state.get('target')))
+            return self.snapshot()
+        if not isinstance(self.adapter, SimulatedSky) or not rig.connected:
+            raise PermissionError('Connect Simulator from Observe or Workbench.')
+        previewing = self.state['phase'] in ('terrestrial_preview','snapshot')
+        if action.startswith('field_steering_') and (not busy or previewing):
+            return rig.steer(action.removeprefix('field_steering_'), value)
+        if action == 'field_stop_nudge':
+            with rig.lock:
+                rig.tick()
+                rig.intent = None
+        elif action == 'field_check':
+            pass
+        elif action == 'field_preview_stop':
+            if previewing:
+                self.stop.set()
+        elif action == 'field_abort':
+            self.stop.set()
+        elif action == 'field_stop_arm' and rig.arm_motion:
+            self.stop.set()
+        elif action in ('field_stow','field_close_arm') and previewing:
+            self.virtual_stow = True
+            self.publish(status='Stopping virtual preview before stowing')
+            self.stop.set()
+        elif action == 'field_preview_save':
+            frame = rig.frames.get(value['frame_id']) if type(value['frame_id']) is str else None
+            if frame is None:
+                raise ValueError('Choose a current virtual camera frame.')
+            return self.adapter.save(frame[0], frame[2])
+        elif busy and not (previewing and action=='field_accessory'):
+            raise RuntimeError('Wait for the current virtual operation or press Stop.')
+        elif action in ('field_open_arm','field_stow','field_close_arm'):
+            opened = action == 'field_open_arm'
+            self.publish(phase='deploying', status='Opening virtual arm' if opened else 'Stowing virtual arm')
+            self.start(self.adapter.arm, opened)
+        elif action in ('field_preview_start','field_snapshot'):
+            seconds, camera = value['seconds'], value.get('camera', 0)
+            if (type(seconds) not in (int,float) or not .01 <= seconds <= 30
+                    or type(camera) is not int or camera not in (0,1) or camera == 1 and not rig.wide):
+                raise ValueError('Choose a supported virtual camera and exposure.')
+            if rig.arm != 'deployed' or rig.tracking:
+                raise PermissionError('Deploy the virtual arm and stop tracking before starting preview.')
+            continuous = action == 'field_preview_start'
+            self.publish(phase='terrestrial_preview' if continuous else 'snapshot', error=None,
+                         camera_preview=dict(state='acquiring', frame_count=0, last_frame_at=None,
+                                             fresh_until=monotonic()+3, camera=camera, message='Synthetic camera'))
+            self.start(self.virtual_preview, seconds, camera, continuous)
+        elif action == 'simulator_wedge':
+            if rig.mount_mode!='EQ' or not self.state.get('alignment'):
+                raise PermissionError('Measure polar alignment before adjusting the virtual wedge.')
+            rig.tracking = False
+            rig.polar_error = (.3,-.2)
+            rig.wedge_adjusted = True
+            self.publish(alignment={**self.state['alignment'],'ready':False,'wedge_adjusted':True}, status='Virtual wedge adjusted · recheck alignment')
+        elif action == 'field_accessory':
+            kind, selection = value['kind'], value['selection']
+            from .holodeck import FILTERS
+
+            if kind == 'focuser' and type(selection) is int and abs(selection) <= 100:
+                rig.focus = min(1000, max(0, rig.focus + selection))
+            elif kind == 'filterwheel' and type(selection) is str and selection in FILTERS:
+                rig.filter = selection
+            elif kind == 'heater' and type(selection) is bool:
+                rig.heater = selection
+            elif (kind, selection) not in (('focuser',None), ('filterwheel',None)):
+                raise ValueError('Choose a supported virtual accessory operation.')
+        else:
+            raise PermissionError('Use the virtual equipment controls in Observe or Workbench.')
+        return self.snapshot()
+
+    def virtual_preview(self, seconds, camera, continuous):
+        try:
+            self.adapter.preview(seconds, camera, continuous=continuous)
+        finally:
+            with self.lock:
+                stow = self.virtual_stow
+                self.virtual_stow = False
+                if stow:
+                    self.stop.clear()
+                    self.publish(phase='deploying', status='Stowing virtual arm')
+            if stow:
+                self.adapter.arm(False)
+
+    def product_root(self):
+        return self.virtual_root / 'recorded-sky' if self.telescope._context.saved['mode'] == 'simulator' else self.recorded_root
 
     def save_telescope_site(self, zone):
         store = SettingsStore(self.telescope.directory)
@@ -714,12 +856,16 @@ class ImmediateObserving:
             return True
         verified = False
         try:
+            self.observing_step('slew', 'active')
             if not adapter.point(target):
                 return False
+            self.observing_step('slew', 'done')
+            self.observing_step('centre', 'active')
             self.publish(commanded_target=target)
             if not adapter.centre(target, checks):
                 return False
             self.publish(verified_field_target=target)
+            self.observing_step('centre', 'done')
             verified = True
             return True
         finally:
@@ -917,6 +1063,10 @@ class ImmediateObserving:
         self.publish(id=identifier, phase='preparing', observing_target=measured_target or {'name':name},
                      stats=None, error=None, captures=[], preview_id=None, stack_revision=None, focus_evidence=None, focus_samples=None,
                      recorded_outcome=None, recorded_products=[], field_solution=None, independent_stack=True, image_source='alpaca',
+                     requested_filter=None, verified_filter=None,
+                     observing_sequence=dict(slew='pending', centre='pending',
+                                             focus='pending' if autofocus else 'skipped', capture='pending',
+                                             finish='pending') if target else None,
                      dither_pulses=0, settings={'seconds':seconds,'count':count,'dither':dither},
                      status='Checking telephoto camera', preview_kind='Alpaca camera · independent integration')
         adapter = self.adapter
@@ -947,14 +1097,25 @@ class ImmediateObserving:
                     checks.mkdir(mode=0o700, parents=True)
                     if not self.prepare_field(target, checks):
                         raise ObservingCancelled()
+                    for verified in ('slew','centre'):
+                        self.observing_step(verified, 'done')
                     if autofocus:
+                        self.observing_step('focus','active')
                         self.publish(phase='focusing', status='Measuring stellar focus')
                         if not adapter.autofocus(target, checks):
                             raise ObservingCancelled()
+                        self.observing_step('focus','done')
+                    self.observing_step('capture','active')
                     label = target['name']
                     self.publish(phase='preparing', status='Checking telephoto camera', observing_target=target)
                 source = CameraSource(take, count or None, self.stop)
                 integrate(self, 'camera0-'+adapter.key, label, source, folder, provenance='alpaca')
+                if target:
+                    completed = (self.state.get('recorded_outcome') == 'completed'
+                                 and bool((self.state.get('stats') or {}).get('accepted')))
+                    self.observing_step('capture','done' if completed else 'interrupted')
+                    if completed:
+                        self.observing_step('finish','done')
             finally:
                 if (target or self.stop.is_set()) and adapter.tracked:
                     try:
@@ -989,8 +1150,9 @@ class ImmediateObserving:
         else:
             raise ValueError('Choose a configured recorded dataset.')
         session = uuid4().hex
-        self.recorded_root.mkdir(mode=0o700, exist_ok=True)
-        destination = self.recorded_root / session
+        root = self.product_root()
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        destination = root / session
         destination.mkdir(mode=0o700)
         self.recorded_started = monotonic()
         self.recorded_previews = {}
@@ -1060,8 +1222,10 @@ class ImmediateObserving:
                         raise RuntimeError('The current equipment reading is still finishing. Try again shortly.')
             task(*args)
         except ObservingCancelled:
+            self.interrupt_observing_step()
             self.publish(phase='stopped', status=None)
         except (OSError, ValueError, RuntimeError, PermissionError, TimeoutError) as error:
+            self.interrupt_observing_step()
             unsafe = self.adapter and self.adapter.unsafe()
             if task == self.connect and not unsafe and not (self.state.get('source')=='alpaca' and self.telescope._session.owned(self.adapter.record)):
                 self.adapter = None
@@ -1091,7 +1255,7 @@ class ImmediateObserving:
                 self.adapter.disconnect()
                 self.adapter = None
             self.state = dict(source=None, phase='disconnected', target=None, error=None)
-            self.synthetic_preview = None
+            self.recorded_previews.clear()
         return self.snapshot()
 
     def connect(self):
@@ -1117,6 +1281,19 @@ class ImmediateObserving:
         self.publish(source=None, phase='disconnected', status=None, tracking=None, arm=None, arm_evidence=None, acquired_target=None,
                      stack_ready=False,imaging_unlocked=False,mount_mode=None,native_mount_mode=None,alignment=None,level=None)
 
+    def apply_observing_filter(self, requested):
+        if requested is None:
+            return
+        self.check_stop()
+        self.observing_step('filter','active')
+        self.publish(status=f'Verifying {OBSERVING_FILTERS[requested]} observing filter', verified_filter=None)
+        wheel = self.adapter.apply_observing_filter(requested)
+        if observing_filter_key(wheel['name']) != requested:
+            raise RuntimeError('The requested observing filter could not be verified. Acquisition has stopped.')
+        self.publish(verified_filter=OBSERVING_FILTERS[requested], filterwheel=wheel)
+        self.observing_step('filter','done')
+        self.check_stop()
+
     def run(self, image, target, settings):
         if self.state.get('mount_mode')=='EQ':
             alignment=self.state.get('alignment') or {}
@@ -1124,6 +1301,7 @@ class ImmediateObserving:
             if not alignment.get('ready') or alignment.get('source')!=('native' if mode_source=='telescope' else 'emulated'):
                 raise PermissionError('Measure and verify EQ polar alignment before acquiring a target.')
         self.adapter.admit('image' if image else 'goto', settings)
+        self.apply_observing_filter(settings['filter'])
         self.check_stop()
         self.adapter.acquire(target, settings)
         self.check_stop()
@@ -1131,7 +1309,7 @@ class ImmediateObserving:
             self.publish(phase='acquired')
             return
         self.adapter.image(target, settings)
-        if not self.state.get('independent_stack'):
+        if self.state['source']=='simulator' or not self.state.get('independent_stack'):
             self.publish(phase='stopped', status=None)
 
     def check_stop(self):
@@ -1149,6 +1327,10 @@ class ImmediateObserving:
     def visibility(self, target):
         from .pointing_parameters import outdoor_geometry
 
+        if self.telescope._context.saved['mode'] == 'simulator':
+            geometry = self.telescope._context.virtual.geometry(target) if target else None
+            return dict(visibility={key: geometry[key] for key in ('altitude_degrees', 'azimuth_degrees',
+                        'sun_altitude_degrees', 'horizon_degrees')} if geometry else None)
         config, _ = SettingsStore(self.telescope.directory).read()
         site = next((site for site in config['sites'] if site['id'] == config['active_site_id']), None)
         if not site or not target:
@@ -1165,8 +1347,6 @@ class ImmediateObserving:
             if self.state['source']=='recorded' or self.state.get('independent_stack'):
                 rendered = self.recorded_previews.get(revision or str(self.state.get('stack_revision')))
                 return (rendered[mode], 'image/jpeg') if rendered else None
-            if self.state['source']=='simulator' and self.synthetic_preview:
-                return self.synthetic_preview, 'image/png'
             return None
 
     def shutdown(self):
@@ -1190,107 +1370,6 @@ def validate_settings(settings, mode=None):
             any(type(settings[key]) is not bool for key in ('focus', 'save_subs'))):
         raise ValueError('Choose a supported exposure, filter and integration goal.')
     return deepcopy(settings)
-
-
-class SimulatedSky:
-    def __init__(self, observation):
-        self.observation = observation
-        self.target = None
-
-    def admit(self, action, settings):
-        snapshot = self.observation.imaging.snapshot()
-        if (snapshot.get('session') or {}).get('state') in ACTIVE:
-            raise RuntimeError('Stop the other Simulator capture first.')
-
-    def connect(self):
-        context = self.observation.telescope.operating_context()
-        self.observation.publish(evidence='Simulator · synthetic sky and camera', mount_mode='Alt/Az',
-                                 simulator_model=context['simulator_name'])
-
-    def set_mount_mode(self, mode):
-        self.target=None
-        self.observation.publish(mount_mode=mode,tracking=False)
-
-    def align(self, recheck):
-        rehearse_alignment(self.observation,recheck)
-
-    def disconnect(self):
-        self.target = None
-
-    def unsafe(self):
-        return False
-
-    def acquire(self, target, settings):
-        o = self.observation
-        if self.target == target['id']:
-            return
-        o.publish(phase='acquiring', tracking=False, acquired_target=None)
-        o.stop.wait(.65)
-        o.check_stop()
-        self.target = target['id']
-        o.publish(acquired_target=self.target, tracking=True, acquisition_evidence='Simulated centring and tracking')
-
-    def image(self, target, settings):
-        o = self.observation
-        if settings['focus']:
-            o.publish(phase='focusing')
-            o.stop.wait(.35)
-            o.check_stop()
-        o.publish(phase='imaging', preview_kind='Simulated stack · synthetic samples')
-        captures = []
-        stack = SyntheticStack(o)
-        seconds = settings['seconds']
-        required = (settings['minutes'] * 60 + seconds - 1) // seconds if settings['minutes'] else None
-        while not o.stop.is_set() and (required is None or len(captures) < required):
-            plan = dict(mode='deep_sky', target_id=target['id'], camera=0, duration_seconds=seconds,
-                        gain=None, count=min(12, required-len(captures)) if required else 12)
-            # Reuse the normal simulator's validation and original FITS export path.
-            session = o.imaging.action(dict(action='start_simulation', plan=plan, request_id=str(uuid4()),
-                                            confirmed_simulation=True), observing_rehearsal=True)['session']
-            while session['state'] in ACTIVE:
-                if o.stop.wait(.2) and session['state'] != 'stopping':
-                    o.imaging.action(dict(action='stop', session_id=session['id']))
-                session = o.imaging.snapshot()['session']
-                saved = captures + session['captures']
-                if saved:
-                    stack.update(saved, seconds)
-            captures.extend(session['captures'])
-            if session['state'] not in ('complete', 'stopped'):
-                raise RuntimeError(session['error'] or 'Simulator capture did not finish.')
-
-
-class SyntheticStack:
-    """A fixture-only mean preview. The source rasters remain separate originals."""
-
-    def __init__(self, observation):
-        from .captures import CaptureStore
-
-        self.observation = observation
-        self.store = CaptureStore(observation.telescope.directory)
-        self.samples = [0]*(128*96)
-        self.count = 0
-
-    def update(self, saved, seconds):
-        if len(saved)==self.count:
-            return
-        from .preview import Pixels, display_png
-
-        with self.store.root() as directory:
-            for capture in saved[self.count:]:
-                image, metadata = self.store.image(directory, capture['id'])
-                if ((image.width, image.height, image.channels, image.element.format)!=(128,96,1,'<H')
-                        or metadata.get('source')!='synthetic_fixture'):
-                    raise RuntimeError('Simulator attempted to use a non-synthetic image.')
-                for index, (value,) in enumerate(struct.iter_unpack('<H', image.data)):
-                    self.samples[index] += value
-        self.count = len(saved)
-        values = struct.pack('<12288H', *(value//self.count for value in self.samples))
-        png = display_png(Pixels(128,96,memoryview(values),struct.Struct('<H')), lambda:None)
-        o = self.observation
-        with o.lock:
-            o.synthetic_preview = png
-            o.publish(captures=saved[-24:], stack_revision=self.count,
-                      stats=dict(accepted=self.count, rejected=0, integration_seconds=self.count*seconds))
 
 
 def rehearse_alignment(observation, recheck):

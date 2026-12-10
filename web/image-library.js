@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {imageProvenance} from '/picture-sources.js';
 import {cameraLabel} from '/observatory-preferences.js';
 import {withSavedImageRead} from '/existing-preview.js';
 /* Inventory presentation only. Reuse verified preview GETs, never processing actions. */
@@ -8,8 +9,8 @@ const id=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
 export function retainedReport(s){return s.product?.processing||(s.product_current&&s.processing?.sha256===s.product?.sha256?s.processing:null);}
 function provenance(s,kind){
  const sources=kind==='capture'?[s.source]:s.input_sources||[];
- if(s.source==='synthetic_fixture'||sources.includes('synthetic_fixture'))return sources.some(v=>v!=='synthetic_fixture')?'MIXED INPUTS · INCLUDES SYNTHETIC':'SYNTHETIC · NOT A TELESCOPE OBSERVATION';
- return sources.length&&sources.every(v=>v==='native_alpaca')?'RECORDED TELESCOPE INPUT':'SOURCE NOT FULLY RECORDED';
+ if(s.source==='synthetic_fixture'||sources.includes('synthetic_fixture'))return sources.some(v=>v!=='synthetic_fixture')?'MIXED INPUTS · INCLUDES SYNTHETIC':imageProvenance('synthetic_fixture').label;
+ return sources.length&&sources.every(v=>v==='native_alpaca')?imageProvenance('alpaca').label:'SOURCE NOT FULLY RECORDED';
 }
 function dateLabel(item,kind){
  const value=kind==='session'?item.created_at:item.captured_at||item.received_at||item.saved_at;

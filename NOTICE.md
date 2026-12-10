@@ -11,6 +11,8 @@ Copyright (c) 2026 Lonny Selinger. Asterielle application source is available un
 
 - The nine cinematic and shared-page environment illustrations bundled by Asterielle are decorative scenes created for Asterielle with generative tools. Any rights the project holds in those illustrations are offered under the application license where copyright applies. Copyright eligibility may vary with the work and jurisdiction. They depict fictional environments and do not represent observations or telemetry.
 
+- Holodeck’s prairie, coastal and desert panoramas were generated for Asterielle with OpenAI ImageGen and prepared as local virtual terrain. They depict fictional locations and supply no scientific or physical equipment evidence. Any rights the project holds are offered with the application under its license where copyright applies. See [Holodeck](docs/holodeck.md) for how the scenery is used.
+
 ## Original astrophotography and documentation
 
 Original astrophotography credited to Lonny Selinger is distinct from application artwork. Original exposures, masters and unreleased datasets remain private unless separately authorized for distribution.

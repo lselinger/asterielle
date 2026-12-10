@@ -386,11 +386,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.server.telescopes
 
     def captures(self):
+        telescope = self.telescopes()
+        simulated = telescope._context.saved['mode'] == 'simulator'
+        directory = self.immediate_observing().virtual_root if simulated else self.settings().directory
+        name = 'virtual_captures' if simulated else 'captures'
         with TELESCOPE_SERVICE_LOCK:
-            if not hasattr(self.server,'captures'):
+            if not hasattr(self.server, name):
                 from .captures import CaptureStore
-                self.server.captures=CaptureStore(self.settings().directory)
-            return self.server.captures
+                setattr(self.server, name, CaptureStore(directory))
+            return getattr(self.server, name)
 
     def local_imaging_lock(self):
         with TELESCOPE_SERVICE_LOCK:
@@ -418,11 +422,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.server.immediate_observing
 
     def imaging_sessions(self):
+        simulated = self.telescopes()._context.saved['mode'] == 'simulator'
+        directory = self.immediate_observing().virtual_root if simulated else self.settings().directory
+        name = 'virtual_imaging_sessions' if simulated else 'imaging_sessions'
         with TELESCOPE_SERVICE_LOCK:
-            if not hasattr(self.server,'imaging_sessions'):
+            if not hasattr(self.server, name):
                 from .imaging_sessions import SessionEngine
-                self.server.imaging_sessions=SessionEngine(self.settings().directory)
-            return self.server.imaging_sessions
+                setattr(self.server, name, SessionEngine(directory))
+            return getattr(self.server, name)
 
     def scientific_displays(self):
         with TELESCOPE_SERVICE_LOCK:
@@ -523,7 +530,7 @@ class Handler(BaseHTTPRequestHandler):
         from .recorded_sky import open_registered, original_name, original_names, original_preview, session_originals
 
         try:
-            folder = session_originals(self.immediate_observing().recorded_root / session)
+            folder = session_originals(self.immediate_observing().product_root() / session)
             query = parse_qs(url.query, max_num_fields=1, strict_parsing=True)
             if kind == 'originals' and not query:
                 self.reply(200, {'originals': original_names(folder)})
@@ -617,7 +624,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(404, {'error':'Recorded stack product unavailable.'})
                 return
             filename, mime = PRODUCTS[kind]
-            folder = self.immediate_observing().recorded_root / session
+            folder = self.immediate_observing().product_root() / session
             try:
                 if not (folder / 'session.json').is_file():
                     raise FileNotFoundError()
@@ -788,7 +795,7 @@ class Handler(BaseHTTPRequestHandler):
             if (url.query in ('', 'resolution=native') and url.path=='/api/preview/v1/frame/'+identifier
                     and len(identifier)==32 and all(c in '0123456789abcdef' for c in identifier)):
                 service = self.telescopes()
-                png = (service._acquisition.native_preview(identifier) if url.query
+                png = (service._acquisition.native_preview(identifier) if url.query and service._context.saved['mode'] != 'simulator'
                        else service.preview_bytes(identifier))
                 if png is not None:
                     self.reply(200,png,'image/png');return
@@ -1131,6 +1138,9 @@ class Handler(BaseHTTPRequestHandler):
                     if not profile:raise ValueError('Choose a remembered Alpaca telescope')
                     from .imaging import review
                     self.reply(200,dict(review=review(value['plan'],profile['hardware_capabilities'],max_frames=8640,directory=self.settings().directory),source='cached_device_readings',hardware_execution_enabled=False));return
+                if (value.get('action') != 'review' and
+                        self.telescopes()._context.saved['mode'] == 'simulator'):
+                    raise RuntimeError('Use Observe or Workbench to operate the shared Simulator.')
                 with self.local_imaging_lock():self.reply(200,self.imaging().action(value))
             except SyntheticOnlyError:self.reply(403,{'error':'Only an explicitly synthetic observing workflow is permitted'})
             except (ValueError,UnicodeError,TypeError,KeyError,AttributeError,RecursionError) as error:self.reply(400,{'error':'Invalid imaging plan or action: '+str(error)[:240]})
@@ -1525,7 +1535,10 @@ def main():
             WIRE.enabled = False
             if hasattr(server,'immediate_observing'):server.immediate_observing.shutdown()
             if hasattr(server,'imaging'):server.imaging.shutdown()
-            if hasattr(server,'imaging_sessions'):server.imaging_sessions.shutdown()
+            for name in ('imaging_sessions', 'virtual_imaging_sessions'):
+                sessions = getattr(server, name, None)
+                if sessions is not None:
+                    sessions.shutdown()
             if hasattr(server,"telescopes"):server.telescopes.shutdown()
 
 

@@ -24,11 +24,11 @@ class ObservatoryHUD:
     def snapshot(self, service, context=None):
         now = datetime.now(timezone.utc)
         if context and context['mode'] == 'simulator':
-            observe = getattr(service, 'immediate_observing', None)
-            sim = observe.state if observe and observe.state.get('source') == 'simulator' else {}
-            phase = sim.get('phase')
-            return dict(connection='Simulator', arm=None, mount=None, battery=context['simulator_telemetry']['battery_percent'],
-                        tracking=sim.get('tracking'), camera='Simulated exposure' if phase=='imaging' else 'Simulated camera idle',
+            simulated = context['simulator_telemetry']
+            return dict(connection='Simulator', arm=simulated['arm'], mount=(
+                        'Moving' if simulated['encoder']['slewing'] else 'Stationary'),
+                        battery=simulated['battery_percent'], tracking=simulated['tracking'],
+                        camera='Camera '+simulated['camera_state'].lower(),
                         activity=context['simulator_name']+' · '+context['simulated_site']['name'],
                         history=[], operating_context=context)
         key = service._store['selected_id']

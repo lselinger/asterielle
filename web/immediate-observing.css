@@ -68,3 +68,20 @@ html:has(body.observe-page) {scrollbar-gutter:stable}
 #observe-pulse-move {cursor:grab}
 #observe-pulse-resize {justify-self:end; cursor:nwse-resize; min-width:44px; min-height:34px}
 #observe-pulse-content {min-height:0; overflow:auto; overscroll-behavior:contain}
+
+#observe-virtual-optics {margin:.5rem 0;text-align:center}
+#observe-virtual-optics img {max-height:200px;object-fit:contain}
+#observe-virtual-optics figcaption {font-size:.8rem}
+
+.observe-virtual-guide {padding:.65rem .9rem;border-radius:.65rem;background:var(--surface-inset,#091521)}
+.observe-virtual-guide li+li {margin-top:.35rem}
+.observe-sequence {display:flex;flex-wrap:wrap;gap:.35rem;margin:.65rem 0;padding:0;list-style:none}
+.observe-sequence li {display:flex;align-items:center;gap:.3rem;padding:.29rem .54rem;font-size:.79rem;
+ border:1px solid var(--line);border-radius:.45rem;background:var(--surface-inset,#091521)}
+.observe-sequence li[data-result=active] {border-color:var(--accent);color:var(--accent)}
+.observe-sequence li[data-result=done] span {color:var(--success,#77d4a4)}
+.observe-sequence li[data-result=interrupted] span {color:var(--warn,#ffb67c)}
+#observe-session-clock,#observe-session-settings {font-variant-numeric:tabular-nums}
+#observe-picture.observe-sequence-view {width:auto;margin-block:.5rem}
+#observe-picture.observe-sequence-view .picture-stage {height:clamp(15rem,40dvh,36rem);aspect-ratio:auto!important}
+#observe-virtual-optics {text-align:start;margin:.55rem 0}
