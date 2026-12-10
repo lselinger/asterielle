@@ -235,7 +235,7 @@ def write_archive(stage, archive, timestamp):
 def build(args):
     revision = git('rev-parse', '--verify', f'{args.revision}^{{commit}}').decode().strip()
     if args.public_version:
-        if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+(?:\.[0-9]+)?', args.public_version):
+        if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+(?:\.[0-9]+){0,2}', args.public_version):
             raise ValueError('Use an explicit Alpha release version')
         # Build public artifacts only from the clean release repository tree.
         roots = git('rev-list', '--max-parents=0', revision).decode().splitlines()
