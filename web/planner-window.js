@@ -89,12 +89,13 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
     }catch(error){if(token===solarToken){$('solar-status').textContent=`Solar events unavailable: ${error.message}. Custom windows remain editable.`;}}
     finally{if(token===solarToken){$('refresh-solar').disabled=false;onChange();}}
   }
-  async function persist(proposal){
+  async function persist(proposal,{defaultOnly=false}={}){
     const site=getSite(),id=windowKey(),identity=loadedContext;
     if(!id||!canSave())return false;
     return withPlanWrite(()=>{
       if(id!==windowKey()||identity!==loadedContext||!canSave())return false;
       const current=readWindowIntent(id,site);
+      if(defaultOnly&&current)return false;
       if(JSON.stringify(current)!==JSON.stringify(savedIntent)&&JSON.stringify(current)!==JSON.stringify(proposal)){
         windowMessage('Window changed in another workspace. Your entered times are still here. Load the latest plan before saving again.',true);
         return false;
@@ -109,6 +110,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
   }
   function sync() {
     const identity=JSON.stringify([getPlanId(),getSite()]);
+    let initializeIntent=false;
     if(identity!==loadedContext){
       const simulated=Boolean(getSite()?.simulation_site);
       if(loadedContext&&(loadedPlan!==getPlanId()||loadedVirtual!==simulated)){
@@ -118,6 +120,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
       }
       loadedPlan=getPlanId();loadedVirtual=simulated;loadedContext=identity;
       const saved=savedIntent=readWindowIntent(windowKey(),getSite());
+      initializeIntent=!saved;
       if(saved){
         for(const [key,id] of Object.entries({date:'window-date',time:'window-time',end_time:'window-end',end_next_day:'window-next-day',fold:'window-fold',end_fold:'window-end-fold'}))
           $(id).value=saved[key]===undefined?'':String(saved[key]);
@@ -132,6 +135,9 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
     if(inputZone&&inputZone!==site.timezone){$('window-fold').value='';$('window-end-fold').value='';knownAmbiguity={start:false,end:false};}
     inputZone=site.timezone;
     if(dateAuto&&lastZone!==site.timezone){$('window-date').value=today(site.timezone);lastZone=site.timezone;}
+    // Retain a default for linked Capture views. Rendering may fill an empty slot,
+    // but only an explicit edit can replace a stored window.
+    if(initializeIntent)void persist(intent(),{defaultOnly:true});
     const next=key();
     if(next!==context){
       context=next;const token=++windowToken;pendingWindow?.abort();clearTimeout(timer);resolved=null;
