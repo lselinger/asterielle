@@ -62,7 +62,7 @@ export function createLiveDashboard(modeChanged) {
      placeExistingPreview(false);$('preview-tools').hidden=true;paintJourney(data,profile(),busy(),false);
      paintConsumer(profile());paintConsole(simulated,data,busy(),0,sendAction,false);return;
     }
-    write('workspace-mode-caption','Live Telescope · v0.1');
+    write('workspace-mode-caption','Live Telescope');
     const p=profile(),b=p?.dashboard?structuredClone(p.dashboard):null,link=b?.link;
     const elapsed=Math.max(0,(performance.now()-fetchedAt)/1000);
     const authority=describeOwnership(b,elapsed);

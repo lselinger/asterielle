@@ -60,6 +60,26 @@ class SolarTrack(Track):
         return alt[:,None]-np.array(list(THRESHOLDS.values()))
 
 
+def below_intervals(bounds, values, threshold):
+    """Combine adjacent event-grid spans below a geometric threshold."""
+    intervals = []
+    for a, b, below in zip(bounds[:-1], bounds[1:], values < threshold):
+        if below:
+            if intervals and abs(intervals[-1][1] - a) < .001:
+                intervals[-1][1] = float(b)
+            else:
+                intervals.append([float(a), float(b)])
+    return intervals
+
+
+def astronomical_darkness(track):
+    sun = SolarTrack(track.location.lat.deg, track.location.lon.deg, track.start,
+                     track.duration, track.location.height.to_value(u.m))
+    bounds, _ = sun.events()
+    alt, _ = sun.angles((bounds[:-1] + bounds[1:]) / 2)
+    return below_intervals(bounds, alt, THRESHOLDS['astronomical'])
+
+
 def solar_events(site,date):
     lat,lon,zone=site_inputs(site)
     start=local_instant(zone,date,'12:00')
@@ -103,12 +123,7 @@ def solar_events(site,date):
         else: state='offline_data_out_of_range'
         response['events'][dusk_name]=dusk
         response['events'][dawn_name]=dawn
-        below=[]
-        if valid:
-            for a,b,is_below in zip(bounds[:-1],bounds[1:],middle<threshold):
-                if is_below:
-                    if below and abs(below[-1][1]-a)<.001: below[-1][1]=float(b)
-                    else: below.append([float(a),float(b)])
+        below = below_intervals(bounds, middle, threshold) if valid else []
         response['thresholds'][name]={'altitude_degrees':threshold,'status':state,'crossings':crossings,
             'below_intervals':[{'start':stamp(start+timedelta(seconds=a),zone),
                                 'end':stamp(start+timedelta(seconds=b),zone)} for a,b in below]}

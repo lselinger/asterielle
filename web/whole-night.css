@@ -29,3 +29,316 @@ body:not([data-task=plan]) #whole-night-overview{display:none}.whole-night{scrol
 .whole-column-surface,.whole-column-label-surface,.whole-column-edge rect{touch-action:none}
 
 #whole-night-overview:focus{outline:none}
+
+/* Shared trajectory instrument and compact Planning Desk. */
+.whole-night,.trajectory-widget,.planning-desk {
+ --night-curve-0:#69dfcf;--night-curve-1:#fac477;--night-curve-2:#bda9ff;--night-curve-3:#f28eab;
+ --night-curve-4:#9bd077;--night-curve-5:#77bdff;--night-curve-6:#ef9c78;--night-curve-7:#a7d5cd;
+}
+:root[data-theme=red-night-vision] :is(.whole-night,.trajectory-widget,.planning-desk) {
+ --night-curve-0:#ff9186;--night-curve-1:#ff634e;--night-curve-2:#ffc0b5;--night-curve-3:#df644f;
+ --night-curve-4:#fda78f;--night-curve-5:#ff8265;--night-curve-6:#f3c3b2;--night-curve-7:#dd9c87;
+}
+.celestial-plot {display:block;width:100%;background:#060e18;border-radius:8px}
+:root[data-theme=red-night-vision] .celestial-plot{background:#170607}
+.celestial-plot text{fill:var(--text);font:12px var(--instrument-font,monospace)}
+.celestial-plot .whole-unknown-plot{fill:transparent}
+.celestial-plot .nt-grid{stroke:var(--border);opacity:.65}
+.trajectory-obstruction{fill:none;stroke:var(--error);stroke-width:5;stroke-dasharray:2 3;vector-effect:non-scaling-stroke}
+.trajectory-opportunity{position:absolute;top:2px;height:3px;background:var(--target-color);opacity:.72;pointer-events:none}
+.trajectory-selected{outline:1px solid var(--target-color,var(--accent));outline-offset:2px}
+.planning-desk{display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,24%);align-items:start;gap:14px}
+.planning-desk.expanded{grid-template-columns:minmax(0,1fr)}
+.planning-desk.expanded>.plan-column{display:none!important}
+.desk-tools{display:flex;align-items:flex-start;flex-wrap:wrap;gap:8px;margin:0 0 12px}
+.desk-tools>.progressive-panel{flex:0 0 auto;margin:0!important}
+.desk-tools>.progressive-panel[open]{flex:1 0 100%}
+.desk-tools summary{cursor:pointer}
+.planning-desk .whole-night,.planning-desk .plan-column{min-width:0}
+.planning-desk .whole-canvas{min-width:660px;padding:0 0 6px}
+.planning-desk .whole-scroll{margin-block:8px}
+.planning-desk .whole-review{margin-block:6px}
+.planning-desk .whole-entry{padding:8px 0}
+.planning-desk .plan-item{border-left:3px solid var(--target-color);padding:10px;min-width:0}
+.planning-desk .item-controls{gap:4px;flex-wrap:wrap}
+.planning-desk .item-controls button,.planning-desk .item-controls a{font-size:12px;padding:4px 7px}
+.trajectory-widget .whole-altitude-curve{stroke-width:2;vector-effect:non-scaling-stroke}
+.trajectory-now{stroke:var(--text);stroke-width:1;stroke-dasharray:3 4}
+.trajectory-orb{filter:drop-shadow(0 0 5px currentColor);stroke:var(--text);stroke-width:1}
+.trajectory-widget p{margin:5px 0}
+@media(max-width:1010px){.planning-desk{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.planning-desk .whole-canvas{min-width:590px}.desk-tools>details:not([open]){max-width:100%}}
+body.planner-app[data-task=plan] main{max-width:2240px}
+body.planner-app[data-task=plan] .page-heading{margin-block:10px}
+body.planner-app[data-task=plan] .page-heading h1{margin-block:0}
+.planning-desk .whole-night>.button-row,.planning-desk .whole-view-switch{margin-block:6px}
+.planning-desk .whole-summary{margin-block:6px}
+.planning-desk .whole-entry .button-row{margin-block:4px}
+.planning-desk .trajectory-focus{stroke-width:4}
+.whole-edit-tools summary{cursor:pointer}
+.trajectory-widget .celestial-plot text{font-size:17px}
+.trajectory-widget .trajectory-key{display:inline-block;padding-inline:5px;margin-inline:3px;border-bottom:2px solid var(--target-color)}
+.whole-toolbar{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.planning-desk .whole-toolbar .button-row,.planning-desk .whole-view-switch{margin-block:4px}
+.planning-desk .whole-night>.small{margin-block:4px}
+body.planner-app[data-task=plan] main{padding-top:12px}
+body.planner-app[data-task=plan] #planner-status{margin-block:6px 12px}
+.planning-desk .whole-options{margin-block:8px}
+
+/* Planning Desk instrument and its adjacent target readouts. */
+body.planner-app[data-task=plan] .page-heading h1{font-size:clamp(22px,2vw,31px)}
+body.planner-app[data-task=plan] #planner-status:not(.warning){background:none;border:0;padding:0;min-height:0;font-size:12px;color:var(--muted);margin-block:0 8px}
+body[data-task=plan] .desk-tool-drawer:not([hidden]){display:block}
+.desk-tool-drawer>summary{display:none}
+.desk-tool-drawer>.desk-tools{display:flex}
+.planning-desk .whole-night{padding:14px 18px}
+.planning-desk .panel-heading{margin-bottom:8px}
+.planning-desk .panel-heading h2{margin:0;font-size:20px}
+.planning-desk .panel-heading p{margin:3px 0 0}
+.planning-desk .whole-summary{gap:5px}
+.planning-desk .whole-summary>span{padding:6px 10px}
+.planning-desk .whole-summary strong{font-size:clamp(17px,1.3vw,24px);line-height:1.1}
+.planning-desk .whole-curve-legend{display:flex;gap:5px;margin:4px 0}
+.planning-desk .whole-curve-key{width:auto;min-height:32px;padding:3px 8px}
+.planning-desk .whole-altitude-chart{height:clamp(240px,29vh,320px)}
+.planning-desk .whole-lane{height:41px;margin:3px 0}
+.planning-desk .whole-block{top:5px;height:34px;line-height:1.1;padding:3px 20px}
+.planning-desk .whole-block .whole-edge{min-height:0}
+.planning-desk .whole-chart-readout{padding:4px 8px;margin:4px 0;font-size:11px}
+.planning-desk .whole-help,.planning-desk .whole-options{font-size:12px;color:var(--muted)}
+.planning-desk .plan-item{padding:8px 10px;background:var(--surface);margin:8px 0}
+.planning-desk .item-heading{display:flex;align-items:center}
+.planning-desk .item-heading h3{margin:0;font-size:15px}
+.planning-desk .plan-item p{margin:3px 0;font-size:12px}
+.card-allocation{color:var(--target-color);font-weight:700}
+.card-goal,.card-opportunity{color:var(--muted)}
+.card-warning{color:var(--warn);font-weight:bold}
+.desk-target-art button{width:85px;min-height:0;padding:0 3px;background:none;border:0}
+.desk-target-art img{width:45px;height:30px;object-fit:cover;border-radius:4px;vertical-align:middle}
+.desk-target-art small{display:block;font-size:8px;line-height:1.1;color:var(--muted)}
+.desk-target-art:empty{display:none}
+.trajectory-widget{display:flex;flex-direction:column;min-height:100%;gap:3px}
+.trajectory-controls{display:flex;gap:8px;align-items:center}
+.trajectory-controls select{flex:1;min-width:0}
+.trajectory-state{font-weight:700;border-inline-start:3px solid var(--active-color,var(--border));padding-inline-start:8px}
+.trajectory-integration{color:var(--muted);font-variant-numeric:tabular-nums}
+.trajectory-chart{flex:1;min-height:150px;display:flex}
+.trajectory-chart .celestial-plot{height:100%;min-height:150px}
+.trajectory-widget .trajectory-active{stroke-width:3.6}
+@media(max-width:700px){
+ body[data-task=plan] .desk-tool-drawer>summary{display:list-item;margin:4px 0 8px;cursor:pointer}
+ .desk-tool-drawer:not([open])>.desk-tools{display:none}
+ .planning-desk .whole-night{padding:8px}
+ .planning-desk .whole-curve-legend{flex-wrap:wrap}
+ .planning-desk .whole-canvas{min-width:540px}
+ .planning-desk .whole-toolbar{gap:1px 5px}
+ .planning-desk .whole-toolbar button{padding-inline:7px;font-size:11px}
+ .planning-desk .whole-altitude-chart{height:220px}
+ .planning-desk .whole-summary small{font-size:10px}
+}
+.desk-mobile-target{display:none}
+@media(max-width:700px){.desk-mobile-target{display:block;margin:4px 0;font-size:12px;font-weight:650}}
+.planning-desk .whole-lane .whole-block{padding-inline:11px}
+.planning-desk .whole-block .whole-edge{width:11px}
+.planning-desk .whole-block small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:9px}
+.planning-desk .whole-altitude-curve:not(.trajectory-focus){opacity:.75}
+@media(max-width:700px){
+ body.planner-app[data-task=plan] .page-heading .tag{display:none}
+ .planning-desk .whole-view-switch>button{flex:0 1 auto;min-height:34px}
+ .planning-desk .whole-actions button,.planning-desk .whole-curve-key{min-height:32px}
+ .planning-desk .whole-curve-key{font-size:10px!important;padding-inline:5px}
+ .planning-desk .whole-curve-key svg{width:16px}
+ .planning-desk .whole-toolbar{margin-block:0}
+ .planning-desk .whole-view-switch,.planning-desk .whole-toolbar .button-row{margin-block:2px}
+}
+
+/* Mission Control layout. The shared plot and Workbench widget keep their own geometry. */
+body.planner-app[data-task=plan] {
+ --desk-line:color-mix(in srgb,var(--accent) 43%,var(--border));
+ --desk-glass:color-mix(in srgb,var(--surface) var(--instrument-opacity,90%),transparent);
+}
+:root[data-theme=mission-control] body.planner-app[data-task=plan]{
+ --desk-line:color-mix(in srgb,#4eddfb 66%,var(--border));
+ --desk-glow:0 0 14px #30c9ed28,inset 0 1px 0 #92e8ff35;
+}
+.desk-identity{padding:0!important;border:0!important;background:none!important;box-shadow:none!important;margin:0 0 10px}
+.desk-identity.desk-identity-active{
+ position:relative;overflow:hidden;padding:12px 17px!important;border:1px solid var(--desk-line)!important;
+ border-radius:9px;background:linear-gradient(90deg,var(--surface) 12%,transparent 105%),var(--art,none) center 46%/cover,var(--surface)!important;
+ box-shadow:var(--desk-glow,none)!important;
+}
+body.planner-app[data-task=plan] .desk-identity .page-heading{margin:0}
+body.planner-app[data-task=plan] .desk-identity #planner-status{margin:3px 0 0}
+.desk-identity .desk-plan-identity{font-size:13px;margin:2px 0}
+.desk-identity:not(.desk-identity-active) .desk-plan-identity,.desk-plan-identity:empty{display:none}
+body.planner-app[data-task=plan] .desk-identity .page-heading .tag{display:none}
+.mission-desk{
+ display:grid;grid-template-columns:minmax(220px,19fr) minmax(0,57fr) minmax(200px,24fr);
+ grid-template-areas:"metrics metrics metrics" "targets trajectory sky" "controls controls controls";
+ align-items:stretch;gap:10px;
+}
+.desk-metrics{grid-area:metrics;min-width:0}
+.mission-desk #whole-night-overview{grid-area:trajectory}
+.mission-desk .plan-column{grid-area:targets;display:block!important}
+.desk-conditions{grid-area:sky;display:grid;gap:8px;align-content:start;min-width:0}
+.desk-controls{grid-area:controls;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:9px 12px!important}
+.mission-desk :is(.panel,.whole-summary){
+ border:1px solid var(--desk-line)!important;background:var(--desk-glass)!important;box-shadow:var(--desk-glow,0 6px 25px #0003)!important;
+ border-radius:8px;margin:0;
+}
+.mission-desk .whole-summary{grid-template-columns:repeat(5,minmax(0,1fr));gap:0;overflow:hidden}
+.mission-desk .whole-summary>span{
+ display:flex;align-items:center;gap:10px;padding:9px 12px;border-left:1px solid var(--desk-line);background:none;
+}
+.mission-desk .whole-summary>span:first-child{border-left:0}
+.desk-metric-glyph{
+ display:grid;place-items:center;border:1px solid var(--desk-line);background:color-mix(in srgb,var(--accent) 10%,transparent);
+ color:var(--accent);width:33px;height:33px;border-radius:8px;font-style:normal;font-size:20px;flex:none;
+}
+.desk-metric-glyph+span{min-width:0}
+.mission-desk .whole-summary small{display:block;line-height:1.25}
+.mission-desk .whole-summary strong{display:block;margin-top:4px;font-size:clamp(16px,1.25vw,23px)}
+.mission-desk h2{font-size:16px!important;margin:0}
+.mission-desk #whole-night-overview,.mission-desk .plan-column>.panel{padding:11px!important}
+.mission-desk .plan-column>.panel{height:100%}
+.mission-desk .plan-column .panel-heading{
+ display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:5px;margin:0 0 9px;
+}
+.mission-desk #plan-total{display:none}
+.mission-desk .plan-items{margin:0;padding:0}
+.mission-desk .plan-item{
+ display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;
+ list-style:none;border:1px solid color-mix(in srgb,var(--target-color) 48%,var(--border));
+ border-inline-start:3px solid var(--target-color);border-radius:7px;padding:8px;margin:6px 0;
+ background:color-mix(in srgb,var(--target-color) 6%,var(--surface));
+}
+.mission-desk .plan-item:has(.desk-target-art:empty){grid-template-columns:minmax(0,1fr)}
+.mission-desk .plan-item .desk-target-name{
+ padding:0;border:0;background:none;color:var(--target-color);font-size:14px;font-weight:700;min-height:26px;text-align:start;white-space:normal;
+}
+.mission-desk .plan-item .desk-target-name:hover{text-decoration:underline}
+.mission-desk .desk-target-art button{width:56px;padding:0;display:grid;gap:3px;justify-items:center}
+.mission-desk .desk-target-art img{width:54px;height:51px;border-radius:5px}
+.mission-desk .desk-target-art small{font-size:8px;overflow-wrap:anywhere}
+.mission-desk .desk-target-facts{min-width:0}
+.mission-desk .desk-target-facts p{font-size:11px;margin:2px 0;line-height:1.4}
+.mission-desk .desk-target-facts .card-allocation{font:650 12px var(--instrument-font,monospace)}
+.mission-desk .whole-toolbar{margin:0}
+.mission-desk .whole-view-switch{gap:4px;margin:3px 0}
+.mission-desk :is(.whole-view-switch button,.desk-tool-button,.whole-actions button,.whole-curve-key){min-height:32px;padding:4px 8px;font-size:12px}
+.mission-desk .whole-curve-legend{margin:3px 0 5px}
+.mission-desk .whole-curve-key svg{width:20px}
+.mission-desk .whole-scroll{margin:3px 0}
+.mission-desk .whole-altitude-chart{height:clamp(235px,33vh,360px)}
+.mission-desk .whole-schedule-rows{padding-bottom:3px}
+.mission-desk .desk-timeline-title{
+ margin:4px 0 2px;padding:2px 0;border-bottom:1px solid var(--desk-line);font-size:12px;color:var(--text);
+}
+.mission-desk .desk-lane-label{
+ position:absolute;inset-inline-end:100%;width:6.8%;padding-inline-end:3px;top:13px;color:var(--target-color);
+ overflow:hidden;text-overflow:ellipsis;text-align:end;white-space:nowrap;font-size:9px;
+}
+.mission-desk .whole-lane{height:36px;margin:2px 0}
+.mission-desk .whole-block{height:30px;top:4px;border-radius:4px}
+.mission-desk .whole-block small{line-height:10px}
+.mission-desk .whole-chart-readout{display:flex;flex-wrap:wrap;gap:2px 10px;min-height:23px;background:none;border:0}
+.mission-desk .whole-help{margin:2px 0}
+.mission-desk .desk-tool-glyph{color:var(--accent);margin-inline-end:6px;font-size:1.1em}
+.mission-desk .desk-readout{padding:10px 12px;min-width:0}
+.mission-desk .desk-readout h2{padding-bottom:5px;margin-bottom:7px;border-bottom:1px solid var(--desk-line)}
+.mission-desk .desk-readout>strong{display:block;font-size:13px}
+.mission-desk .desk-readout dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;margin:7px 0}
+.mission-desk .desk-readout dt,.mission-desk .desk-readout dd{font-size:11px;line-height:1.4;margin:0}
+.mission-desk .desk-readout dt{color:var(--muted)}
+.mission-desk .desk-readout dd{max-width:140px;text-align:end}
+.mission-desk .desk-readout small{display:block;margin:5px 0;font-size:11px;line-height:1.4}
+.desk-lunar{display:flex;gap:10px;align-items:center;color:var(--accent)}
+.desk-lunar strong{font-size:24px;line-height:1}
+.desk-lunar meter{width:min(100px,63%);height:11px;accent-color:var(--accent)}
+.mission-desk .desk-tools,.mission-desk .whole-actions{display:flex;flex-wrap:wrap;gap:5px;margin:0}
+.mission-desk [data-schedule-save]:enabled{color:var(--text);background:color-mix(in srgb,var(--accent) 20%,var(--surface));border-color:var(--accent)}
+.desk-dialog{width:min(820px,calc(100vw - 24px));max-height:calc(100dvh - 28px);padding:0 14px 14px;overflow:auto;border-radius:10px;color:var(--text);background:var(--surface);border:1px solid var(--control);box-shadow:0 15px 50px #0009}
+.desk-dialog::backdrop{background:#0208119c}
+.desk-dialog .desk-dialog-bar{position:sticky;top:0;z-index:2;display:flex;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;margin-bottom:8px;background:var(--surface);border-bottom:1px solid var(--border)}
+.desk-dialog-bar h2{margin:0;font-size:18px}
+.desk-dialog>.panel{margin:0;padding:12px;box-shadow:none}
+#desk-library,#desk-target-timeline{width:min(1080px,calc(100vw - 24px))}
+#desk-target-inspector .item-controls{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+@media(max-width:1130px){
+ .mission-desk{grid-template-columns:minmax(0,1fr) minmax(200px,32%);grid-template-areas:"metrics metrics" "trajectory targets" "controls controls" "sky sky"}
+ .desk-conditions{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .mission-desk .whole-summary>span{padding:7px;gap:5px}
+ .desk-metric-glyph{width:25px;height:25px;font-size:15px}
+}
+@media(max-width:760px){
+ .mission-desk{grid-template-columns:minmax(0,1fr);grid-template-areas:"metrics" "trajectory" "controls" "targets" "sky"}
+ .mission-desk .whole-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .mission-desk .whole-summary>span:nth-child(4){border-left:0}
+ .mission-desk .desk-conditions{grid-template-columns:minmax(0,1fr)}
+ .mission-desk .whole-altitude-chart{height:230px}
+ .desk-identity.desk-identity-active{padding:8px 10px!important}
+ .desk-identity .desk-plan-identity{font-size:11px}
+ .mission-desk .whole-chart-readout{min-height:0}
+}
+.mission-desk[hidden],.mission-desk [hidden],.desk-dialog [hidden]{display:none!important}
+.desk-identity.desk-identity-active{
+ background-image:linear-gradient(90deg,var(--surface) 4%,color-mix(in srgb,var(--surface) 88%,transparent) 49%,transparent 100%),var(--environment-sidebar-image,var(--art,none))!important;
+ background-position:center,center 44%!important;background-size:auto,cover!important;
+}
+.mission-desk #whole-night-overview>.panel-heading{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:3px 8px;margin-bottom:4px}
+.mission-desk .desk-block-length{font-size:10px;line-height:22px;text-align:center}
+.mission-desk .whole-block small{display:none}
+.mission-desk .whole-altitude-chart{height:clamp(230px,29vh,360px)}
+.desk-lunar meter::-webkit-meter-bar{background:var(--elevated);border-color:var(--border)}
+.desk-lunar meter::-webkit-meter-optimum-value{background:var(--accent)}
+@media(max-width:760px){.mission-desk .whole-altitude-chart{height:225px}}
+.desk-dialog{overscroll-behavior:contain}
+
+.desk-workspace-controls{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+body.planner-app .desk-workspace-controls :is(button,.button){min-height:34px;padding:5px 9px;font-size:12px}
+.desk-dialog-feedback:not([hidden]){padding:8px 10px;border-inline-start:3px solid var(--warn);color:var(--text);background:var(--elevated)}
+:root[data-theme] body.desk-standalone :is(.rail,.shell-header,.shell-notice){display:none!important}
+:root[data-theme] body.desk-standalone .workspace{margin-left:0!important}
+body.desk-standalone .workspace main{padding-inline:clamp(8px,2vw,24px)}
+@media(min-width:1000px){
+ body.desk-fitted .mission-desk{height:var(--desk-available,auto);grid-template-rows:auto minmax(0,1fr) auto}
+ body.desk-fitted .mission-desk :is(.plan-column,.desk-conditions,#whole-night-overview){min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+ body.desk-fitted .mission-desk .plan-column>.panel{height:auto;min-height:100%}
+ body.desk-fitted .mission-desk .whole-altitude-chart{height:clamp(140px,calc(var(--desk-available) - 400px),350px)}
+ body.desk-fitted .mission-desk .whole-lane{height:30px}
+ body.desk-fitted .mission-desk .whole-block{top:3px;height:25px}
+ body.desk-fitted .mission-desk .desk-block-length{line-height:17px}
+ body.desk-fitted .mission-desk .plan-item{padding-block:5px;margin-block:4px}
+ body.desk-fitted .mission-desk .desk-readout{padding:7px 9px}
+ body.desk-fitted .mission-desk .whole-chart-readout{padding-block:0;min-height:0}
+ body.desk-fitted .mission-desk .whole-help{margin:0}
+ body.desk-fitted .desk-identity.desk-identity-active{padding-block:6px!important}
+ body.desk-fitted .mission-desk .whole-summary>span{padding-block:5px}
+ body.desk-fitted .mission-desk .desk-controls{padding-block:5px!important}
+ body.desk-fitted[data-task=plan] main{padding-bottom:2px}
+}
+@media(min-width:1000px) and (max-height:820px){
+ body.desk-fitted .mission-desk .whole-altitude-chart{height:clamp(114px,calc(var(--desk-available) - 328px),270px)}
+ body.desk-fitted .mission-desk .whole-curve-key{min-height:26px}
+ body.desk-fitted .mission-desk .whole-chart-readout{max-height:28px;overflow:auto}
+ body.desk-fitted .mission-desk .desk-target-art small{max-height:26px;overflow:auto}
+ body.desk-fitted .mission-desk .desk-readout dl{margin-block:4px}
+ body.desk-fitted .mission-desk .whole-lane{height:28px}
+ body.desk-fitted .mission-desk .whole-block{height:23px}
+}
+@media(min-width:1000px){
+ body.desk-fitted #whole-night-overview{container-type:size}
+ body.desk-fitted .mission-desk .whole-altitude-chart{height:clamp(112px,calc(100cqh - 230px),350px)}
+}
+@media(min-width:1000px) and (max-height:820px){
+ /* The adjacent target cards provide the same colour key on short displays. */
+ body.desk-fitted .mission-desk .whole-curve-legend{display:none}
+ body.desk-fitted .mission-desk .whole-altitude-chart{height:clamp(125px,calc(100cqh - 212px),300px)}
+}
+@media(min-width:1000px) and (max-height:820px){
+ body.desk-fitted .mission-desk .whole-altitude-chart text{font-size:19px}
+}
+@media(min-width:1000px){body.desk-fitted .mission-desk .whole-canvas{min-width:440px}}
+.schedule-row-feedback p{margin:0 0 6px}
+.schedule-row-feedback details{margin-top:6px;font-size:12px}
+body.planner-app .whole-lane .whole-unscheduled{top:50%;transform:translateY(-50%);min-height:0;padding:1px 7px;line-height:1.5}

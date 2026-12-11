@@ -12,7 +12,8 @@ const requestedCamera=requestedView.get('view')==='camera'?'live-camera':'remote
 const standalone=openRemote&&requestedView.get('standalone')==='1';
 const identityReview=production||new URLSearchParams(location.search).has('identity'),weatherReview=new URLSearchParams(location.search).has('weather');
 const productionKey='openseestar.workbench.v1';
-const KEY=production?productionKey+'.equipment':BASE_KEY+(identityReview?'.identity-review':weatherReview?'.weather-review':'');
+const priorKey=production?productionKey+'.equipment':BASE_KEY+(identityReview?'.identity-review':weatherReview?'.weather-review':'');
+const KEY=priorKey+'.trajectory';
 const $=id=>document.getElementById(id),node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
 function canvasWidth(){
  const workbench=$('workbench');
@@ -22,7 +23,7 @@ function canvasWidth(){
 let considerActivePreview=true;
 const forWorkspace=state=>production?consolidateEquipment(state):state;
 let state=forWorkspace(defaults(Math.max(360,canvasWidth()-16))),savedLayout=false,legacyRaw=null,storageBlocked=false,storageMessage='',mockSelection=null,gesture=null,ignoreRailClick=null,frame=0,autoScroll=0;
-try{const raw=localStorage.getItem(KEY)||(production?localStorage.getItem(productionKey):null);if(raw){const value=JSON.parse(raw);state=forWorkspace(migrate(value,$('rows').clientWidth||1100));legacyRaw=value.version===1?raw:null;savedLayout=true;}}catch{storageBlocked=true;storageMessage='Saved layout could not be verified. It is preserved; Reset layout explicitly to start again.';}
+try{const raw=localStorage.getItem(KEY)||localStorage.getItem(priorKey)||(production?localStorage.getItem(productionKey):null);if(raw){const value=JSON.parse(raw);state=forWorkspace(migrate(value,$('rows').clientWidth||1100));legacyRaw=value.version===1?raw:null;savedLayout=true;}}catch{storageBlocked=true;storageMessage='Saved layout could not be verified. It is preserved; Reset layout explicitly to start again.';}
 if(production){state.notes='';state.theme=window.OpenSeestarTheme?.get()||state.theme;}
 if(openRemote&&state.status[requestedCamera]!=='shown')restore(state,requestedCamera);
 const requestedTool=production&&!standalone?(requestedView.get('tool')==='telescope'?'equipment':requestedView.get('tool')):null;

@@ -4,7 +4,7 @@ Your observatory can be as individual as the sky you choose to explore. Start wi
 
 ## Discover and plan
 
-Explore Sky and Catalogue bring offline target browsing and credited reference imagery together. Night Planner uses the bundled astronomical tables; predictions depend on the configured site and those tables. Night Choreographer supports saved plans, allocation and editing. Follow That Star provides guided hand-off and progress. A plan is not permission for unattended telescope motion.
+Explore Sky and Catalogue bring offline target browsing and credited reference imagery together. Night Planner uses the bundled astronomical tables; predictions depend on the configured site and those tables. Night Choreographer supports saved plans, allocation and editing. Follow That Star provides guided hand-off and progress. A plan is not permission for unattended telescope motion. [Nightfall planning guide](nightfall.md)
 
 ![Explore Sky results and credited reference art for a Rosette search](images/explore-sky.webp)
 

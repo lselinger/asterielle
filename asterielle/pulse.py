@@ -4,14 +4,11 @@
 
 from collections import deque
 from math import isfinite
-from pathlib import Path
 from threading import Condition, Thread
 from time import monotonic, time
-import json
 import platform
-import os
 
-from .branding import MILESTONE
+from .branding import build_metadata
 from .pulse_linux import LinuxSampler
 from .pulse_wire import WIRE
 
@@ -93,23 +90,12 @@ def rejection_event(reason):
     return 'frame-rejected'
 
 
-def runtime_version():
-    try:
-        candidate = json.loads((Path(__file__).resolve().parents[1]/'portable-release.json').read_text())['release']
-        if isinstance(candidate,str) and 7 <= len(candidate) <= 40 and all(c in '0123456789abcdef' for c in candidate):
-            return candidate
-    except (OSError, ValueError, KeyError, TypeError):
-        pass
-    candidate = os.environ.get('ASTERIELLE_BUILD', '')
-    return candidate if 7 <= len(candidate) <= 40 and all(c in '0123456789abcdef' for c in candidate) else None
-
-
 class Pulse:
     def __init__(self, server, directory, *, sampler=None):
         self.server = server
         self.sampler = sampler or LinuxSampler(directory)
         self.started = monotonic()
-        self.version = runtime_version()
+        self.milestone, self.version, self.version_label = build_metadata()
         self.condition = Condition()
         self.latest = {}
         self.events = deque(maxlen=EVENTS)
@@ -157,7 +143,7 @@ class Pulse:
             return dict(sample=self.latest, history=[row for row in self.samples if row['sample_id'] > since],
                         events=[row for row in self.events if row['sequence'] > after],
                         last_event=self.sequence, last_sample=self.sample_id, viewers=len(self.viewers),
-                        version=self.version, milestone=MILESTONE, architecture=platform.machine(),
+                        version=self.version, milestone=self.milestone, version_label=self.version_label, architecture=platform.machine(),
                         python=platform.python_version())
 
     def close(self):

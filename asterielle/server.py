@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from .branding import NAME, MILESTONE, identity as application_identity
+from .branding import NAME, build_metadata, identity as application_identity
 from .settings import SettingsStore, Conflict
 from . import catalogue
 from .simulator import SCENARIOS
@@ -187,6 +187,7 @@ ASSETS = {
     "/synthetic.svg": ("synthetic.svg", "image/svg+xml"),
     "/planner": ("planner.html", "text/html; charset=utf-8"),
     "/planner.js": ("planner.js", "text/javascript; charset=utf-8"),
+    "/celestial-trajectory.js": ("celestial-trajectory.js", "text/javascript; charset=utf-8"),
     "/whole-night.js": ("whole-night.js", "text/javascript; charset=utf-8"),
     "/whole-night.css": ("whole-night.css", "text/css; charset=utf-8"),
     "/night-timeline.js": ("night-timeline.js", "text/javascript; charset=utf-8"),
@@ -557,6 +558,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.guard():return
         url = urlsplit(self.path)
+        if url.path == '/api/application/v1' and not url.query:
+            self.reply(200, application_identity())
+            return
         if url.path == '/api/preservation/v1' and not url.query:
             self.reply(200,self.server.native_sync.snapshot()) if hasattr(self.server,'native_sync') else self.reply(503,{'error':'Native preservation unavailable.'})
             return
@@ -1366,7 +1370,7 @@ class ObservatoryHTTPServer(ThreadingHTTPServer):
 
 def argument_parser(*, prog=None):
     parser = argparse.ArgumentParser(prog=prog, description="Asterielle Observatory; localhost by default, guided authenticated LAN access and native Alpaca sessions")
-    parser.add_argument('--version',action='version',version=f'{NAME} {MILESTONE}')
+    parser.add_argument('--version',action='version',version=f'{NAME} {build_metadata()[2]}')
     parser.add_argument("--port", type=int, help="Override saved TCP port (1024–65535)")
     parser.add_argument('--bind',help='Override saved numeric local IPv4 address; default localhost')
     parser.add_argument('--allow-all-interfaces',action='store_true',help='Explicitly confirm --bind 0.0.0.0')

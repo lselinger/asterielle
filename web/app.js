@@ -71,7 +71,7 @@ function tag(id, label, warning = false) {
 
 function render(s) {
   text('operating-source','◌ Simulated view · no automatic telescope connection');
-  text('workspace-mode-caption','Simulator preview · v0.1');
+  text('workspace-mode-caption','Simulator preview');
   text('preview-provenance','SYNTHETIC');document.querySelector('.watermark').hidden=false;
   text('dashboard-control-note','Simulation only. No physical controls or schedule execution.');
   text('dashboard-footer-source','All telescope values and imagery are synthetic.');

@@ -34,7 +34,7 @@
         <div class="theme-control"><label for="theme-select">Theme</label><select id="theme-select" aria-describedby="theme-status"></select><p id="theme-status" class="small muted" role="status"></p></div>
       </header>
 
-      <div class="page-heading"><div><p class="eyebrow">A NIGHT WORTH PLANNING</p><h1>Night Planner</h1><p class="muted">Choose your targets. Shape your observing list.</p></div><span class="tag">SAVED ON THIS BROWSER</span></div>
+      <div class="page-heading"><div><h1>Planning Desk</h1></div><span class="tag">SAVED ON THIS BROWSER</span></div>
       <p id="planner-status" class="banner" role="status" aria-live="polite">Loading local catalogue and plans…</p>
       <div id="planner" hidden>
         <section class="panel plan-toolbar" aria-label="Plan workspace" data-frame="standard">
@@ -45,6 +45,7 @@
         <section class="panel visibility-panel" aria-labelledby="visibility-title" data-frame="feature">
           <div class="panel-heading"><div><p class="eyebrow">CALCULATED GEOMETRY · NO EXECUTION</p><h2 id="visibility-title">Observing window</h2></div><span class="tag">OFFLINE ASTRONOMY</span></div>
           <p id="visibility-site" class="small muted">Select an observing site for this plan.</p>
+          <label id="planner-virtual-location" hidden>Virtual observing site <select id="planner-virtual-site"></select></label>
           <div class="window-fields">
             <div><label for="window-date">Observing date</label><input id="window-date" data-guide-id="plan.window" type="date" required></div>
             <div><label for="window-time">Local start time</label><input id="window-time" type="time" value="20:00" required></div>
@@ -106,8 +107,8 @@
               <button type="button" id="clear-types">Clear type filters</button>
             </details>
             <div class="ranking-workflow"><p class="eyebrow">CALCULATE → RANK THIS PAGE</p><button id="calculate-page-visibility" data-calculate-visibility class="primary-action" type="button" aria-describedby="opportunity-help calculation-scope" disabled>Calculate visibility for this page</button></div>
-            <label for="opportunity-sort">Rank calculated targets on this page</label><select id="opportunity-sort" aria-describedby="opportunity-help" disabled><option value="catalogue">Catalogue order</option><option value="visibility_seconds">Visible duration</option><option value="longest_interval_seconds">Longest continuous interval</option><option value="peak_altitude_degrees">Peak altitude over session</option><option value="clear_dark">Longest clear + dark interval</option></select>
-            <label class="check-label opportunity-filter" id="opportunity-filter-label"><input type="checkbox" id="opportunities-only" aria-describedby="opportunity-help" disabled> Show qualifying opportunities on this page only</label>
+            <label for="opportunity-sort">Rank calculated targets on this page</label><select id="opportunity-sort" aria-describedby="opportunity-help" disabled><option value="catalogue">Catalogue order</option><option value="visibility_seconds">Visible duration</option><option value="longest_interval_seconds">Longest continuous interval</option><option value="peak_altitude_degrees">Peak altitude over session</option><option value="dark_total">Dark opportunity duration</option><option value="clear_dark">Longest clear + dark interval</option></select>
+            <label class="check-label opportunity-filter" id="opportunity-filter-label"><input type="checkbox" id="opportunities-only" aria-describedby="opportunity-help" disabled> Only targets with a dark opportunity on this page</label>
             <p id="opportunity-help" class="small muted" role="status">Calculate this target page to unlock opportunity sorting and filtering. Requires a valid site and observing window.</p>
             <details class="context-help"><summary>What does ranking a visibility window mean?</summary><p>A visibility window is time meeting your altitude and compass restrictions. First calculate the displayed target page, then rank its targets by total qualifying duration, longest interval or peak altitude. Peak is over the whole session. Other pages remain uncalculated; these values are not imaging-quality scores or permission to execute a plan.</p></details>
             <div id="catalogue-list" aria-live="polite" class="catalogue-list"></div>
@@ -129,10 +130,9 @@
               <div class="unavailable-note"><strong>Calculated geometry is not observing safety</strong><p>Calculate altitude and direction intervals using the observing-window controls. Solar boundaries are calculated separately. Moon separation, weather and obstructions remain unavailable. Catalogue centres may be approximate.</p></div>
             </section>
             <section class="panel" aria-labelledby="plan-title" data-frame="standard">
-              <div class="panel-heading"><div><p class="eyebrow">ORDERED INTENT, ON YOUR TERMS</p><h2 id="plan-title" data-guide-id="plan.heading" tabindex="-1">Observing list</h2></div><span id="plan-total" class="tag"></span></div>
+              <div class="panel-heading"><div><h2 id="plan-title" data-guide-id="plan.heading" tabindex="-1">Observing list</h2></div><span id="plan-total" class="tag"></span></div>
               <form id="rename-plan-form"><label for="plan-name">Plan name</label><div class="inline-fields"><input id="plan-name" required maxlength="100"><button type="submit">Rename</button></div></form>
-              <p class="small muted plan-disclaimer">Durations are your requested time allocations, not predicted observing windows. No plan will run. Do not enter credentials in notes.</p>
-              <button type="button" data-calculate-visibility data-plan-visibility>Check this plan</button><p class="small">Calculated geometry only. No horizon profile means obstruction clearance is unknown.</p><ol id="plan-items" data-guide-id="plan.entries" class="plan-items"></ol><p id="plan-empty" class="empty-state">Start with a target from the library. Your list stays here when you return.</p>
+              <ol id="plan-items" data-guide-id="plan.entries" class="plan-items"></ol><p id="plan-empty" class="empty-state">Start with a target from the library. Your list stays here when you return.</p>
             </section>
             <section class="panel" aria-labelledby="transfer-title" data-frame="standard">
               <div class="panel-heading"><div><p class="eyebrow">KEEP YOUR PLANS YOURS</p><h2 id="transfer-title" tabindex="-1">Import &amp; export</h2></div></div>

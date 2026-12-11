@@ -14,7 +14,7 @@ from threading import Lock
 
 import numpy as np
 from astropy import units as u
-from astropy.coordinates import AltAz, EarthLocation, FK5, ICRS, SkyCoord, get_body
+from astropy.coordinates import AltAz, EarthLocation, FK5, ICRS, SkyCoord, get_body, get_sun
 from astropy.time import Time
 from astropy.utils import iers
 
@@ -208,15 +208,24 @@ class Track:
                              for i in range(1, len(above)) if above[i] != above[i-1]]
         peaks, _ = self.angles(extrema)
         peak_index = int(np.argmax(peaks))
-        sample_times, moon = lunar
+        sample_times, moon, illumination = lunar
         target_sky = self.coord.transform_to(moon.frame)
         separation = target_sky.separation(moon).deg
         def stamp(seconds):
             instant = self.start + timedelta(seconds=float(seconds))
             return {'utc': instant.isoformat().replace('+00:00','Z'), 'local': instant.astimezone(zone).isoformat()}
+        events = [dict(stamp(t), kind=kind) for t, kind in horizon_crossings]
+        # The upper culmination is the local altitude maximum inside the window.
+        candidates = extrema[1:-1]
+        if candidates.size:
+            middle, _ = self.angles(candidates)
+            before, _ = self.angles(candidates - 0.5)
+            after, _ = self.angles(candidates + 0.5)
+            events.extend(dict(stamp(t), kind='transit') for t in candidates[(middle > before) & (middle >= after)])
         return {
             'horizon_state': 'above_throughout' if all(above) else 'below_throughout' if not any(above) else 'crosses_horizon',
-            'horizon_events': [dict(stamp(t), kind=kind) for t,kind in horizon_crossings],
+            'horizon_events': [event for event in events if event['kind'] != 'transit'],
+            'track_events': sorted(events, key=lambda event: event['utc']),
             'intervals': [{'start': stamp(a), 'end': stamp(b), 'duration_seconds': round(b-a, 2)} for a,b in intervals],
             'visibility_seconds': round(sum(b-a for a,b in intervals), 2),
             'longest_interval_seconds': round(max((b-a for a,b in intervals), default=0), 2),
@@ -224,17 +233,45 @@ class Track:
             'samples': [dict(stamp(t), altitude_degrees=round(float(h),5),
                              azimuth_degrees=None if abs(h-90)<1e-5 else round(float(z),5),
                              moon_altitude_degrees=round(float(m),5),
-                             moon_separation_degrees=round(float(sep),5))
-                        for t,h,z,m,sep in zip(sample_times, target_sky.alt.deg, target_sky.az.deg,
-                                               moon.alt.deg, separation)],
+                             moon_separation_degrees=round(float(sep),5),
+                             moon_azimuth_degrees=round(float(ma),5),
+                             moon_illumination_fraction=round(float(lit),5))
+                        for t,h,z,m,sep,ma,lit in zip(sample_times, target_sky.alt.deg, target_sky.az.deg,
+                                               moon.alt.deg, separation, moon.az.deg, illumination)],
             'boundary_tolerance_seconds': BOUNDARY_SECONDS,
         }
 
 
+def opportunity(track, zone, result, darkness):
+    """Expose reusable intervals and elapsed exposure ceilings, independent of scheduling."""
+    from .observing import stamp
+
+    obstruction = result.get('obstruction')
+    known = obstruction is not None and obstruction['clear_seconds'] is not None
+    rows = obstruction['intervals'] if known else result['intervals']
+    intervals = []
+    for row in rows:
+        if known and row['state'] != 'clear':
+            continue
+        first, last = ((datetime.fromisoformat(row[key]['utc']) - track.start).total_seconds()
+                       for key in ('start', 'end'))
+        for a, b in darkness:
+            left, right = max(first, a), min(last, b)
+            if right > left:
+                intervals.append(dict(start=stamp(track.start + timedelta(seconds=left), zone),
+                                      end=stamp(track.start + timedelta(seconds=right), zone),
+                                      duration_seconds=round(right-left, 2)))
+    return dict(clearance=(obstruction['profile_state'] if known else 'unknown'), intervals=intervals,
+                integration_ceiling_seconds=round(sum(i['duration_seconds'] for i in intervals), 2),
+                longest_interval_seconds=max((i['duration_seconds'] for i in intervals), default=0))
+
+
 def calculate(site, session, targets, *, horizon=None):
     lat, lon, zone, start, duration, minimum, sectors = session_inputs(site, session)
-    from .horizon import Horizon, assess
-    skyline = Horizon(horizon, site)
+    from .horizon import Horizon, assess, virtual_horizon
+    from .observing import astronomical_darkness, stamp
+    simulated = isinstance(horizon, dict) and set(horizon) == {'simulation_site'}
+    skyline = virtual_horizon(horizon['simulation_site'], site) if simulated else Horizon(horizon, site)
     if not isinstance(targets, list) or len(targets)>20 or any(not isinstance(t,dict) for t in targets):
         raise ValueError('At most 20 target records accepted')
     table, first, last, observed, info = offline_data()
@@ -244,7 +281,7 @@ def calculate(site, session, targets, *, horizon=None):
     data_status = 'observed' if max(mjds) <= observed else 'predicted'
     valid_data = min(mjds) >= first and max(mjds) < last
     results = []
-    lunar = None
+    lunar = darkness = None
     for target in targets:
         result = {'id': target.get('id'), 'status': 'calculated', 'position_quality': 'source_position',
                   'peak_altitude_degrees': None, 'peak_time': None, 'longest_interval_seconds': None}
@@ -270,14 +307,27 @@ def calculate(site, session, targets, *, horizon=None):
                 sample_times = np.linspace(0, duration, min(193, int(duration/300)+2))
                 frame = track.horizontal_frame(sample_times)
                 moon = get_body('moon', frame.obstime, frame.location, ephemeris='builtin')
-                lunar = sample_times, moon.transform_to(frame)
+                geocentric_moon = get_body('moon', frame.obstime, ephemeris='builtin')
+                sun = get_sun(frame.obstime)
+                elongation = geocentric_moon.separation(sun).rad
+                phase = np.arctan2(sun.distance * np.sin(elongation),
+                                   geocentric_moon.distance - sun.distance * np.cos(elongation))
+                lunar = sample_times, moon.transform_to(frame), (1 + np.cos(phase)) / 2
+                darkness = astronomical_darkness(track)
             result.update(track.result(zone, lunar))
             if horizon is not None:
                 result['obstruction'] = assess(track, zone, skyline, result['samples'])
+                if simulated:
+                    result['obstruction'].update(profile_state='simulated', source='holodeck_skyline',
+                                                 limitations='Conservative Holodeck skyline on a 5° grid. No real obstruction measurements.')
+            result['opportunity'] = opportunity(track, zone, result, darkness)
         results.append(result)
     return {
         'source': 'calculated', 'physical_control': False, 'targets': results,
         'start_utc': start.isoformat(), 'end_utc': (start+timedelta(seconds=duration)).isoformat(),
+        'astronomical_darkness': None if darkness is None else [
+            dict(start=stamp(start+timedelta(seconds=a),zone), end=stamp(start+timedelta(seconds=b),zone))
+            for a,b in darkness],
         'timezone': zone.key, 'data_status': data_status if valid_data else 'out_of_range',
         'prediction_uncertainty_limits': PREDICTION_LIMITS,
         'data_version': info['package_version'],
@@ -287,7 +337,7 @@ def calculate(site, session, targets, *, horizon=None):
         'data_valid_until_utc': Time(last,format='mjd').utc.isot,
         'assumptions': [f'Geometric altitude; no atmospheric refraction; site height {site.get("elevation_m",0)} m ({"provided" if "elevation_m" in site else "assumed"}); no terrain/horizon dip model.',
                         'J2000 catalogue positions interpreted as FK5 J2000; source centre accuracy is not independently qualified.',
-                        ('Target geometry plus user-entered skyline clearance; solar boundaries are separate; no weather or device-limit qualification.' if horizon is not None else 'Solar boundaries are separate; no weather or obstruction calculation.'),
-                        'Moon altitude and target separation use the built-in topocentric ephemeris at track sample times; lunar brightness and sky background are not estimated.',
+                        ('Darkness and skyline clearance are intersected. Weather and device limits were not evaluated.' if horizon is not None else 'Obstruction clearance is unknown without a skyline profile.'),
+                        'Moon position and target separation are topocentric. Illumination is the geocentric lit fraction; sky brightness is not estimated.',
                         'Pinned IERS predictions require finite reported UT1 uncertainty <=0.1 s, polar motion <=0.1 arcsec and unexpired leap data; no extrapolation/downloads. These are reported uncertainties, not hard accuracy guarantees.'],
     }

@@ -4,6 +4,8 @@ import {newBrowserId} from '/browser-id.js';
 // Plan intent, storage and reviewed UI handoff. Catalogue/geometry requests only; no device adapters or execution methods.
 export const STORAGE_KEY = 'openseestar.planner';
 export const BACKUP_KEY = `${STORAGE_KEY}.backup`;
+export const SELECTION_KEY='openseestar.planner.selected-target';
+export const withPlanWrite=job=>globalThis.navigator?.locks?navigator.locks.request(STORAGE_KEY,job):Promise.resolve().then(job);
 export const FORMAT = 'openseestar-night-planner';
 export const ASSIGNMENTS = Object.freeze({
   'demo-s30-pro': {label: 'Demo Observatory · S30 Pro', cameras: {tele: 'Synthetic telephoto'}},
@@ -199,17 +201,20 @@ export function validateLibraryManifest(data) {
 // Presentation only. Stored durations and exposure precision are unchanged.
 export function formatDuration(seconds){
  if(!Number.isFinite(seconds)||seconds<0)return 'Unavailable';
- const raw=String(seconds);if(seconds<60||raw.includes('e'))return `${raw} s`;
- const h=Math.floor(seconds/3600),m=Math.floor(seconds/60)%60,fraction=raw.split('.')[1],s=String(Math.floor(seconds)%60)+(fraction?'.'+fraction:'');
- return [h?`${h} h`:'',m?`${m} min`:'',Number(s)?`${s} s`:''].filter(Boolean).join(' ');
+ const milliseconds=Math.round(seconds*1000);
+ const h=Math.floor(milliseconds/3600000),m=Math.floor(milliseconds/60000)%60,s=(milliseconds%60000)/1000;
+ return [h?`${h} h`:'',m?`${m} min`:'',s||!h&&!m?`${s} s`:''].filter(Boolean).join(' ');
 }
 
 // Browser-local planning context only. Never execution permission or device state.
-const WINDOW_KEY='openseestar.observing-windows.v1';
-const signature=site=>JSON.stringify(site??null);
+export const WINDOW_KEY='openseestar.observing-windows.v1';
+const signature=site=>{
+ if(!site?.simulation_site)return JSON.stringify(site??null);
+ const {simulated_at,...location}=site;return JSON.stringify(location);
+};
 function windows(){try{const raw=localStorage.getItem(WINDOW_KEY);if(raw?.length>200000)return {};const v=JSON.parse(raw);return v?.version===1&&v.plans&&typeof v.plans==='object'?v.plans:{};}catch{return {};}}
 export function readWindowIntent(planId,site){const v=windows()[planId];return v&&v.site===signature(site)&&v.intent&&typeof v.intent==='object'?v.intent:null;}
-export function saveWindowIntent(planId,site,intent){if(!planId)return false;try{const plans=windows();plans[planId]={site:signature(site),intent};localStorage.setItem(WINDOW_KEY,JSON.stringify({version:1,plans:Object.fromEntries(Object.entries(plans).slice(-30))}));return true;}catch{/* Existing plans are never modified by optional window preferences. */return false;}}
+export function saveWindowIntent(planId,site,intent){if(!planId)return false;try{const plans=windows();const next={site:signature(site),intent};if(JSON.stringify(plans[planId])===JSON.stringify(next))return true;plans[planId]=next;localStorage.setItem(WINDOW_KEY,JSON.stringify({version:1,plans:Object.fromEntries(Object.entries(plans).slice(-30))}));return true;}catch{/* Existing plans are never modified by optional window preferences. */return false;}}
 export function captureHref(plan,item){return '/imaging?plan='+encodeURIComponent(plan.id)+'&entry='+encodeURIComponent(item.id)+'&target='+encodeURIComponent(item.target_id)+'#capture';}
 export function windowSummary(window,minutes){
  if(!window||!Number.isFinite(window.duration_minutes))return 'Observing window unavailable. Set a site and window in the originating plan; no target time was shortened.';
@@ -255,7 +260,49 @@ export function scheduleGaps(schedule){
  if(cursor<end)gaps.push([cursor,end]);return gaps;
 }
 export function intersectIntervals(a,b){const out=[];for(const x of a)for(const y of b){const start=Math.max(x[0],y[0]),end=Math.min(x[1],y[1]);if(end>start)out.push([start,end]);}return out;}
+function continuousIntervals(intervals) {
+ const merged=[];
+ for(const [start,end] of [...intervals].sort((a,b)=>a[0]-b[0])){
+  const prior=merged.at(-1);
+  if(prior&&start<=prior[1])prior[1]=Math.max(prior[1],end);
+  else merged.push([start,end]);
+ }
+ return merged;
+}
+
+// These inputs are the qualified calculator's UTC boundaries in milliseconds.
+export function reviewAcquisitionWindow(schedule, entry, start, end, {opportunity, darkness, visibility, skyline}) {
+ const window=[Date.parse(schedule.context.start_utc),Date.parse(schedule.context.end_utc)];
+ const otherBlocks=schedule.blocks.filter(block=>block.entry_id!==entry);
+ const overlap=otherBlocks.filter(block=>Date.parse(block.start_utc)<end&&Date.parse(block.end_utc)>start);
+ const contains=rows=>continuousIntervals(rows).some(([a,b])=>a<=start&&end<=b);
+ const checks=[
+  ['window',[window]],['darkness',darkness],['altitude',visibility],['skyline',skyline],['opportunity',opportunity],
+ ];
+ const issues=checks.filter(([,rows])=>rows&&!contains(rows)).map(([kind,rows])=>({kind,rows:continuousIntervals(rows)}));
+ if(overlap.length)issues.unshift({kind:'overlap',blocks:overlap});
+ if(!opportunity||!darkness)return {issues,unavailable:true,correction:null};
+ if(!issues.length)return {issues,correction:null};
+
+ const gaps=scheduleGaps({...schedule,blocks:otherBlocks});
+ const allowed=[opportunity,darkness,visibility,skyline].filter(Boolean);
+ const usable=continuousIntervals(allowed.reduce(intersectIntervals,gaps));
+ const requested=end-start;
+ // Compare by retained duration first, then distance from the requested start.
+ let correction=null;
+ for(const [a,b] of usable){
+  const duration=Math.min(requested,b-a);
+  if(duration<60000)continue;
+  const candidateStart=Math.min(Math.max(start,a),b-duration);
+  const distance=Math.abs(candidateStart-start);
+  if(!correction||duration>correction.duration||duration===correction.duration&&distance<Math.abs(correction.start-start)){
+   correction={start:candidateStart,end:candidateStart+duration,duration};
+  }
+ }
+ return {issues,correction,usable};
+}
 export function longestClearDarkSeconds(visibility, observing) {
+ if(visibility?.opportunity)return visibility.opportunity.clearance==='unknown'?null:visibility.opportunity.longest_interval_seconds;
  const {resolved,solar}=observing;
  if(visibility?.obstruction?.profile_state!=='measured'||!resolved||solar?.status!=='calculated')return null;
  const start=Date.parse(resolved.start.utc),end=Date.parse(resolved.end.utc);
@@ -265,10 +312,6 @@ export function longestClearDarkSeconds(visibility, observing) {
  const dark=intervals(solar.thresholds.astronomical.below_intervals);
  const opportunities=intersectIntervals(intersectIntervals(clear,dark),[[start,end]]);
  return Math.max(0,...opportunities.map(([a,b])=>(b-a)/1000));
-}
-export function suggestScheduleSlot(schedule,visibility,darkness,minutes){
- const candidates=intersectIntervals(intersectIntervals(scheduleGaps(schedule),visibility),darkness),duration=minutes*60000;
- for(const [a,b]of candidates){const start=Math.ceil(a/60000)*60000;if(start+duration<=b)return [start,start+duration];}return null;
 }
 export function repackSchedule(schedule,order){
  const copy=structuredClone(schedule),map=new Map(copy.blocks.map(b=>[b.entry_id,b]));let cursor=Math.min(...copy.blocks.map(b=>Date.parse(b.start_utc)));

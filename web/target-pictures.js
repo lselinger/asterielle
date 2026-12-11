@@ -144,7 +144,15 @@ export function installTargetPictures(){
  }
  document.addEventListener('openseestar:target-reviewed',event=>{ready.then(()=>{if(document.getElementById('identity-review')&&!document.getElementById('identity-review').hidden)controls(event.detail);});});
  ready.then(decorate);
- return installed={async reference(target,host){
+ return installed={async thumbnail(target,host){
+   await ready;
+   if(!host.isConnected||prefs.get(target.id).mode!=='reference')return;
+   const ref=referenceFor(target.id);if(!ref)return;
+   const control=node('button');control.type='button';control.setAttribute('aria-label','View reference and credit for '+target.name);
+   control.onclick=()=>openReference(target.id,ref.title||target.name);
+   const image=node('img');image.alt='';image.loading='lazy';image.src=ref.path;
+   image.onerror=()=>control.remove();control.append(image,node('small',ref.credit));host.append(control);
+  },async reference(target,host){
    await ready;if(!host.isConnected||prefs.get(target.id).mode!=='reference')return;
    const photo=picture(target.id);if(photo)host.append(photo);
   },decorate:()=>ready.then(decorate),

@@ -56,9 +56,13 @@ scripts/build-alpha-opencv.sh
 scripts/build-portable-decoder.sh
 CHANGELOG.md
 docs/alpha-1.2.1.md
+docs/alpha-1.2.2.md
 docs/holodeck.md
+docs/nightfall.md
 docs/images/holodeck-*.png
 docs/images/holodeck-*.webp
 docs/images/holodeck-*.gif
 tests/test_holodeck*.py
+tests/test_nightfall.py
+tests/test_nightfall_reference.py
 tests/test_pocket_session.py

@@ -100,6 +100,7 @@ class ObservatoryContext:
 
             value['simulator_telemetry'] = self.virtual.report()
             value['simulator_scenarios'] = SCENARIOS
+            value['simulator_planning_sites'] = SIMULATOR_SITES
         sim = SIMULATOR_SITES[value['simulator_site']]
         value.update(simulator_name=MODELS[value['simulator_model']]['name'], simulated_site=sim,
                      simulator_models={key: model['name'] for key, model in MODELS.items()},

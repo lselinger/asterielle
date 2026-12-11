@@ -17,17 +17,118 @@ export function installTaskWorkspace(){
  let routePanels=[],library;
  if(path==='/planner'){
   const catalogue=document.querySelector('.catalogue-panel'),column=document.querySelector('.plan-column');
-  const windowPanel=disclose(document.querySelector('.visibility-panel'),'When and where can I observe?');
-  disclose(panel('site-title'),'Observing site & local conditions');
-  disclose(panel('transfer-title'),'Import / export plans','advanced');
-  routePanels=[[catalogue,['explore']],[column,['plan']],[windowPanel,['plan']],[document.querySelector('.plan-toolbar'),['plan']]];
+  const overview=$('whole-night-overview'), desk=node('div','planning-desk mission-desk');
+  const hero=node('section','panel desk-identity');
+  const pageHeading=main.querySelector('.page-heading');
+  const identity=node('p','desk-plan-identity muted');identity.id='desk-plan-identity';
+  pageHeading.querySelector('div').append(identity);hero.append(pageHeading);
+  const standalone=new URLSearchParams(location.search).get('standalone')==='1';
+  document.body.classList.toggle('desk-standalone',standalone);
+  const workspaceControls=node('div','desk-workspace-controls');
+  const fit=node('button','','Fit to viewport');fit.type='button';
+  const fitKey='asterielle.planning-desk.fit.v1';
+  let fitted=standalone;try{const pref=localStorage.getItem(fitKey);if(pref!==null)fitted=pref==='1';}catch{}
+  const applyFit=()=>{document.body.classList.toggle('desk-fitted',fitted);fit.setAttribute('aria-pressed',String(fitted));fit.textContent=fitted?'Standard view':'Fit to viewport';};
+  fit.onclick=()=>{fitted=!fitted;try{localStorage.setItem(fitKey,fitted?'1':'0');}catch{}applyFit();};
+  workspaceControls.append(fit);applyFit();
+  if(!standalone){
+   const pop=node('a','button','Pop out');pop.href='/planner?standalone=1#plan';pop.target='_blank';pop.rel='noopener';
+   pop.setAttribute('aria-label','Pop out Planning Desk');
+   pop.addEventListener('click',event=>{if(event.button!==0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();window.open(pop.href,'_blank','popup,noopener,width=1500,height=940');});
+   workspaceControls.append(pop);
+  }else{
+   const full=node('button','','Fullscreen');full.type='button';
+   full.onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}catch{full.textContent='Fullscreen unavailable';}};
+   document.addEventListener('fullscreenchange',()=>{full.textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';});
+   workspaceControls.append(full);
+  }
+  pageHeading.append(workspaceControls);
+  const plannerStatus=$('planner-status');hero.append(pageHeading,plannerStatus);
+
+  // Keep loading and errors visible even when the planner has not initialized.
+  $('planner').before(hero);
+  const metrics=node('div','desk-metrics');metrics.id='desk-metrics';
+  const conditions=node('aside','desk-conditions');conditions.id='desk-conditions';conditions.setAttribute('aria-label','Calculated site and sky information');
+  const controlsDeck=node('section','panel desk-controls');controlsDeck.setAttribute('aria-label','Plan controls');
+  const controlsHead=node('h2','','Plan controls');
+  const tools=node('div','desk-tools'), actions=node('div','desk-schedule-actions');
+  actions.id='desk-schedule-actions';
+  controlsDeck.append(controlsHead,actions,tools);
+  overview.before(desk);desk.append(metrics,column,overview,conditions,controlsDeck);
+  function availableHeight(){
+   const header=document.querySelector('.shell-header');
+   const top=(header?.getBoundingClientRect().height||0)+hero.getBoundingClientRect().height+36;
+   const height=Math.max(260,Math.floor(window.innerHeight-top));
+   const next=height+'px';
+   if(desk.style.getPropertyValue('--desk-available')!==next)desk.style.setProperty('--desk-available',next);
+  }
+  const measure=new ResizeObserver(availableHeight);
+  measure.observe(hero);const header=document.querySelector('.shell-header');if(header)measure.observe(header);
+  window.addEventListener('resize',availableHeight);availableHeight();
+
+  function toolWindow(id,label,payload){
+   const dialog=node('dialog','desk-dialog'),bar=node('div','desk-dialog-bar');
+   dialog.id=id;
+   const title=node('h2','',label);title.id=id+'-title';dialog.setAttribute('aria-labelledby',title.id);
+   const close=node('button','','Close');close.type='button';close.onclick=()=>dialog.close();
+   bar.append(title,close);const feedback=node('p','desk-dialog-feedback');feedback.setAttribute('role','alert');feedback.hidden=true;dialog.append(bar,feedback);
+   dialog.addEventListener('close',()=>{feedback.hidden=true;});
+   if(payload)dialog.append(payload);
+   document.body.append(dialog);
+   return dialog;
+  }
+  function toolButton(label,dialog,container=tools,glyph=''){
+   const button=node('button','desk-tool-button');button.type='button';button.setAttribute('aria-haspopup','dialog');button.dataset.deskTool=dialog.id;
+   if(glyph){const icon=node('span','desk-tool-glyph',glyph);icon.setAttribute('aria-hidden','true');button.append(icon);}
+   button.append(document.createTextNode(label));
+   button.onclick=()=>dialog.showModal();container.append(button);
+   return button;
+  }
+
+  const libraryDialog=toolWindow('desk-library','Target library');
+  const targetsHeader=panel('plan-title').querySelector('.panel-heading');
+  toolButton('Add target',libraryDialog,targetsHeader,'+');
+  const planToolbar=document.querySelector('.plan-toolbar');
+  planToolbar.append($('rename-plan-form'));
+  for(const [id,label,payload,glyph] of [
+   ['desk-window','Observing window',document.querySelector('.visibility-panel'),'◷'],
+   ['desk-site','Site & skyline',panel('site-title'),'⌖'],
+   ['desk-plans','Manage plans',planToolbar,'≡'],
+   ['desk-transfer','Import / export',panel('transfer-title'),'⇄'],
+  ]) {
+   const button=toolButton(label,toolWindow(id,label,payload),tools,glyph);
+   if(id==='desk-plans')button.dataset.guideId='plan.manage';
+  }
+  toolWindow('desk-target-inspector','Target inspector',node('div','desk-inspector-content'));
+  const scheduleDialog=toolWindow('desk-schedule-editor','Acquisition window editor',node('div','desk-schedule-content'));
+  const scheduleButton=toolButton('Edit windows',scheduleDialog,tools,'↔');
+  scheduleButton.onclick=()=>{
+   scheduleDialog.removeAttribute('data-target-entry');
+   for(const row of scheduleDialog.querySelectorAll('[data-whole-entry]'))row.hidden=false;
+   scheduleDialog.showModal();
+  };
+  const timeline=$('target-night-timeline'),timelineDialog=toolWindow('desk-target-timeline','Target trajectory',timeline);
+  new MutationObserver(()=>{
+   if(timeline.hidden){if(timelineDialog.open)timelineDialog.close();}
+   else if(!timelineDialog.open)timelineDialog.showModal();
+  }).observe(timeline,{attributes:true,attributeFilter:['hidden']});
+  timelineDialog.addEventListener('close',()=>{timeline.hidden=true;});
+
+  document.addEventListener('openseestar:imaging-mode',()=>{
+   if(document.body.dataset.task==='plan'){
+    if(catalogue.parentElement!==libraryDialog)libraryDialog.append(catalogue);
+   }else if(document.body.dataset.task==='explore'){
+    for(const dialog of document.querySelectorAll('.desk-dialog[open]'))dialog.close();
+    document.querySelector('.planner-grid').prepend(catalogue);
+   }
+  });
+  routePanels=[[desk,['plan']]];
   const controls=node('details','target-ranking'),summary=node('summary','','Visibility and ranking tools');controls.append(summary);
   const start=catalogue.querySelector('.ranking-workflow'),end=catalogue.querySelector('#catalogue-list');
   if(start&&end){start.before(controls);while(controls.nextSibling&&controls.nextSibling!==end)controls.append(controls.nextSibling);controls.prepend(summary,start);}
   const intro=node('p','task-intro','Find a familiar name, inspect the actual target, then add it to your plan. Selecting a target never moves the telescope.');catalogue.prepend(intro);
   const shortcuts=node('div','task-shortcuts');for(const [name,q]of [['Andromeda','M31'],['Orion','M42'],['Rosette','Rosette']]){const b=node('button','',name);b.type='button';b.onclick=()=>{$('target-search').value=q;$('target-search').dispatchEvent(new Event('input'));$('target-search').focus();};shortcuts.append(b);}catalogue.querySelector('#target-search').after(shortcuts);
   const planLink=node('a','button','Review your plan');planLink.href='/planner#plan';catalogue.append(planLink);
-  const explore=node('a','button','Add targets from Explore Sky');explore.href='/planner#explore';panel('plan-title')?.append(explore);
   document.querySelector('.planner-jumps')?.replaceChildren(...[['Explore Sky','#explore'],['Observing window','#visibility-title'],['Observing site','#site-title'],['Import / export','#transfer-title']].map(([name,href])=>{const a=node('a','',name);a.href=href;return a;}));
  }else if(path==='/imaging'){
   const settings=document.querySelector('.imaging-settings');
@@ -68,7 +169,7 @@ export function installTaskWorkspace(){
  function levels(){
   const level=window.OpenSeestarConfig?.experience_level||'beginner',rank={beginner:0,intermediate:1,advanced:2};
   document.body.dataset.experience=level;density.textContent='Presentation: '+({beginner:'Beginner',intermediate:'Novice',advanced:'Expert'}[level]||'Beginner');
-  for(const details of disclosures)details.open=rank[level]>=rank[details.dataset.detailLevel];
+  for(const details of disclosures)if(!Object.hasOwn(details.dataset,'deskTool'))details.open=rank[level]>=rank[details.dataset.detailLevel];
  }
  function route(){
   const view=taskView(),previous=document.body.dataset.task;document.body.dataset.task=view;
@@ -76,14 +177,15 @@ export function installTaskWorkspace(){
   for(const [element,views]of routePanels)if(element)element.hidden=!views.includes(view);
   if(path==='/imaging'){const results=document.querySelector('.imaging-results'),viewer=document.querySelector('.scientific-viewer');const inspector=$('library-scientific-inspector'),source=document.querySelector('.task-source');if(view==='images'){inspector.append(viewer);results.append(inspector);inspector.hidden=false;$('library-session-tools').prepend(source);}else{results.prepend(viewer);inspector.hidden=true;document.querySelector('.task-subnav').after(source);}}
   if(path==='/planner'||path==='/imaging'){
-   const title={explore:'Explore Sky',plan:'Plan your night',capture:'Capture & Control',control:'Telescope controls',images:'Sessions & Images'}[view];
+   const title={explore:'Explore Sky',plan:'Planning Desk',capture:'Capture & Control',control:'Telescope controls',images:'Sessions & Images'}[view];
    const h=main.querySelector('h1');if(h)h.textContent=title;
    document.title=title+' · Asterielle';
    if(path==='/imaging'){const heading=document.querySelector('.imaging-title');heading.querySelector('.eyebrow').textContent=view==='images'?'YOUR PRESERVED PHOTONS':'YOUR NEXT PHOTOGRAPH';heading.querySelector('div>p:not(.eyebrow)').textContent=view==='images'?'Browse saved sessions and exposures. Every original stays intact.':'Plan an exposure. Rehearse a session. Keep every original.';}
   }
+  main.querySelector('.desk-identity')?.classList.toggle('desk-identity-active',view==='plan');
   for(const a of document.querySelectorAll('.task-subnav a')){a.hidden=a.hash==='#'+view;}
   const hash=location.hash.slice(1),anchor=$(hash);
-  if(anchor){let p=anchor.parentElement;while(p&&p!==main){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement;}}
+  if(anchor){const dialog=anchor.closest('.desk-dialog');if(view==='plan'&&dialog&&!dialog.open)dialog.showModal();let p=anchor.parentElement;while(p&&p!==main){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement;}}
   document.dispatchEvent(new Event('openseestar:imaging-mode'));
  }
  document.addEventListener('openseestar:settings',()=>{levels();route();});window.addEventListener('hashchange',route);levels();route();

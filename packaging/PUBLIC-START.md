@@ -1,6 +1,6 @@
 # Quick Start
 
-Asterielle v0.1.0-alpha.1.2.1 runs locally on Linux. The current indoor qualification covers the Seestar S30 Pro in Alt/Az on firmware 9.75 (2975) and onboard Alpaca driver 1.3.4. Read the [Alpha.1.2 limits](docs/alpha-1.2.md) before moving equipment.
+Asterielle v0.1.0-alpha.1.2.2 runs locally on Linux. The current indoor qualification covers the Seestar S30 Pro in Alt/Az on firmware 9.75 (2975) and onboard Alpaca driver 1.3.4. Read the [Alpha.1.2 limits](docs/alpha-1.2.md) before moving equipment.
 
 ## Start Asterielle
 

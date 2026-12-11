@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {openPictureFrame,pictureFrame,observingFrame,imageIdentity} from '/picture-frame.js';
-import {appendTarget,createStore,formatDuration,validateLibraryManifest} from '/planner-model.js';
+import {appendTarget,createStore,formatDuration,validateLibraryManifest,withPlanWrite} from '/planner-model.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {installTargetPictures} from '/target-pictures.js';
 import {paintStorage} from '/observatory-storage.js';
@@ -717,7 +717,7 @@ async function addToPlan() {
     planManifest ||= validateLibraryManifest(await get('/api/catalogue/v1/manifest'));
     const store = createStore(localStorage,planManifest), plan = store.state;
     appendTarget(plan,state.target);
-    store.save(plan);
+    await withPlanWrite(()=>store.save(plan));
     $('search-note').textContent = state.target.name+' added to your plan.';
   } catch (error) {
     $('search-note').textContent = error.message;

@@ -7,6 +7,7 @@ to adjacent measured points separated by at most the declared gap. It models a
 skyline, not overhangs, transparent foliage, terrain prediction or optical safety.
 """
 from bisect import bisect_right
+from functools import lru_cache
 import math
 import numpy as np
 
@@ -51,8 +52,7 @@ class Horizon:
         if self.state != 'measured' or not finite(azimuth, 0, 360):
             return None
         azimuth %= 360
-        bearings = [p[0] for p in self.points]
-        right = bisect_right(bearings, azimuth)
+        right = bisect_right(self.points, azimuth, key=lambda point: point[0])
         left_point = self.points[(right - 1) % len(self.points)]
         if abs((azimuth - left_point[0]) % 360) < 1e-9:
             return max(0, left_point[1] - left_point[2]), min(90, left_point[1] + left_point[2])
@@ -70,6 +70,35 @@ class Horizon:
     def sky(self):
         return [dict(azimuth=i, lower=None if (b := self.bounds(i)) is None else b[0],
                      upper=None if b is None else b[1]) for i in range(0, 361, 2)]
+
+
+@lru_cache(maxsize=3)
+def _virtual_points(key):
+    from .holodeck_scene import terrain_asset, terrain_shape
+
+    asset = terrain_asset(key)
+    azimuths = np.arange(len(asset[1]) if asset else 3600)
+    azimuths = azimuths * (360 / len(azimuths)) - 180
+    elevation = terrain_shape(azimuths, np, key)
+    # Give each 5-degree edge the maximum terrain height on both adjacent
+    # spans so interpolation cannot smooth away a narrow obstruction.
+    return tuple((bearing, max(0., float(max(elevation[
+        abs((azimuths - bearing + 180) % 360 - 180) <= 5]))), 0.)
+        for bearing in range(0, 360, 5))
+
+
+def virtual_horizon(key, site):
+    from .observatory_context import SIMULATOR_SITES
+
+    expected = SIMULATOR_SITES.get(key) if isinstance(key, str) else None
+    if (not expected or any(site.get(k) != expected[k] for k in ('latitude','longitude','timezone'))
+            or site.get('elevation_m', 0) != 0):
+        raise ValueError('Holodeck skyline must match its virtual observing site')
+    skyline = Horizon(None, site)
+    skyline.points = _virtual_points(key)
+    skyline.state = 'measured'
+    skyline.gap = 5
+    return skyline
 
 
 def assess(track, zone, horizon, samples=()):

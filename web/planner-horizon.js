@@ -8,10 +8,16 @@ export function createHorizon({getSite,onChange}){
  try{const raw=localStorage.getItem(STORAGE);if(raw){if(raw.length>262144)throw Error();records=JSON.parse(raw);if(!records||Array.isArray(records)||typeof records!=='object'||Object.keys(records).length>64||Object.values(records).some(p=>!p||p.schema_version!==1||typeof p.valid!=='boolean'||!Array.isArray(p.location)||p.location.length!==3||!p.location.every(Number.isFinite)||!Array.isArray(p.points)||p.points.length>72||p.points.some(x=>!x||![x.azimuth,x.altitude,x.uncertainty].every(Number.isFinite))))throw Error();}}
  catch{error='Saved skyline profiles could not be read. Existing storage was preserved.';records={};}
  const key=()=>getSite()?.id||'';
- const profile=()=>error?null:records[key()]||null;
+ const profile=()=>getSite()?.simulation_site?{simulation_site:getSite().simulation_site}:error?null:records[key()]||null;
  const location=()=>{const s=getSite();return s?[s.latitude,s.longitude,s.elevation_m??0]:null;};
  function controls(){
   const s=getSite(),p=profile(),context=JSON.stringify([key(),location(),p]);
+  if(s?.simulation_site){
+   $('horizon-points').disabled=$('horizon-gap').disabled=$('horizon-save').disabled=$('horizon-invalidate').disabled=true;
+   $('horizon-status').textContent='Holodeck skyline · conservative 5° envelope from the virtual landscape.';
+   return;
+  }
+  $('horizon-points').disabled=$('horizon-gap').disabled=false;
   if(context!==shown){shown=context;$('horizon-points').value=(p?.points||[]).map(x=>`${x.azimuth}, ${x.altitude}, ${x.uncertainty}`).join('\n');$('horizon-gap').value=p?.maximum_gap_degrees??45;}
   $('horizon-save').disabled=!s||!!error;$('horizon-invalidate').disabled=!p||!!error;
   $('horizon-status').textContent=error||(!s?'Choose an observing site first.':!p?'Physical obstructions are unmeasured. Unknown sky is not clear.':!p.valid?'Measurements invalidated. Update them from the current observing position.':JSON.stringify(p.location)!==JSON.stringify(location())?'Site position changed: these measurements are invalid until updated.':`${p.points.length} user-entered skyline measurements saved for this site. Gaps larger than ${p.maximum_gap_degrees}° remain unknown.`);

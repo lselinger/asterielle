@@ -1,13 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {readWindowIntent,saveWindowIntent} from '/planner-model.js';
+import {formatDuration,readWindowIntent,saveWindowIntent,withPlanWrite} from '/planner-model.js';
 // Local-time resolution and solar geometry come exclusively from Python.
-export function createObservingWindow({getSite, onChange,getPlanId=()=>null,queueAstronomy=job=>job()}) {
+export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canSave=()=>true,queueAstronomy=job=>job()}) {
   const $=id=>document.getElementById(id);
   const eventNames={sunset:'Sunset',civil_dusk:'Civil dusk',nautical_dusk:'Nautical dusk',astronomical_dusk:'Astronomical dusk',astronomical_dawn:'Astronomical dawn',nautical_dawn:'Nautical dawn',civil_dawn:'Civil dawn',sunrise:'Sunrise'};
   const presetNames={sun:'Sunset → sunrise',civil:'Civil dusk → dawn (−6°)',nautical:'Nautical dusk → dawn (−12°)',astronomical:'Astronomical dusk → dawn (−18°)'};
-  let loadedPlan=null,loadedContext='',context='', solarContext='', resolved=null, solar=null, windowToken=0, solarToken=0;
+  let loadedPlan=null,loadedContext='',loadedVirtual=false,context='', solarContext='', resolved=null, solar=null, windowToken=0, solarToken=0;
   let pendingWindow=null,pendingSolar=null,timer=null, dateAuto=true,lastZone='',inputZone='';
+  let savedIntent=null;
   let knownAmbiguity={start:false,end:false};
   const node=(tag,text,className)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(className)n.className=className;return n;};
   function siteInput() {
@@ -18,7 +19,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,queu
     return {latitude:site.latitude,longitude:site.longitude,timezone:site.timezone,...(site.elevation_m===undefined?{}:{elevation_m:site.elevation_m})};
   }
   function today(zone) {
-    const parts=new Intl.DateTimeFormat('en',{...(zone?{timeZone:zone}:{}),year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date());
+    const parts=new Intl.DateTimeFormat('en',{...(zone?{timeZone:zone}:{}),year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(getSite()?.simulated_at?new Date(getSite().simulated_at):new Date());
     const get=type=>parts.find(p=>p.type===type).value;return `${get('year')}-${get('month')}-${get('day')}`;
   }
   function intent() {
@@ -26,6 +27,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,queu
     return {date:$('window-date').value,time:$('window-time').value,end_time:$('window-end').value,
       end_next_day:$('window-next-day').value==='true',...(startFold===''?{}:{fold:Number(startFold)}),...(endFold===''?{}:{end_fold:Number(endFold)})};
   }
+  const windowKey=()=>getSite()?.simulation_site&&getPlanId()?getPlanId()+'@holodeck:'+getSite().simulation_site:getPlanId();
   const key=()=>JSON.stringify([getSite(),intent()]);
   const valid=()=>resolved!==null&&context===key();
   function windowMessage(text,error=false) {$('window-status').textContent=text;$('window-status').className=`small ${error?'warning':'muted'}`;}
@@ -87,9 +89,41 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,queu
     }catch(error){if(token===solarToken){$('solar-status').textContent=`Solar events unavailable: ${error.message}. Custom windows remain editable.`;}}
     finally{if(token===solarToken){$('refresh-solar').disabled=false;onChange();}}
   }
+  async function persist(proposal){
+    const site=getSite(),id=windowKey(),identity=loadedContext;
+    if(!id||!canSave())return false;
+    return withPlanWrite(()=>{
+      if(id!==windowKey()||identity!==loadedContext||!canSave())return false;
+      const current=readWindowIntent(id,site);
+      if(JSON.stringify(current)!==JSON.stringify(savedIntent)&&JSON.stringify(current)!==JSON.stringify(proposal)){
+        windowMessage('Window changed in another workspace. Your entered times are still here. Load the latest plan before saving again.',true);
+        return false;
+      }
+      if(!saveWindowIntent(id,site,proposal)){
+        windowMessage('Window could not be saved in this browser. Entered times retained.',true);
+        return false;
+      }
+      savedIntent=proposal;
+      return true;
+    });
+  }
   function sync() {
     const identity=JSON.stringify([getPlanId(),getSite()]);
-    if(identity!==loadedContext){if(loadedPlan&&loadedPlan!==getPlanId()){dateAuto=true;lastZone='';$('window-time').value='20:00';$('window-end').value='04:00';$('window-next-day').value='true';$('window-fold').value='';$('window-end-fold').value='';}loadedPlan=getPlanId();loadedContext=identity;const saved=readWindowIntent(getPlanId(),getSite());if(saved){for(const [key,id]of Object.entries({date:'window-date',time:'window-time',end_time:'window-end',end_next_day:'window-next-day',fold:'window-fold',end_fold:'window-end-fold'}))$(id).value=saved[key]===undefined?'':String(saved[key]);dateAuto=false;}}
+    if(identity!==loadedContext){
+      const simulated=Boolean(getSite()?.simulation_site);
+      if(loadedContext&&(loadedPlan!==getPlanId()||loadedVirtual!==simulated)){
+        dateAuto=true;lastZone='';inputZone='';knownAmbiguity={start:false,end:false};
+        $('window-time').value='20:00';$('window-end').value='04:00';$('window-next-day').value='true';
+        $('window-fold').value='';$('window-end-fold').value='';
+      }
+      loadedPlan=getPlanId();loadedVirtual=simulated;loadedContext=identity;
+      const saved=savedIntent=readWindowIntent(windowKey(),getSite());
+      if(saved){
+        for(const [key,id] of Object.entries({date:'window-date',time:'window-time',end_time:'window-end',end_next_day:'window-next-day',fold:'window-fold',end_fold:'window-end-fold'}))
+          $(id).value=saved[key]===undefined?'':String(saved[key]);
+        dateAuto=false;inputZone=getSite().timezone;
+      }
+    }
     let site;
     try{site=siteInput();}catch(error){
       if(context!==key()){context=key();windowToken++;solarToken++;pendingWindow?.abort();clearTimeout(timer);resolved=null;solar=null;solarContext='';renderSolar();}
@@ -98,7 +132,6 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,queu
     if(inputZone&&inputZone!==site.timezone){$('window-fold').value='';$('window-end-fold').value='';knownAmbiguity={start:false,end:false};}
     inputZone=site.timezone;
     if(dateAuto&&lastZone!==site.timezone){$('window-date').value=today(site.timezone);lastZone=site.timezone;}
-    saveWindowIntent(getPlanId(),getSite(),intent());
     const next=key();
     if(next!==context){
       context=next;const token=++windowToken;pendingWindow?.abort();clearTimeout(timer);resolved=null;
@@ -111,7 +144,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,queu
           if(token!==windowToken||next!==key())return;
           resolved=data;const m=data.duration_minutes;knownAmbiguity=data.ambiguous;
           $('window-fold').parentElement.hidden=!data.ambiguous.start;$('window-end-fold').parentElement.hidden=!data.ambiguous.end;
-          $('window-duration').value=`${Math.floor(m/60)} h ${Math.round(m%60)} min · ${Math.round(m)} elapsed min`;
+          $('window-duration').value=`${formatDuration(m*60)} elapsed`;
           windowMessage(`${labelTime(data.start)} → ${labelTime(data.end)} · ${data.timezone}. Duration includes DST changes.`);
         }catch(error){if(token===windowToken){resolved=null;$('window-duration').value='Unavailable';windowMessage(error.message,true);
           if(error.message.includes('Ambiguous')){const end=error.message.startsWith('End:');knownAmbiguity[end?'end':'start']=true;$(end?'window-end-fold':'window-fold').parentElement.hidden=false;}}}
@@ -127,17 +160,17 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,queu
     $('window-fold').parentElement.hidden=true;$('window-end-fold').parentElement.hidden=true;
     for(const id of ['window-date','window-time','window-end','window-next-day','window-fold','window-end-fold']) {
       $(id).addEventListener('change',()=>{if(id==='window-date'){dateAuto=false;$('window-fold').value='';$('window-end-fold').value='';knownAmbiguity={start:false,end:false};}
-        if(id==='window-time'){$('window-fold').value='';knownAmbiguity.start=false;}if(id==='window-end'||id==='window-next-day'){$('window-end-fold').value='';knownAmbiguity.end=false;}$('window-preset').value='custom';sync();onChange();});
+        if(id==='window-time'){$('window-fold').value='';knownAmbiguity.start=false;}if(id==='window-end'||id==='window-next-day'){$('window-end-fold').value='';knownAmbiguity.end=false;}$('window-preset').value='custom';sync();void persist(intent());onChange();});
     }
     $('window-preset').addEventListener('change',()=>{
       const preset=solar?.presets[$('window-preset').value];if(!preset?.available)return;
       const w=preset.window;dateAuto=false;knownAmbiguity={start:false,end:false};$('window-time').value=w.time;$('window-end').value=w.end_time;
-      $('window-next-day').value=String(w.end_next_day);$('window-fold').value=String(w.fold);$('window-end-fold').value=String(w.end_fold);sync();onChange();
+      $('window-next-day').value=String(w.end_next_day);$('window-fold').value=String(w.fold);$('window-end-fold').value=String(w.end_fold);sync();void persist(intent());onChange();
     });
     $('solar-detail').addEventListener('change',renderSolar);
     $('refresh-solar').addEventListener('click',()=>{context='';solarContext='';sync();onChange();});
     sync();
   }
-  return {init,sync,intent,valid,snapshot:()=>({resolved:valid()?resolved:null,solar:solar?.status==='calculated'?solar:null}),
-    apply:proposal=>{if(!saveWindowIntent(getPlanId(),getSite(),proposal))return false;dateAuto=false;for(const [key,id] of Object.entries({date:'window-date',time:'window-time',end_time:'window-end',end_next_day:'window-next-day',fold:'window-fold',end_fold:'window-end-fold'}))$(id).value=String(proposal[key]??'');$('window-preset').value='custom';sync();onChange();return true;},minutes:()=>valid()?resolved.duration_minutes:null,session:()=>{if(!valid())throw new Error('Resolve a valid observing window first.');return resolved.session;}};
+  return {init,sync,reload:()=>{loadedContext='';sync();},intent,valid,snapshot:()=>({resolved:valid()?resolved:null,solar:solar?.status==='calculated'?solar:null}),
+    apply:async proposal=>{if(!await persist(proposal))return false;dateAuto=false;for(const [key,id] of Object.entries({date:'window-date',time:'window-time',end_time:'window-end',end_next_day:'window-next-day',fold:'window-fold',end_fold:'window-end-fold'}))$(id).value=String(proposal[key]??'');$('window-preset').value='custom';sync();onChange();return true;},minutes:()=>valid()?resolved.duration_minutes:null,session:()=>{if(!valid())throw new Error('Resolve a valid observing window first.');return resolved.session;}};
 }

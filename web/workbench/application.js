@@ -12,10 +12,11 @@ import {formatDuration} from '/planner-model.js';
 import {captureHref} from '/planner-model.js';
 
 /* Production presentation adapter. The existing backend owns every device operation. */
+import {createTrajectoryWidget} from '/workbench/trajectory.js';
 import {sessionFetch,sessionExpired} from '/browser-session.js';
 import {demoWeather,weatherModel as baseWeatherModel} from './weather-data.js';
 const weatherModel=(data,options)=>({...baseWeatherModel(data,{...options,demo:/synthetic/i.test(data?.source||'')}),live:true});
-import {createStore,validateLibraryManifest,newId,STORAGE_KEY} from '/planner-model.js';
+import {createStore,validateLibraryManifest,newId,STORAGE_KEY,withPlanWrite} from '/planner-model.js';
 import {saveTargetTime} from '/first-light-experience.js';
 import {installTargetDiscovery} from '/target-discovery.js';
 import {installTargetPictures} from '/target-pictures.js';
@@ -30,6 +31,7 @@ const button=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;
 let initialized=false,config=null,csrf=null,tel=null,snapshotAt=0,store=null,manifest=null,callbacks=null,refreshing=false,weatherPending=false,weatherDue=0;
 let inventoryAt=0;
 let captures=[],sessions=[],notesId=null;
+let updateTrajectory=null;
 let recordedObservation=null,observingLibrary=null;
 let weatherPrefs={schema_version:1,enabled:false,bortle:{}};
 try{const saved=JSON.parse(localStorage.getItem('openseestar.environment'));if(saved?.schema_version===1&&typeof saved.enabled==='boolean'&&saved.bortle&&typeof saved.bortle==='object')weatherPrefs=saved;}catch{}
@@ -205,7 +207,7 @@ function paintPlan(){
  const root=contents.get('plan');if(!root)return;root.replaceChildren();const selected=plan();
  root.append(el('p',store?.problem||'Browser-local plan · no hardware execution'),link('Full Night Planner · sites, visibility, import/export','/planner'));
  if(!store)return;const select=el('select');select.setAttribute('aria-label','Selected observing plan');select.append(new Option('Choose a plan',''));
- for(const p of store.state.plans)select.append(new Option(p.name,p.id));select.value=selected?.id||'';select.onchange=()=>{try{const next=store.state;next.selected_plan_id=select.value||null;store.save(next);paintPlan();paintNotes();}catch(e){report(e.message);}};root.append(select);
+ for(const p of store.state.plans)select.append(new Option(p.name,p.id));select.value=selected?.id||'';select.onchange=async()=>{const original=store;try{const next=original.state;next.selected_plan_id=select.value||null;await withPlanWrite(()=>original.save(next));paintPlan();paintNotes();}catch(e){report(e.message);}};root.append(select);
  if(!selected){root.append(el('p','Discover a target to create your first plan.'));return;}
  const missing=selected.items.map(i=>i.target_id).filter(id=>!nameAttempts.has(id)).slice(0,50);if(missing.length){missing.forEach(id=>nameAttempts.add(id));api('/api/catalogue/v1/objects?ids='+encodeURIComponent(missing.join(','))).then(data=>{for(const t of data.targets||[])targetNames.set(t.id,t.name);paintPlan();}).catch(()=>{});}
  const list=el('ol');for(const item of selected.items){const row=el('li',(targetNames.get(item.target_id)||item.target_id)+' · '+formatDuration(item.duration_minutes*60));row.append(link('Configure Capture',captureHref(selected,item)));list.append(row);}root.append(list);
@@ -214,13 +216,13 @@ function paintNotes(){
  const root=contents.get('notes');if(!root)return;const selected=plan();root.replaceChildren(el('p','Notes belong to your selected observing-plan entry.'));
  const choose=el('select');choose.setAttribute('aria-label','Plan entry for notes');for(const item of selected?.items||[])choose.append(new Option(item.target_id,item.id));if(!(selected?.items||[]).some(i=>i.id===notesId))notesId=selected?.items[0]?.id||null;choose.value=notesId||'';
  const text=el('textarea');text.maxLength=2000;text.setAttribute('aria-label','Existing plan entry notes');const item=selected?.items.find(i=>i.id===notesId);text.value=item?.notes||'';text.disabled=!item||!store?.writable;
- choose.onchange=()=>{notesId=choose.value;paintNotes();};text.onchange=()=>{try{const next=store.state,p=next.plans.find(p=>p.id===selected.id),i=p?.items.find(i=>i.id===notesId);if(!i||i.notes!==item.notes)throw Error('Plan-entry notes changed elsewhere; your draft is retained. Reload before saving.');i.notes=text.value;store.save(next);report('Plan-entry notes saved.');}catch(e){report(e.message);}};root.append(choose,text,link('Open complete plan','/planner'));
+ choose.onchange=()=>{notesId=choose.value;paintNotes();};text.onchange=async()=>{const original=store;try{const next=original.state,p=next.plans.find(p=>p.id===selected.id),i=p?.items.find(i=>i.id===notesId);if(!i||i.notes!==item.notes)throw Error('Plan-entry notes changed elsewhere; your draft is retained. Reload before saving.');i.notes=text.value;await withPlanWrite(()=>original.save(next));report('Plan-entry notes saved.');}catch(e){report(e.message);}};root.append(choose,text,link('Open complete plan','/planner'));
 }
 function catalogue(root){
  root.innerHTML='<label for="catalogue-search">Search the offline sky catalogue</label><input id="catalogue-search" data-identity="target-search" type="search" placeholder="Rosette, M31, NGC 6543…"><div data-identity="identity-suggestions" role="listbox" hidden></div><p data-identity="identity-message" role="status"></p><section data-identity="identity-review" hidden></section>';
- installTargetDiscovery({scope:root,typeLabel:t=>String(t).replaceAll('_',' '),canAdd:()=>!!store?.writable,onAdd:t=>{
+ installTargetDiscovery({scope:root,typeLabel:t=>String(t).replaceAll('_',' '),canAdd:()=>!!store?.writable,onAdd:async t=>{
   try{const selected=plan();if(store.state.plans.length&&!selected)throw Error('Choose a destination plan in Tonight’s Plan first.');
-   saveTargetTime(store,{action:selected?'add_target':'create_plan',planId:selected?.id||null,targetId:t.id,minutes:60});
+   const original=store;await withPlanWrite(()=>saveTargetTime(original,{action:selected?'add_target':'create_plan',planId:selected?.id||null,targetId:t.id,minutes:60}));
    paintPlan();report(t.name+' added to the plan for one hour.');
   }catch(error){report(error.message);}
  }});
@@ -233,8 +235,8 @@ function catalogue(root){
 function discovery(root){
  root.innerHTML='<label for="target-search">Search the offline sky catalogue</label><input id="target-search" type="search" placeholder="Rosette, M31, Sh2-129…"><div id="identity-suggestions" role="listbox" hidden></div><p id="identity-message" role="status"></p><section id="identity-review" hidden></section>';
  const duration=el('input');duration.type='number';duration.min='1';duration.max='720';duration.value='60';duration.id='wb-duration';const label=el('label','Planned integration (minutes)');label.htmlFor=duration.id;root.prepend(label,duration);
- installTargetDiscovery({scope:root,canAdd:()=>!!store?.writable,typeLabel:t=>String(t).replaceAll('_',' '),onAdd:t=>{try{const p=plan();if(store.state.plans.length&&!p)throw Error('Choose a destination plan in Tonight’s Plan first');targetNames.set(t.id,t.name);saveTargetTime(store,{action:p?'add_target':'create_plan',planId:p?.id||null,targetId:t.id,minutes:Number(duration.value)});paintPlan();paintNotes();report(t.name+' explicitly added to your plan. No telescope command sent.');}catch(e){report(e.message);}}});
- const pictures=installTargetPictures();root.addEventListener('openseestar:target-reviewed',event=>{const host=el('div'),favourite=button('Toggle favourite',()=>{try{if(!store?.writable)throw Error('Planner storage unavailable');const next=store.state;next.favourites=next.favourites.includes(event.detail.id)?next.favourites.filter(id=>id!==event.detail.id):[...next.favourites,event.detail.id];store.save(next);report('Favourite preference saved for '+event.detail.name);}catch(e){report(e.message);}});root.querySelector('#identity-review').append(favourite,host);pictures.present(event.detail,host).catch(()=>host.textContent='Reference image unavailable');});
+ installTargetDiscovery({scope:root,canAdd:()=>!!store?.writable,typeLabel:t=>String(t).replaceAll('_',' '),onAdd:async t=>{try{const p=plan();if(store.state.plans.length&&!p)throw Error('Choose a destination plan in Tonight’s Plan first');targetNames.set(t.id,t.name);const original=store;await withPlanWrite(()=>saveTargetTime(original,{action:p?'add_target':'create_plan',planId:p?.id||null,targetId:t.id,minutes:Number(duration.value)}));paintPlan();paintNotes();report(t.name+' explicitly added to your plan. No telescope command sent.');}catch(e){report(e.message);}}});
+ const pictures=installTargetPictures();root.addEventListener('openseestar:target-reviewed',event=>{const host=el('div'),favourite=button('Toggle favourite',async()=>{try{if(!store?.writable)throw Error('Planner storage unavailable');const original=store,next=original.state;next.favourites=next.favourites.includes(event.detail.id)?next.favourites.filter(id=>id!==event.detail.id):[...next.favourites,event.detail.id];await withPlanWrite(()=>original.save(next));report('Favourite preference saved for '+event.detail.name);}catch(e){report(e.message);}});root.querySelector('#identity-review').append(favourite,host);pictures.present(event.detail,host).catch(()=>host.textContent='Reference image unavailable');});
  import('/personal-targets.js').then(({installPersonalTargets})=>installPersonalTargets({host:root,onSaved:async t=>{
   const updated=validateLibraryManifest(await api('/api/catalogue/v1/manifest'));manifest.splice(0,manifest.length,...updated);targetNames.set(t.id,t.name);
   const input=root.querySelector('#target-search');input.value=t.name;input.dispatchEvent(new Event('input',{bubbles:true}));report(t.name+' saved locally. Review it in Discover to add it to your plan.');
@@ -671,7 +673,7 @@ async function refresh(){
  try{
   const watchRecorded=document.querySelector('[data-recorded-stack]');
   const [deviceState,observe]=await Promise.all([
-   api('/api/telescopes/v1'),(watchRecorded||contents.has('equipment'))?api('/api/observe/v1').catch(()=>null):null,
+   api('/api/telescopes/v1'),(watchRecorded||contents.has('equipment')||contents.get('trajectory')?.isConnected)?api('/api/observe/v1').catch(()=>null):null,
   ]);
   accept(deviceState);
   if(!observe&&recordedObservation)recordedObservation={...recordedObservation,storage:null};
@@ -688,11 +690,13 @@ async function refresh(){
    if(sessionIndex.status==='fulfilled')sessions=sessionIndex.value.sessions||[];
    if(recordedIndex.status==='fulfilled'&&recordedIndex.value)observingLibrary=recordedIndex.value;
   }
+  const trajectoryRoot=contents.get('trajectory');
+  if(trajectoryRoot?.isConnected)void updateTrajectory?.(observe,plan(),config);
   paintEquipment();
   for(const paint of paints.values())paint();
  }catch(e){
 
-  snapshotAt=0;window.OpenSeestarWorkbenchStatus={title:'Backend state unavailable',detail:'No command replayed · refresh or sign in again'};report(e.message);liveControls?.paint();callbacks?.refreshHeader();}
+  void updateTrajectory?.(null,plan(),config);snapshotAt=0;window.OpenSeestarWorkbenchStatus={title:'Backend state unavailable',detail:'No command replayed · refresh or sign in again'};report(e.message);liveControls?.paint();callbacks?.refreshHeader();}
  finally{refreshing=false;}
 }
 export function mount(context){
@@ -707,6 +711,7 @@ export function mount(context){
    liveControls??=liveView();
    root.append(id==='remote'?liveControls.remotePanel:liveControls.cameraPanel);
   }
+  if(id==='trajectory'){updateTrajectory=createTrajectoryWidget(root,api);if(initialized)void refresh();}
   if(id==='equipment')equipment(root);if(id==='targets')discovery(root);if(id==='catalogue')catalogue(root);if(type==='preview')preview(root,id);if(id==='plan')paintPlan();if(id==='notes')paintNotes();
  }
  liveControls?.paint();

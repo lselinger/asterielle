@@ -4,7 +4,7 @@
 import {guideState,guidePlan} from '/observatory-preferences.js';
 import {formatDuration} from '/planner-model.js';
 import {installModelArt} from '/model-artwork.js';
-import {createStore,validateLibraryManifest,STORAGE_KEY,newId} from '/planner-model.js';
+import {createStore,validateLibraryManifest,STORAGE_KEY,newId,withPlanWrite} from '/planner-model.js';
 const $=id=>document.getElementById(id);
 const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
 const anchor=(text,href,cls='button')=>{const e=node('a',cls,text);e.href=href;return e;};
@@ -161,9 +161,9 @@ export function installFirstLight(){
   document.addEventListener('openseestar:picture-changed',e=>{if(target?.id===e.detail)pictures.present(target,art);});
   imageChoice.onclick=()=>{if(target)pictures.choose(target);};
   entry.onchange=()=>{prefillTime();update();};planSelect.onchange=()=>{destinationId=planSelect.value;entries();};$('imaging-total-minutes').addEventListener('input',()=>{if(!prefilling)timeTouched=true;});for(const id of ['imaging-total-minutes','imaging-mode'])$(id).addEventListener('input',update);$('imaging-mode').addEventListener('change',update);
-  save.onclick=()=>{try{
+  save.onclick=async()=>{try{
    const action=!store.state.plans.length?'create_plan':entry.value?'update_time':'add_target';
-   const saved=saveTargetTime(store,{action,planId:action==='create_plan'?null:currentPlan?.id,itemId:entry.value||null,targetId:target.id,minutes:Number($('imaging-total-minutes').value)});
+   const original=store;const saved=await withPlanWrite(()=>saveTargetTime(original,{action,planId:action==='create_plan'?null:currentPlan?.id,itemId:entry.value||null,targetId:target.id,minutes:Number($('imaging-total-minutes').value)}));
    destinationId=saved.selected_plan_id;entries();status.textContent=`Saved ${$('imaging-total-minutes').value} minutes for ${target.name} in “${currentPlan.name}”. Planning only; no acquisition started.`;
   }catch(e){storeError=e.message;store=null;update();}};
   $('imaging-total-minutes').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&$('imaging-mode').value==='deep_sky'){e.preventDefault();if(!e.repeat&&!save.disabled)save.click();}});

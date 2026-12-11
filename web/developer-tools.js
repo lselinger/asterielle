@@ -27,8 +27,14 @@ export function clearOwnedBrowserState(scope, stores=[localStorage,sessionStorag
 export function installDeveloperTools() {
   const mount=()=>{
     if(document.getElementById('application-version'))return;
-    const version=document.createElement('button');version.id='application-version';version.className='developer-version';version.type='button';version.textContent='Asterielle v0.1';version.setAttribute('aria-label','Application version');
+    const version=document.createElement('button');version.id='application-version';version.className='developer-version';version.type='button';version.textContent='Asterielle';version.setAttribute('aria-label','Application version');
     (document.querySelector('footer')||document.querySelector('main')||document.body).append(version);
+    fetch('/api/application/v1',{cache:'no-store',signal:AbortSignal.timeout(5000)})
+      .then(response=>response.ok?response.json():null).then(identity=>{
+        if(!identity?.version_label)return;
+        version.textContent='Asterielle '+identity.version_label;
+        if(identity.revision)version.title='Build '+identity.revision;
+      }).catch(()=>{});
     const channel=typeof BroadcastChannel==='function'?new BroadcastChannel('openseestar-configuration'):null;
     channel?.addEventListener('message',event=>{if(event.data?.type==='configuration-reset-complete')location.replace('/welcome');});
     let clicks=0,token=null,panel=null,scope=null,pending=null;

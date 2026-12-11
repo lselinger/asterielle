@@ -3,10 +3,11 @@
 import {guideState,guidePlan} from '/observatory-preferences.js';
 import {formatDuration} from '/planner-model.js';
 import {captureHref} from '/planner-model.js';
+import {targetStyle} from '/celestial-trajectory.js';
 import {createVisibility} from '/planner-visibility.js';
 import {
-  ASSIGNMENTS, BACKUP_KEY, STORAGE_KEY, createStore, exportJSON, importJSON,
-  mergeImport, newId, validateLibraryManifest, validateSite, repackSchedule, appendTarget,
+  ASSIGNMENTS, STORAGE_KEY, WINDOW_KEY, SELECTION_KEY, withPlanWrite, createStore, exportJSON, importJSON,
+  mergeImport, newId, validateLibraryManifest, validateSite, appendTarget,
 } from '/planner-model.js';
 
 const $ = id => document.getElementById(id);
@@ -19,6 +20,24 @@ const el = (tag, text, className) => {
 let catalogue = [], store, state, pendingImport = null, editingSiteId = null, shownSiteId;
 let importGeneration = 0, searchGeneration = 0, page = 0, total = 0;
 let configuredSite=null,discovery=null;
+let virtualSites=null, virtualSite=null, virtualClock=null;
+function planningSite(){
+  if(virtualSite)return {...virtualSites[virtualSite],id:'holodeck-'+virtualSite,simulation_site:virtualSite,simulated_at:virtualClock};
+  return state.sites.find(site=>site.id===activePlan()?.site_id)??configuredSite;
+}
+function updatePlanningMode(context, redraw=true){
+  if(!context)return;
+  const prior=virtualSite;
+  virtualSites=context.mode==='simulator'?context.simulator_planning_sites:null;
+  virtualSite=virtualSites?(virtualSites[prior]?prior:context.simulator_site):null;
+  virtualClock=context.simulator_telemetry?.simulated_at??null;
+  $('planner-virtual-location').hidden=!virtualSite;
+  if(virtualSite){
+    $('planner-virtual-site').replaceChildren(...Object.entries(virtualSites).map(([id,value])=>option(id,value.name)));
+    $('planner-virtual-site').value=virtualSite;
+  }
+  if(redraw&&visibility)render();
+}
 let pictures={decorate(){}};
 let catalogueStatus='loading';
 let library, visibility, lastSearchKey = '', lastTargets = [];
@@ -34,10 +53,18 @@ const activePlan = () => state?.plans.find(p => p.id === state.selected_plan_id)
 function message(text, error = false) {
   $('planner-status').textContent = text;
   $('planner-status').className = `banner ${error ? 'warning' : ''}`;
+  if(externalPending&&loadShared)$('planner-status').append(' ',button('Load latest plan',loadShared));
+  const alert=document.activeElement?.closest('.desk-dialog')?.querySelector('.desk-dialog-feedback')||
+    [...document.querySelectorAll('.desk-dialog[open] .desk-dialog-feedback')].at(-1);
+  if(alert){alert.hidden=!error;alert.textContent=error?text:'';}
 }
 
-function act(change, notice = 'Saved locally in this browser.', guideAction=null) {
+let externalPending=false,loadShared=null;
+async function act(change, notice = 'Saved locally in this browser.', guideAction=null) {
+  const original=store;
+  return withPlanWrite(()=>{
   try {
+    if(externalPending||store!==original)throw new Error('The plan changed in another window. Close this tool and choose Load latest plan before saving.');
     const next = structuredClone(state);
     change(next);
     for(const p of next.plans)if(p.schedule)p.schedule.blocks=p.schedule.blocks.filter(b=>p.items.some(i=>i.id===b.entry_id));
@@ -47,9 +74,9 @@ function act(change, notice = 'Saved locally in this browser.', guideAction=null
     return true;
   } catch (error) {
     message(`Not saved: ${error.message}`, true);
-    if (!store.writable) render();
     return false;
   }
+  });
 }
 
 function option(value, label) { const node = el('option', label); node.value = value; return node; }
@@ -148,46 +175,66 @@ function renderItems(plan) {
   $('plan-empty').hidden = !!plan?.items.length;
   $('plan-items').replaceChildren(...(plan?.items ?? []).map((item, index) => {
     const target = objectCache.get(item.target_id) ?? {name: 'Metadata loading / unavailable', identifiers: [item.target_id]};
-    const row = el('li', undefined, 'plan-item'); row.dataset.itemId = item.id;
+    const row = el('li', undefined, 'plan-item'); row.dataset.itemId = item.id;row.classList.toggle('trajectory-selected',$('whole-night-overview').dataset.selectedEntry===item.id);row.style.setProperty('--target-color',targetStyle(item.target_id).color);
     const heading = el('div', undefined, 'item-heading');
-    const controls = el('div', undefined, 'item-controls');
-    const move = delta => act(s => {
-      const items = s.plans.find(p => p.id === plan.id).items;
-      [items[index], items[index + delta]] = [items[index + delta], items[index]];
-      const p=s.plans.find(p=>p.id===plan.id);if(p.schedule)p.schedule=repackSchedule(p.schedule,p.items.map(i=>i.id));
-    });
-    const up = button('↑', () => move(-1), !store.writable || index === 0); up.setAttribute('aria-label', `Move ${target.name} up`);
-    const down = button('↓', () => move(1), !store.writable || index === plan.items.length - 1); down.setAttribute('aria-label', `Move ${target.name} down`);
-    up.id = `up-${item.id}`; down.id = `down-${item.id}`;
-    const remove = button('Remove', () => act(s => {
-      const p = s.plans.find(p => p.id === plan.id); p.items = p.items.filter(i => i.id !== item.id);
-    }), !store.writable);
-    remove.id = `remove-${item.id}`; remove.setAttribute('aria-label', `Remove ${target.name} from plan`);
-    const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>visibility.openTimeline(target,item.duration_minutes,()=>activePlan()?.items.find(i=>i.id===item.id)?.duration_minutes));timeline.dataset.timelineTarget=target.id;controls.append(timeline,capture,up,down,remove);
-    heading.append(el('h3', `${index + 1}. ${target.identifiers[0]} · ${target.name}`), controls);
-    const update = change => act(s => change(s.plans.find(p => p.id === plan.id).items.find(i => i.id === item.id)));
-    const fields = el('div', undefined, 'item-fields');
-    const duration = el('input'); duration.type = 'number'; duration.min = '1'; duration.max = '720'; duration.step = '1';
-    duration.dataset.guideId='plan.goal';duration.dataset.guideEntry=item.id;duration.value = item.duration_minutes; duration.id = `duration-${item.id}`; duration.disabled = !store.writable;
-    duration.addEventListener('change', () => {if(update(i => { i.duration_minutes = duration.valueAsNumber; }))document.dispatchEvent(new CustomEvent('openseestar:workflow-action',{detail:{action:'goal-saved',entryId:item.id}}));});
-    const durationWrap = el('div'), durationLabel = el('label', 'Target integration · minutes'); durationLabel.htmlFor = duration.id; durationWrap.append(durationLabel, duration);
-    const assignment = el('select'); assignment.id = `assignment-${item.id}`; assignment.disabled = !store.writable;
-    assignment.append(option('', 'Unassigned · plan intent only'));
-    for (const [deviceRef, profile] of Object.entries(ASSIGNMENTS)) {
-      for (const [cameraRef, label] of Object.entries(profile.cameras)) assignment.append(option(`${deviceRef}/${cameraRef}`, `${profile.label} / ${label}`));
-    }
-    assignment.value = item.assignment ? `${item.assignment.device_ref}/${item.assignment.camera_ref}` : '';
-    assignment.addEventListener('change', () => update(i => {
-      const [device_ref, camera_ref] = assignment.value.split('/'); i.assignment = device_ref ? {device_ref, camera_ref} : null;
-    }));
-    const assignmentWrap = el('div'), assignmentLabel = el('label', 'Simulated device / camera'); assignmentLabel.htmlFor = assignment.id; assignmentWrap.append(assignmentLabel, assignment);
-    fields.append(durationWrap, assignmentWrap);
-    const notesWrap = el('div', undefined, 'item-notes'), notes = el('textarea'); notes.id = `notes-${item.id}`; notes.maxLength = 2000; notes.value = item.notes; notes.disabled = !store.writable;
-    notes.addEventListener('change', () => update(i => { i.notes = notes.value; }));
-    const notesLabel = el('label', 'Notes'); notesLabel.htmlFor = notes.id; notesWrap.append(notesLabel, notes);
-    const allocation=el('p',`${formatDuration(item.duration_minutes*60)} target integration goal · exposure-only, not an observing window.`,'small');
-    const available=visibility?.windowMinutes();if(Number.isFinite(available))allocation.textContent+=` ${formatDuration(available*60)} elapsed window.${item.duration_minutes>available?' Advisory: target integration exceeds this window; goal unchanged.':''}`;
-    row.append(heading,allocation,fields,notesWrap);const geometry=visibility?.summary(target,item.duration_minutes);if(geometry)row.append(geometry);return row;
+    const inspector=$('desk-target-inspector');
+    const showInspector=()=>{
+      const content=inspector?.querySelector('.desk-inspector-content');
+      if(!content)return;
+      inspector.dataset.entryId=item.id;
+      $('desk-target-inspector-title').textContent=target.name;
+      const controls = el('div', undefined, 'item-controls');
+      const move = delta => act(s => {
+        const items = s.plans.find(p => p.id === plan.id).items;
+        [items[index], items[index + delta]] = [items[index + delta], items[index]];
+      });
+      const up = button('↑', () => move(-1), !store.writable || index === 0); up.setAttribute('aria-label', `Move ${target.name} up`);
+      const down = button('↓', () => move(1), !store.writable || index === plan.items.length - 1); down.setAttribute('aria-label', `Move ${target.name} down`);
+      up.id = `up-${item.id}`; down.id = `down-${item.id}`;
+      const remove = button('Remove', async () => {if(await act(s => {
+        const p = s.plans.find(p => p.id === plan.id); p.items = p.items.filter(i => i.id !== item.id);
+      }))inspector.close();}, !store.writable);
+      remove.id = `remove-${item.id}`; remove.setAttribute('aria-label', `Remove ${target.name} from plan`);
+      const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>{inspector.close();visibility.openTimeline(target,item.duration_minutes,()=>activePlan()?.items.find(i=>i.id===item.id)?.duration_minutes);});timeline.dataset.timelineTarget=target.id;controls.append(timeline,capture,up,down,remove);
+      const update = change => act(s => change(s.plans.find(p => p.id === plan.id).items.find(i => i.id === item.id)));
+      const fields = el('div', undefined, 'item-fields');
+      const duration = el('input'); duration.type = 'number'; duration.min = '1'; duration.max = '720'; duration.step = '1';
+      duration.dataset.guideId='plan.goal';duration.dataset.guideEntry=item.id;duration.value = item.duration_minutes; duration.id = `duration-${item.id}`; duration.disabled = !store.writable;
+      duration.addEventListener('change', async () => {if(await update(i => { i.duration_minutes = duration.valueAsNumber; }))document.dispatchEvent(new CustomEvent('openseestar:workflow-action',{detail:{action:'goal-saved',entryId:item.id}}));});
+      const durationWrap = el('div'), durationLabel = el('label', 'Target integration · minutes'); durationLabel.htmlFor = duration.id; durationWrap.append(durationLabel, duration);
+      const assignment = el('select'); assignment.id = `assignment-${item.id}`; assignment.disabled = !store.writable;
+      assignment.append(option('', 'Unassigned · plan intent only'));
+      for (const [deviceRef, profile] of Object.entries(ASSIGNMENTS)) {
+        for (const [cameraRef, label] of Object.entries(profile.cameras)) assignment.append(option(`${deviceRef}/${cameraRef}`, `${profile.label} / ${label}`));
+      }
+      assignment.value = item.assignment ? `${item.assignment.device_ref}/${item.assignment.camera_ref}` : '';
+      assignment.addEventListener('change', () => update(i => {
+        const [device_ref, camera_ref] = assignment.value.split('/'); i.assignment = device_ref ? {device_ref, camera_ref} : null;
+      }));
+      const assignmentWrap = el('div'), assignmentLabel = el('label', 'Simulated device / camera'); assignmentLabel.htmlFor = assignment.id; assignmentWrap.append(assignmentLabel, assignment);
+      fields.append(durationWrap, assignmentWrap);
+      const notesWrap = el('div', undefined, 'item-notes'), notes = el('textarea'); notes.id = `notes-${item.id}`; notes.maxLength = 2000; notes.value = item.notes; notes.disabled = !store.writable;
+      notes.addEventListener('change', () => update(i => { i.notes = notes.value; }));
+      const notesLabel = el('label', 'Notes'); notesLabel.htmlFor = notes.id; notesWrap.append(notesLabel, notes);
+      const select=button('Edit acquisition window',()=>{inspector.close();visibility.selectEntry(item.id);});
+      const geometry=visibility?.summary(target,item.duration_minutes);
+      content.replaceChildren(controls,select,fields,notesWrap);
+      if(geometry)content.append(geometry);
+      if(!inspector.open)inspector.showModal();
+    };
+    if(inspector?.open&&inspector.dataset.entryId===item.id)showInspector();
+    const art=el('div',undefined,'desk-target-art');pictures.thumbnail?.(target,art);
+    const inspect=button(target.name,()=>{visibility?.focusTarget(item.id);showInspector();});inspect.className='desk-target-name';
+    inspect.dataset.guideId='plan.inspect';inspect.dataset.guideEntry=item.id;
+    inspect.setAttribute('aria-haspopup','dialog');
+    inspect.setAttribute('aria-label','Inspect '+target.name);
+    heading.append(inspect);
+    const allocation=el('p','Unscheduled','card-allocation');allocation.dataset.cardAllocation=item.id;
+    const opportunity=el('p','Opportunity unavailable','card-opportunity');
+    const warning=el('p','','card-warning');warning.hidden=true;
+    const facts=el('div',undefined,'desk-target-facts');
+    facts.append(heading,el('p',`${target.identifiers[0]} · ${formatDuration(item.duration_minutes*60)} goal`,'card-goal'),allocation,opportunity,warning);
+    row.append(art,facts);return row;
   }));publishGuide();
 }
 
@@ -195,8 +242,8 @@ function render() {
   const focusId = document.activeElement?.id;
   const plan = activePlan();
   const localSite=state.sites.find(site=>site.id===plan?.site_id);
-  const selectedSite=localSite??configuredSite;
-  window.OpenSeestarPlannerSite={site:selectedSite?{name:selectedSite.name,timezone:selectedSite.timezone}:null,source:localSite?'Browser-local plan site':'Configured default'};
+  const selectedSite=planningSite();
+  window.OpenSeestarPlannerSite={site:selectedSite?{name:selectedSite.name,timezone:selectedSite.timezone}:null,source:virtualSite?'Holodeck planning site':localSite?'Browser-local plan site':'Configured default'};
   document.dispatchEvent(new Event('openseestar:planner-site'));
   $('plan-select').replaceChildren(...state.plans.map(p => option(p.id, p.name)));
   if (!plan) $('plan-select').append(option('', 'Create a plan to begin'));
@@ -250,7 +297,7 @@ async function start() {
     if (!state.plans.length && store.writable) {
       const plan = {id: newId(), name: 'My first night', site_id: null, items: []};
       state.plans.push(plan); state.selected_plan_id = plan.id;
-      try { state = store.save(state); } catch { state = store.state; }
+      try { state = await withPlanWrite(()=>store.save(state)); } catch { store=createStore(storage,catalogue);state=store.state; }
     }
     try {
       const response=await fetch('/api/settings/v1',{signal:AbortSignal.timeout(5000)});if(!response.ok)throw new Error('Settings unavailable');
@@ -325,19 +372,52 @@ async function start() {
         $('apply-import').hidden = false;
       } catch (error) { $('import-summary').textContent = error.message; }
     });
-    $('apply-import').addEventListener('click', () => {if(visibility&&!visibility.confirmPlanChange())return;
+    $('apply-import').addEventListener('click', async () => {if(visibility&&!visibility.confirmPlanChange())return;
       if (!pendingImport) return;
-      if (act(s => Object.assign(s, mergeImport(s, pendingImport, catalogue)), 'Imported copies added. Existing plans retained.')) {
+      if (await act(s => Object.assign(s, mergeImport(s, pendingImport, catalogue)), 'Imported copies added. Existing plans retained.')) {
         pendingImport = null; $('apply-import').hidden = true; $('import-file').value = '';
         $('import-summary').textContent = 'Reviewed plans added. Select another file to import again.';
       }
     });
+    function receiveShared(){
+      store=createStore(storage,catalogue);state=store.state;externalPending=false;
+      visibility?.reloadShared();render();
+      message(store.writable?'Plan updated from your other window.':store.problem,!store.writable);
+    }
+    loadShared=receiveShared;
     window.addEventListener('storage', event => {
-      if (event.key === STORAGE_KEY || event.key === BACKUP_KEY || event.key === null) {
-        message('Planner storage changed in another tab. Reload before editing.', true);
+      if(event.key===SELECTION_KEY){
+        if(!externalPending&&!document.querySelector('.desk-dialog[open]'))visibility?.syncSelection(event.newValue);
+        return;
       }
+      if(![STORAGE_KEY,WINDOW_KEY,null].includes(event.key))return;
+      if(externalPending||visibility?.hasDraft()||document.querySelector('.desk-dialog[open]')){
+        externalPending=true;
+        message('Plan changed in another window. Your local edits are still here. Load the latest plan to replace the local draft.',true);
+        return;
+      }
+      receiveShared();
     });
-    visibility = createVisibility({getPageState:()=>document.body.dataset.task==='plan'?(activePlan()?.items.every(i=>objectCache.has(i.target_id))?'ready':'loading'):catalogueStatus,getSite: () => state.sites.find(s => s.id === activePlan()?.site_id) ?? configuredSite, getPlanId: () => activePlan()?.id,getPlan:activePlan,getTarget:id=>objectCache.get(id),saveSchedule:(schedule,order)=>act(s=>{const p=s.plans.find(p=>p.id===activePlan()?.id);p.schedule=schedule;p.items=order.map(id=>p.items.find(i=>i.id===id)).filter(Boolean);},'Proposed schedule saved locally; no telescope execution authorized.'), getTargets: () => document.body.dataset.task==='plan'?[...new Set(activePlan()?.items.map(i=>i.target_id)||[])].map(id=>objectCache.get(id)).filter(Boolean):lastTargets,getRequestedMinutes:id=>activePlan()?.items.find(i=>i.target_id===id)?.duration_minutes, redraw: () => {if(catalogueStatus==='ready')drawTargets(lastTargets);renderItems(activePlan());}});
+    visibility = createVisibility({canSaveWindow:()=>!externalPending,getPageState:()=>document.body.dataset.task==='plan'?(activePlan()?.items.every(i=>objectCache.has(i.target_id))?'ready':'loading'):catalogueStatus,getSite:planningSite, getPlanId: () => activePlan()?.id,getPlan:activePlan,getTarget:id=>objectCache.get(id),saveSchedule:(schedule,order)=>act(s=>{const p=s.plans.find(p=>p.id===activePlan()?.id);p.schedule=schedule;p.items=order.map(id=>p.items.find(i=>i.id===id)).filter(Boolean);},'Proposed schedule saved locally; no telescope execution authorized.'), getTargets: () => document.body.dataset.task==='plan'?[...new Set(activePlan()?.items.map(i=>i.target_id)||[])].map(id=>objectCache.get(id)).filter(Boolean):lastTargets,getRequestedMinutes:id=>activePlan()?.items.find(i=>i.target_id===id)?.duration_minutes, redraw: () => {if(catalogueStatus==='ready')drawTargets(lastTargets);renderItems(activePlan());}});
+    const hud=await fetch('/api/observatory/v1/hud',{signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():null).catch(()=>null);
+    if(hud?.operating_context)updatePlanningMode(hud.operating_context,false);
+    const popout=document.querySelector('[aria-label="Pop out Planning Desk"]');
+    function updatePopout(){
+      if(!popout)return;
+      const url=new URL(popout.href);
+      if(planningSite()?.simulation_site)url.searchParams.set('site',planningSite().simulation_site);
+      else url.searchParams.delete('site');
+      popout.href=url;
+    }
+    const requestedSite=new URLSearchParams(location.search).get('site');
+    if(virtualSites&&Object.hasOwn(virtualSites,requestedSite)){
+      virtualSite=requestedSite;
+      $('planner-virtual-site').value=virtualSite;
+    }
+    updatePopout();
+    $('planner-virtual-site').onchange=event=>{virtualSite=event.target.value;updatePopout();render();};
+    document.addEventListener('asterielle:operating-context',updatePopout);
+    document.addEventListener('asterielle:operating-context',event=>updatePlanningMode(event.detail));
     visibility.init();
     const origin=new URLSearchParams(location.search);const selected=state.plans.find(p=>p.id===origin.get('plan'));
     if(selected&&selected.id!==state.selected_plan_id)act(s=>{s.selected_plan_id=selected.id;});

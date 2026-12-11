@@ -85,6 +85,8 @@ Choose **Find my telescope**, then **Connect**, or choose **Try Simulator** to e
 
 ## An early release, an open invitation
 
+**v0.1.0-alpha.1.2.2** brings Mission Control to Planning Desk. Compare target paths, allocate acquisition windows and keep the plan on a second display. [What’s new](docs/alpha-1.2.2.md) · [Planning Desk guide](docs/nightfall.md)
+
 **v0.1.0-alpha.1.2.1** introduces Holodeck. Start with **Try Simulator**, then open **First Virtual Night** to choose a virtual observatory and take your first simulated exposures. [What’s new](docs/alpha-1.2.1.md) · [Changelog](CHANGELOG.md)
 
 The current credential-free workflow has been exercised indoors with the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Mechanical pointing, tracking initiation, acquisition, Abort and stow are distinct from optical verification. Earlier development builds recorded real-sky observations of the Cat’s Eye Nebula. The gallery shows completed Recorded Sky products from archived exposures.

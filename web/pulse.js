@@ -311,7 +311,7 @@ export function mountPulse(root,{detached=false,fromObserve=false}={}){
     const stale=Date.now()/1000-sample.at>6;
     root.dataset.stale=String(stale);
     text(health,stale?'Waiting for a fresh sample':'Live · '+timeLabel(sample.at));
-    text(foot,[data.version?'Build '+data.version:data.milestone,data.architecture,'Python '+data.python].join(' · '));
+    text(foot,[data.version_label||data.milestone,data.architecture,'Python '+data.python].join(' · '));
     const values={
       host:h,app:{...a,viewers:data.viewers,browser_ms:browser,
         decoder_cpu:a.children?.decoder?.cpu_percent,decoder_rss:a.children?.decoder?.rss_bytes,

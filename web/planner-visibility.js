@@ -8,17 +8,18 @@ import {formatDuration,longestClearDarkSeconds} from '/planner-model.js';
 import {createObservingWindow} from '/planner-window.js';
 import {createHorizon,skyDome} from '/planner-horizon.js';
 // Presentation/controller only. Python supplies every astronomical quantity.
-export function createVisibility({getSite, getPlanId, getTargets, redraw, getPageState=()=>'ready',getRequestedMinutes=()=>null,getPlan=()=>null,getTarget=()=>null,saveSchedule=()=>false}) {
+export function createVisibility({getSite, getPlanId, getTargets, redraw, canSaveWindow=()=>true, getPageState=()=>'ready',getRequestedMinutes=()=>null,getPlan=()=>null,getTarget=()=>null,saveSchedule=()=>false}) {
   const $ = id => document.getElementById(id);
+  let darkness=null, darknessIntervals=null;
   let results = new Map(), resultKey = '', generation = 0, busy = false, contextKey = '';
   let pending = null,autoTimer=null,lastAttempt='',calculationError='',constraintPlan=null;
   // Share the existing bounded astronomy worker; obsolete results are discarded, not raced.
   let astronomyTail=Promise.resolve();const queueAstronomy=job=>{const next=astronomyTail.catch(()=>{}).then(job);astronomyTail=next.catch(()=>{});return next;};
   const horizonUI=createHorizon({getSite,onChange:()=>invalidate()});
-  const windowUI=createObservingWindow({getSite,getPlanId,queueAstronomy,onChange:()=>{redraw();controls();}});
+  const windowUI=createObservingWindow({getSite,getPlanId,canSave:canSaveWindow,queueAstronomy,onChange:()=>{redraw();controls();}});
   const getConstraints=()=>({minimum_altitude:$('minimum-altitude').valueAsNumber,sectors:[...document.querySelectorAll('.compass input:checked')].map(n=>n.value)});
   const timeline=createNightTimeline({getSite,getPlanId,windowUI,queueAstronomy,getConstraints:()=>({minimum_altitude:$('minimum-altitude').valueAsNumber,sectors:[...document.querySelectorAll('.compass input:checked')].map(n=>n.value)}),getHorizon:()=>horizonUI.profile()});
-  const whole=createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowUI,getConstraints,getGeometry:()=>current()?results:null,getCalculationState:()=>({ready:getPageState()==='ready'&&!$('refresh-solar').disabled,busy,current:current(),count:getTargets().length,evaluated:current()?results.size:0,calculated:current()?[...results.values()].filter(r=>r.status==='calculated').length:0,error:lastAttempt===key()?calculationError:''}),calculate:()=>calculate(),openTarget:(...args)=>timeline.open(...args)});
+  const whole=createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowUI,getConstraints,getGeometry:()=>current()?results:null,getCalculationState:()=>({ready:getPageState()==='ready'&&!$('refresh-solar').disabled,busy,current:current(),darkness:current()?darkness:null,darknessIntervals:current()?darknessIntervals:null,count:getTargets().length,evaluated:current()?results.size:0,calculated:current()?[...results.values()].filter(r=>r.status==='calculated').length:0,error:lastAttempt===key()?calculationError:''}),calculate:()=>calculate(),openTarget:(...args)=>timeline.open(...args)});
   function session() {
     return {...windowUI.intent(),minimum_altitude:$('minimum-altitude').valueAsNumber,
       sectors:[...document.querySelectorAll('.compass input:checked')].map(n=>n.value)};
@@ -65,7 +66,7 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, getPag
       $('visibility-status').textContent = 'Site, plan or targets changed. Calculate again; old results have been cleared.';
     }
     contextKey = context;
-    $('visibility-site').textContent = site ? `${site.name} · ${site.timezone} · coordinates entered by you` : 'Select or save an observing site for this plan.';
+    $('visibility-site').textContent = site ? `${site.name} · ${site.timezone} · ${site.latitude.toFixed(3)}°, ${site.longitude.toFixed(3)}° · ${site.simulation_site?'virtual planning site':'configured coordinates'}` : 'Select or save an observing site for this plan.';
     document.querySelectorAll('[data-calculate-visibility]').forEach(button=>{button.disabled=getPageState()!=='ready'||busy||!windowUI.valid()||!getTargets().length;button.setAttribute('aria-busy',String(busy));});
     const available=getPageState()==='ready'&&windowUI.valid()&&current()&&[...results.values()].some(r=>r.status==='calculated');
     $('opportunity-sort').disabled = !available; $('opportunities-only').disabled = !available;
@@ -76,7 +77,7 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, getPag
     if(getPageState()!=='ready')help=getPageState()==='unavailable'?'Catalogue page unavailable. Change the search to retry before calculating or ranking.':'Wait for this catalogue page to finish loading before calculating or ranking.';
     else if(!windowUI.valid())help='Sorting and qualifying-opportunity filtering are unavailable until a valid site/window is resolved and this target page is calculated.';
     else if(!getTargets().length)help='No targets on this page. Change the catalogue search or filters before calculating opportunities.';
-    else if(available)help='Calculated: use Rank calculated targets to order this page, or show only qualifying windows. Other pages remain uncalculated. Skyline + darkness ranking requires a measured skyline and known solar boundaries. Unknown intervals rank last. Geometry does not rate imaging quality or safety.';
+    else if(available)help='Calculated: use Rank calculated targets to order this page, or show only qualifying windows. Other pages remain uncalculated. Skyline + darkness ranking requires a measured or simulated skyline and known solar boundaries. Unknown intervals rank last. Geometry does not rate imaging quality or safety.';
     else if(busy)help='Calculating this page. Opportunity sorting and filtering will unlock when usable results arrive.';
     else if(current())help='No target on this page has a usable calculation. Check coordinate status and offline data limits.';
     else help='Ready to calculate. Choose Calculate visibility for this page beside the ranking controls to unlock ranking/filtering; other pages remain uncalculated.';
@@ -106,13 +107,22 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, getPag
     box.append(node('p',`${minutes(r.visibility_seconds)} qualifying · peak ${r.peak_altitude_degrees.toFixed(1)}° over session`),
       node('p',`Peak: ${local(r.peak_time)}`, 'small muted'),
       node('p',r.position_quality==='approximate_catalogue_position'?'Calculated · approximate catalogue centre':'Calculated · source position','small muted'));
-    const obstruction=r.obstruction;
-    box.append(node('p',obstruction&&obstruction.clear_seconds!==null?`${minutes(obstruction.clear_seconds)} above entered skyline · longest continuous ${minutes(obstruction.longest_clear_seconds)} · ${obstruction.profile_state.replaceAll('_',' ')}`:obstruction?`Physical obstruction clearance unknown · ${obstruction.profile_state.replaceAll('_',' ')}.`:'Physical obstruction clearance unknown · no skyline profile.','small'));
+    const obstruction=r.obstruction, opportunity=r.opportunity;
+    if(opportunity){
+      const context={unknown:'geometric estimate · skyline clearance unknown',simulated:'modelled Holodeck skyline',measured:'entered skyline'}[opportunity.clearance];
+      box.append(node('p',`${getSite().name} · ${minutes(opportunity.integration_ceiling_seconds)} dark opportunity · ${minutes(opportunity.longest_interval_seconds)} longest continuous · ${context}`));
+      const dark=node('details');dark.append(node('summary','Usable dark windows'));
+      const rows=node('ul');
+      for(const interval of opportunity.intervals)rows.append(node('li',`${local(interval.start)} → ${local(interval.end)} · ${minutes(interval.duration_seconds)}`));
+      dark.append(opportunity.intervals.length?rows:node('p','No dark window meets the selected limits.'),node('p','Exposure-time ceiling before overhead or rejected frames. Weather and sky quality are unknown.','small muted'));
+      box.append(dark);
+    }
+    if(!opportunity)box.append(node('p',obstruction&&obstruction.clear_seconds!==null?`${minutes(obstruction.clear_seconds)} above entered skyline · longest continuous ${minutes(obstruction.longest_clear_seconds)} · ${obstruction.profile_state.replaceAll('_',' ')}`:obstruction?`Physical obstruction clearance unknown · ${obstruction.profile_state.replaceAll('_',' ')}.`:'Physical obstruction clearance unknown · no skyline profile.','small'));
     const requested=requestedMinutes??getRequestedMinutes(target.id);
     const clearDark=longestClearDarkSeconds(r,windowUI.snapshot());
-    if(clearDark!==null)box.append(node('p',clearDark>0?
-      `Longest continuous interval above the entered skyline in astronomical darkness: ${minutes(clearDark)}.`:
-      'No continuous interval is confirmed above the entered skyline in astronomical darkness.','small'));
+    if(!opportunity&&clearDark!==null)box.append(node('p',clearDark>0?
+      `Longest continuous interval above the skyline in astronomical darkness: ${minutes(clearDark)}.`:
+      'No continuous dark interval is established above the skyline.','small'));
     if(requested&&clearDark!==null)box.append(node('p',clearDark>=requested*60?
       'Integration goal fits this interval before overheads and rejected frames.':
       'Integration goal exceeds the confirmed clear, dark interval.','small'));
@@ -124,6 +134,11 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, getPag
     }});box.append(dome);
     const details=node('details');details.append(node('summary','Visibility intervals & sampled track'));
     if (!r.intervals.length) details.append(node('p','No interval satisfies both altitude and selected directions.','small muted'));
+    const events=r.track_events||r.horizon_events||[];
+    details.append(node('p',({above_throughout:'Above geometric horizon throughout this window.',below_throughout:'Below geometric horizon throughout this window.',crosses_horizon:'Crosses the geometric horizon.'})[r.horizon_state],'small muted'));
+    const crossings=node('ul');
+    for(const event of events)crossings.append(node('li',`${{rise:'Rise',set:'Set',transit:'Upper transit'}[event.kind]} · ${local(event)}`));
+    if(events.length)details.append(crossings);
     const list=node('ul');r.intervals.forEach(i=>list.append(node('li',`${local(i.start)} → ${local(i.end)} · ${minutes(i.duration_seconds)}`)));details.append(list);
     const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 360 100');svg.setAttribute('role','img');svg.setAttribute('aria-label','Calculated altitude track from session start to end; horizontal line marks the geometric horizon.');svg.classList.add('altitude-track');
     const horizon=document.createElementNS(svg.namespaceURI,'line');for(const [k,v] of Object.entries({x1:0,x2:360,y1:50,y2:50,stroke:'currentColor'}))horizon.setAttribute(k,v);svg.append(horizon);
@@ -132,22 +147,22 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, getPag
     if(lunar)details.append(node('p','Moon altitude and separation are calculated at the sample times. Separation is the angle between the target and the Moon.','small muted'));
     const scroller=node('div');scroller.style.overflowX='auto';scroller.tabIndex=0;scroller.setAttribute('role','region');scroller.setAttribute('aria-label','Visibility track samples');
     const table=node('table',undefined,'track-samples');const header=node('tr');
-    ['Local time / offset','Alt °','Az °',...(lunar?['Moon alt °','Moon separation °']:[])].forEach(t=>header.append(node('th',t)));table.append(header);
+    ['Local time / offset','Alt °','Az °',...(lunar?['Moon alt °','Moon az °','Moon separation °','Moon lit %']:[])].forEach(t=>header.append(node('th',t)));table.append(header);
     const stride=Math.max(1,Math.ceil((r.samples.length-1)/8));r.samples.filter((s,i)=>i%stride===0||i===r.samples.length-1).forEach(s=>{
       const row=node('tr');[local(s),s.altitude_degrees.toFixed(1),s.azimuth_degrees===null?'Undefined (zenith)':s.azimuth_degrees.toFixed(1),
-        ...(lunar?[s.moon_altitude_degrees.toFixed(1),s.moon_separation_degrees.toFixed(1)]:[])].forEach(t=>row.append(node('td',t)));table.append(row);
+        ...(lunar?[s.moon_altitude_degrees.toFixed(1),s.moon_azimuth_degrees.toFixed(1),s.moon_separation_degrees.toFixed(1),(s.moon_illumination_fraction*100).toFixed(0)]:[])].forEach(t=>row.append(node('td',t)));table.append(row);
     });scroller.append(table);details.append(scroller);box.append(details);return box;
   }
   function order(targets) {
     controls(); if (!current()) return targets;
     const field=$('opportunity-sort').value;
-    let selected=targets.filter(t=>(!$('opportunities-only').checked||(results.get(t.id)?.visibility_seconds??0)>0)&&(!$('clear-skyline-only').checked||(results.get(t.id)?.obstruction?.clear_seconds??0)>0));
+    let selected=targets.filter(t=>(!$('opportunities-only').checked||(results.get(t.id)?.opportunity?.integration_ceiling_seconds??0)>0)&&(!$('clear-skyline-only').checked||(results.get(t.id)?.obstruction?.clear_seconds??0)>0));
     $('skyline-exclusions').textContent=$('clear-skyline-only').checked?`${targets.length-selected.length} targets excluded: no calculated interval above a valid measured skyline; unmeasured, invalid or obstructed targets do not pass.`:'';
     const excluded=$('clear-skyline-only').checked?targets.filter(t=>!selected.includes(t)):[];
     $('skyline-excluded-details').hidden=!excluded.length;$('skyline-excluded-targets').replaceChildren(...excluded.map(t=>{const r=results.get(t.id),o=r?.obstruction;return node('li',`${t.name}: ${!r?'not calculated':r.status!=='calculated'?r.status.replaceAll('_',' '):!o?'skyline unmeasured':o.profile_state!=='measured'?o.profile_state.replaceAll('_',' '):[...new Set(o.intervals.map(i=>i.state.replaceAll('_',' ')))].join(', ')}. No positive clear interval was established.`);}));
     if(field!=='catalogue'){
       const observing=windowUI.snapshot();
-      const scores=new Map(selected.map(t=>{const r=results.get(t.id);return [t.id,field==='clear_dark'?longestClearDarkSeconds(r,observing):r?.[field]];}));
+      const scores=new Map(selected.map(t=>{const r=results.get(t.id);return [t.id,field==='clear_dark'?longestClearDarkSeconds(r,observing):field==='dark_total'?r?.opportunity?.integration_ceiling_seconds:r?.[field]];}));
       selected=[...selected].sort((a,b)=>(scores.get(b.id)??-Infinity)-(scores.get(a.id)??-Infinity)||0);
     }
     return selected;
@@ -165,6 +180,8 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, getPag
         body:JSON.stringify({site:{latitude:site.latitude,longitude:site.longitude,timezone:site.timezone,...(site.elevation_m===undefined?{}:{elevation_m:site.elevation_m})},session:{...windowUI.session(),minimum_altitude:session().minimum_altitude,sectors:session().sectors},horizon:horizonUI.profile(),target_ids:ids.slice(offset,offset+20)}),signal:controller.signal});
       const value=await response.json();if(!response.ok)throw new Error(value.error??'Calculation failed');return value;});if(!data)return;
       if(token!==generation||submitted!==key())return;
+      darknessIntervals=data.astronomical_darkness;
+      darkness=darknessIntervals?.reduce((total,interval)=>total+(Date.parse(interval.end.utc)-Date.parse(interval.start.utc))/1000,0)??null;
       if(data.source!=='calculated'||data.physical_control!==false)throw new Error('Invalid calculation source');
       all.push(...data.targets);}
       results=new Map(all.map(t=>[t.id,t]));resultKey=submitted;
@@ -187,5 +204,8 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, getPag
     document.querySelectorAll('[data-calculate-visibility]').forEach(button=>button.addEventListener('click',calculate));
     ['opportunity-sort','opportunities-only','clear-skyline-only'].forEach(id=>$(id).addEventListener('change',redraw));controls();
   }
-  return {init,summary,order,controls,confirmPlanChange:()=>whole.confirmLeave?.()??true,openTimeline:(target,minutes,getGoal)=>timeline.open(target,minutes,getGoal),windowMinutes:()=>windowUI.minutes()};
+  return {selectEntry:id=>whole.selectEntry?.(id),syncSelection:id=>whole.syncSelection?.(id),focusTarget:id=>whole.focusTarget?.(id),
+    hasDraft:()=>whole.hasDraft?.()??false,
+    reloadShared:()=>{constraintPlan=null;whole.reset?.();windowUI.reload();controls();},
+    init,summary,order,controls,confirmPlanChange:()=>whole.confirmLeave?.()??true,openTimeline:(target,minutes,getGoal)=>timeline.open(target,minutes,getGoal),windowMinutes:()=>windowUI.minutes()};
 }
