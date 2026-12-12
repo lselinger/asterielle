@@ -69,3 +69,7 @@ Open **Equipment** to check the mount, tracking and storage. Add **Live Camera**
 3. To remove Asterielle, stop it and remove its extracted folder. Settings and observations stay in the user profile or the storage you chose unless you separately remove them.
 
 See [LICENSE](../LICENSE) and [notices and attribution](../NOTICE.md).
+
+## Plan a night
+
+Open **Plan** to compare targets, arrange acquisition windows and save an observing plan. Follow [Plan Your First Observing Night](plan-your-first-night.md) for an illustrated walkthrough.

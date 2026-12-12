@@ -52,6 +52,22 @@ Red Night Vision dims the scene and tints the display. Saved images and scientif
 
 Choose a Workbench theme, then open **Appearance → Background treatment** and select **Illustrated · cinematic artwork**. Adjust **Panel opacity** to reveal the scene. Workbench saves your preferences separately for each theme.
 
+## Mission Control Planning Desk
+
+![Five-target Planning Desk in the Mission Control environment](images/mission-control-five-2560.webp)
+
+*Holodeck simulation, using calculated target paths and a modelled Saskatchewan prairie skyline. The five coloured blocks are proposed observing windows.*
+
+![Planning Desk in Red Night Vision](images/mission-control-red.webp)
+
+*The same planning tools in Red Night Vision. Unknown weather and equipment readiness remain unverified.*
+
+![Acquisition window editor on a phone](images/mobile-editor.webp)
+
+*The acquisition window editor at a phone-sized viewport. Values shown are from a simulated planning session.*
+
+[Plan your first observing night](plan-your-first-night.md) · [Planning Desk guide](nightfall.md)
+
 [Arrange your Workbench](workbench.md) · [Illustrated Quick Start](quick-start.md) · [Image credits](images/README.md) · [Alpha.1.2 release notes](alpha-1.2.md)
 
 ## Holodeck virtual observatory

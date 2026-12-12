@@ -21,3 +21,9 @@ See [notices and attribution](../../NOTICE.md) for photo permissions and [Alpha.
 The four `holodeck-*.png` figures show the isolated simulator. The site panoramas were created with ImageGen and rendered by Holodeck. The Iris image is synthetic. The figures contain no original astronomical exposures.
 
 The Alpha.1.2.1 candidate’s browser captures show equipment selection, prairie steering, Iris progression and Pocket. Landscape views, telescope telemetry and Iris exposures in these captures are simulated. The Rosette Workbench image uses the genuine archive described above.
+
+## Mission Control presentation
+
+Mission Control screenshots were captured from the Alpha.1.2.2 candidate in isolated Holodeck browser sessions. The virtual prairie skyline is modelled. Target paths and observing windows are calculated for the selected site and date. Reference imagery visible in target cards retains its on-screen credits, including ESO/S. Brunier, T. Rector and B. Wolpa (NOAO/AURA/NSF), and NASA, ESA and M. Durbin, J. Dalcanton and B. F. Williams (University of Washington).
+
+The Mission Control animations use isolated Holodeck sessions. Pointer and click indicators follow recorded browser input. The detached Planning Desk image joins two browser viewport captures from the same simulated profile.

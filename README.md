@@ -66,10 +66,28 @@ No two observers are alike. Choose a theme, reveal its cinematic background with
 
 **Pocket** brings the same observing session to your phone through secure, configured browser access. Keep an eye on progress and use available session controls without sitting at the observatory computer.
 
+## Mission Control — Your Night, Your Observatory
+
+Your telescope. Your observatory. Your night sky.
+
+Build an observing plan for your ZWO Seestar from a single Planning Desk. See when each target has a calculated opportunity, arrange acquisition windows on a shared timeline and watch the target paths change with your plan.
+
+![Five-target Mission Control Planning Desk in the Holodeck simulator](docs/images/mission-control-five-2560.webp)
+
+*Holodeck simulation at the Saskatchewan prairie site. The target paths and observing opportunities are calculated for the selected night. The skyline is modelled and the plan does not execute telescope commands.*
+
+Drag a window to explore a different time, or use **SMART Correct** to review a suggested alternative when an allocation conflicts with the calculated limits. Pop the desk onto a second screen and follow an active observation with the **Celestial Trajectory** Workbench instrument.
+
+![Dragging and resizing a proposed acquisition window](docs/images/mission-control-adjust-window.gif)
+
+*Holodeck simulation. The edited windows are saved after the plan check.*
+
+[Plan your first observing night](docs/plan-your-first-night.md) · [Explore the Planning Desk](docs/nightfall.md)
+
 ## Discover, plan and observe
 
 - **Explore Sky & Catalogue:** Browse 133,103 plannable astronomical records offline, with credited reference imagery where available.
-- **Night Planner & Night Choreographer:** Prepare targets, organize observing plans and refine your schedule.
+- **Planning Desk:** Prepare targets, organize observing plans and refine your schedule. Automatic scheduled execution is a future capability.
 - **Follow That Star:** Explore guided observing workflows that bring planning and observation together.
 - **Observe:** Find and connect your telescope, select a target, acquire exposures and follow session progress.
 
@@ -103,6 +121,7 @@ Asterielle began development under the original working name OpenSeestar. The `o
 ## Learn more
 
 - [Asterielle in Pictures](docs/gallery.md)
+- [Plan your first observing night](docs/plan-your-first-night.md)
 - [User guide and feature showcase](docs/user-guide.md)
 - [Make Workbench your own](docs/workbench.md)
 - [Quick Start, troubleshooting and updates](docs/quick-start.md)
