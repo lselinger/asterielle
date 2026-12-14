@@ -312,6 +312,10 @@ class SimulatedSky:
                           scenario=rig.scenario, transport=self.camera_peer.receipt(), stats=dict(accepted=stack.accepted, rejected=rejected,
                                      integration_seconds=stack.requested_integration),
                           products=products)
+            with o.lock:
+                visit = o.verified_plan_visit()
+            if visit:
+                report['plan_visit'] = visit
             with (destination / 'session.json').open('x') as stream:
                 json.dump(report, stream)
             if report['outcome']=='completed':

@@ -1024,7 +1024,7 @@ class Handler(BaseHTTPRequestHandler):
             except OSError as error:
                 self.reply(409,{'error':str(error)[:240] if not error.errno else 'Storage is unavailable or unwritable.'})
             return
-        if self.path == '/api/observe/v1':
+        if self.path in ('/api/observe/v1','/api/observe/v1/split-visit'):
             if not self.post_authorized():
                 self.reject_operation_csrf('Sign in before controlling the observatory.')
                 return
@@ -1036,11 +1036,17 @@ class Handler(BaseHTTPRequestHandler):
                 value = json.loads(self.rfile.read(size), object_pairs_hook=_unique)
                 if type(value) is not dict:
                     raise ValueError('Invalid observing request.')
-                self.reply(200, self.immediate_observing().action(value))
+                observe = self.immediate_observing()
+                if self.path.endswith('/split-visit'):
+                    self.reply(200, observe.split_plan_visit(value))
+                else:
+                    self.reply(200, observe.action(value))
             except PermissionError as error:
                 self.reply(403, {'error':str(error)})
             except (ValueError, TypeError, RecursionError) as error:
                 self.reply(400, {'error':str(error)[:240]})
+            except sqlite3.Error:
+                self.reply(503, {'error':'Visit revision storage unavailable. Retry to verify the operation.'})
             except (RuntimeError, OSError) as error:
                 self.reply(409, {'error':str(error)[:240]})
             return

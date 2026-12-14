@@ -8,11 +8,10 @@ import {instrumentIcon} from '/instrument.js';
 import {circularControl} from '/circular-control.js';
 import {newBrowserId} from '/browser-id.js';
 import {DESTINATIONS,cameraLabel,installSourceContext,installTransientMenus,telescopeStatus,pinDetails} from '/observatory-preferences.js';
-import {formatDuration} from '/planner-model.js';
-import {captureHref} from '/planner-model.js';
+import {captureHref,observingObjectives} from '/planner-model.js';
 
 /* Production presentation adapter. The existing backend owns every device operation. */
-import {createTrajectoryWidget} from '/workbench/trajectory.js';
+import {createTonightPlan,createTrajectoryWidget} from '/workbench/trajectory.js';
 import {sessionFetch,sessionExpired} from '/browser-session.js';
 import {demoWeather,weatherModel as baseWeatherModel} from './weather-data.js';
 const weatherModel=(data,options)=>({...baseWeatherModel(data,{...options,demo:/synthetic/i.test(data?.source||'')}),live:true});
@@ -31,7 +30,7 @@ const button=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;
 let initialized=false,config=null,csrf=null,tel=null,snapshotAt=0,store=null,manifest=null,callbacks=null,refreshing=false,weatherPending=false,weatherDue=0;
 let inventoryAt=0;
 let captures=[],sessions=[],notesId=null;
-let updateTrajectory=null;
+let updateTrajectory=null, tonightPlan=null, tonightReadback=null, tonightReadAt=0;
 let recordedObservation=null,observingLibrary=null;
 let weatherPrefs={schema_version:1,enabled:false,bortle:{}};
 try{const saved=JSON.parse(localStorage.getItem('openseestar.environment'));if(saved?.schema_version===1&&typeof saved.enabled==='boolean'&&saved.bortle&&typeof saved.bortle==='object')weatherPrefs=saved;}catch{}
@@ -204,13 +203,27 @@ function equipment(root){
 }
 function plan(){return store?.state.plans.find(p=>p.id===store.state.selected_plan_id)||null;}
 function paintPlan(){
- const root=contents.get('plan');if(!root)return;root.replaceChildren();const selected=plan();
- root.append(el('p',store?.problem||'Browser-local plan · no hardware execution'),link('Full Night Planner · sites, visibility, import/export','/planner'));
+ if(!tonightPlan)return;
+ const {tools,update}=tonightPlan,selected=plan();
+ tools.replaceChildren();
+ const mission=link('Mission Control ↗',selected?'/planner?plan='+encodeURIComponent(selected.id)+'#plan':'/planner#plan');
+ tools.append(mission);
+ if(store?.problem)tools.append(el('small',store.problem));
+ update(tonightReadback,selected,config,tonightReadAt);
  if(!store)return;const select=el('select');select.setAttribute('aria-label','Selected observing plan');select.append(new Option('Choose a plan',''));
- for(const p of store.state.plans)select.append(new Option(p.name,p.id));select.value=selected?.id||'';select.onchange=async()=>{const original=store;try{const next=original.state;next.selected_plan_id=select.value||null;await withPlanWrite(()=>original.save(next));paintPlan();paintNotes();}catch(e){report(e.message);}};root.append(select);
- if(!selected){root.append(el('p','Discover a target to create your first plan.'));return;}
+ for(const p of store.state.plans)select.append(new Option(p.name,p.id));select.value=selected?.id||'';select.onchange=async()=>{const original=store;try{const next=original.state;next.selected_plan_id=select.value||null;await withPlanWrite(()=>original.save(next));paintPlan();paintNotes();}catch(e){report(e.message);}};tools.append(select);
+ if(!selected){tools.append(el('p','Discover a target to create your first plan.'));return;}
  const missing=selected.items.map(i=>i.target_id).filter(id=>!nameAttempts.has(id)).slice(0,50);if(missing.length){missing.forEach(id=>nameAttempts.add(id));api('/api/catalogue/v1/objects?ids='+encodeURIComponent(missing.join(','))).then(data=>{for(const t of data.targets||[])targetNames.set(t.id,t.name);paintPlan();}).catch(()=>{});}
- const list=el('ol');for(const item of selected.items){const row=el('li',(targetNames.get(item.target_id)||item.target_id)+' · '+formatDuration(item.duration_minutes*60));row.append(link('Configure Capture',captureHref(selected,item)));list.append(row);}root.append(list);
+ const details=el('details'),list=el('ul');
+ for(const objective of observingObjectives(selected)){
+  const row=el('li',targetNames.get(objective.targetId)||objective.id),visits=el('ul');
+  if(objective.id.startsWith('previous:'))row.append(' · Historical centre');
+  objective.visits.forEach((item,index)=>{
+   const visit=el('li');visit.append(link('Visit '+(index+1)+' · Configure Capture',captureHref(selected,item)));visits.append(visit);
+  });
+  row.append(visits);list.append(row);
+ }
+ if(selected.items.length){details.append(el('summary','Capture settings'),list);tools.append(details);}
 }
 function paintNotes(){
  const root=contents.get('notes');if(!root)return;const selected=plan();root.replaceChildren(el('p','Notes belong to your selected observing-plan entry.'));
@@ -682,9 +695,11 @@ async function refresh(){
  try{
   const watchRecorded=document.querySelector('[data-recorded-stack]');
   const [deviceState,observe]=await Promise.all([
-   api('/api/telescopes/v1'),(watchRecorded||contents.has('equipment')||contents.get('trajectory')?.isConnected)?api('/api/observe/v1').catch(()=>null):null,
+   api('/api/telescopes/v1'),(watchRecorded||contents.has('equipment')||contents.get('trajectory')?.isConnected||contents.get('plan')?.isConnected)?api('/api/observe/v1').catch(()=>null):null,
   ]);
   accept(deviceState);
+  tonightReadback=observe;tonightReadAt=Date.now();
+  tonightPlan?.update(observe,plan(),config,tonightReadAt);
   if(!observe&&recordedObservation)recordedObservation={...recordedObservation,storage:null};
   if(observe){
    if(recordedObservation?.recorded_outcome!==observe.recorded_outcome)inventoryAt=0;
@@ -705,6 +720,7 @@ async function refresh(){
   for(const paint of paints.values())paint();
  }catch(e){
 
+  tonightReadback=null;tonightPlan?.update(null,plan(),config);
   void updateTrajectory?.(null,plan(),config);snapshotAt=0;window.OpenSeestarWorkbenchStatus={title:'Backend state unavailable',detail:'No command replayed · refresh or sign in again'};report(e.message);liveControls?.paint();callbacks?.refreshHeader();}
  finally{refreshing=false;}
 }
@@ -721,7 +737,10 @@ export function mount(context){
    root.append(id==='remote'?liveControls.remotePanel:liveControls.cameraPanel);
   }
   if(id==='trajectory'){updateTrajectory=createTrajectoryWidget(root,api);if(initialized)void refresh();}
-  if(id==='equipment')equipment(root);if(id==='targets')discovery(root);if(id==='catalogue')catalogue(root);if(type==='preview')preview(root,id);if(id==='plan')paintPlan();if(id==='notes')paintNotes();
+  if(id==='equipment')equipment(root);if(id==='targets')discovery(root);if(id==='catalogue')catalogue(root);if(type==='preview')preview(root,id);if(id==='plan'){
+   const tools=el('footer',undefined,'tonight-tools');
+   tonightPlan={tools,update:createTonightPlan(root,api,installTargetPictures(),targetNames)};root.append(tools);paintPlan();
+  }if(id==='notes')paintNotes();
  }
  liveControls?.paint();
  if(initialized)return;initialized=true;navigation();

@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from time import sleep
 from unittest import TestCase
 from unittest.mock import patch
+from uuid import uuid4
 
 from astropy.io import fits
 
@@ -44,10 +45,23 @@ class HolodeckTest(TestCase):
                                    utc='2026-10-15T05:00:00Z', charging=False))
         with patch.object(self.observing, 'target', return_value=TARGET):
             self.observing.action(dict(action='target', target_id='NGC7023'))
+        visit = dict(plan=str(uuid4()), entry=str(uuid4()),
+                     field=[TARGET[key] for key in ('id', 'ra_hours', 'dec_degrees', 'frame')])
         with patch('asterielle.config_paths.HardwareLease', side_effect=AssertionError('Physical lease')):
-            self.observing.action(dict(action='image', settings=SETTINGS, setup_confirmed=False))
+            with self.assertRaisesRegex(ValueError, 'centre or plan visit changed'):
+                self.observing.action(dict(action='image', settings=SETTINGS, setup_confirmed=False,
+                                           plan_visit={**visit, 'field': ['OTHER', *visit['field'][1:]]}))
+            receipt = self.observing.action(dict(action='image', settings=SETTINGS, setup_confirmed=False,
+                                                plan_visit=visit))
+            self.assertIsNone(receipt['plan_visit'])
+            self.assertTrue(self.observing.visit_started(visit['plan'], visit['entry']))
+            self.assertFalse(self.observing.visit_started(visit['plan'], str(uuid4())))
             self.wait()
         observation = self.observing.snapshot()
+        association = {**visit, 'filter':'ircut', 'mode':'simulator', 'seconds':30, 'session':observation['id']}
+        self.assertEqual(observation['plan_visit'], association)
+        from asterielle.recorded_sky import history
+        self.assertEqual(history(self.observing.product_root())[0]['plan_visit'], association)
         self.assertEqual(observation['stats']['accepted'], 2)
         self.assertEqual(observation['simulated_recovery'], 'Recovered the same virtual exposure')
         self.assertEqual(observation['recorded_outcome'], 'completed')
@@ -69,6 +83,8 @@ class HolodeckTest(TestCase):
         self.observing.action(dict(action='operating_mode', mode='live'))
         self.assertEqual(self.observing.snapshot()['phase'], 'disconnected')
         self.assertEqual(self.observing.product_root(), self.observing.recorded_root)
+        self.assertTrue(self.observing.visit_started(visit['plan'], visit['entry']))
+        self.assertFalse(self.observing.visit_started(str(uuid4()), visit['entry']))
 
     def test_preview_steering_and_stow_share_one_owner(self):
         self.service.action(dict(action='session_open_arm', id='simulator', attended=False))

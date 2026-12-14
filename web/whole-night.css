@@ -31,11 +31,11 @@ body:not([data-task=plan]) #whole-night-overview{display:none}.whole-night{scrol
 #whole-night-overview:focus{outline:none}
 
 /* Shared trajectory instrument and compact Planning Desk. */
-.whole-night,.trajectory-widget,.planning-desk,.smart-visual {
+.whole-night,.trajectory-widget,.planning-desk,.smart-visual,.tonight-plan {
  --night-curve-0:#69dfcf;--night-curve-1:#fac477;--night-curve-2:#bda9ff;--night-curve-3:#f28eab;
  --night-curve-4:#9bd077;--night-curve-5:#77bdff;--night-curve-6:#ef9c78;--night-curve-7:#a7d5cd;
 }
-:root[data-theme=red-night-vision] :is(.whole-night,.trajectory-widget,.planning-desk,.smart-visual) {
+:root[data-theme=red-night-vision] :is(.whole-night,.trajectory-widget,.planning-desk,.smart-visual,.tonight-plan) {
  --night-curve-0:#ff9186;--night-curve-1:#ff634e;--night-curve-2:#ffc0b5;--night-curve-3:#df644f;
  --night-curve-4:#fda78f;--night-curve-5:#ff8265;--night-curve-6:#f3c3b2;--night-curve-7:#dd9c87;
 }
@@ -405,4 +405,35 @@ body.planner-app .whole-lane .whole-unscheduled{top:50%;transform:translateY(-50
  .smart-preview :is(.smart-preview-actions,.desk-dialog-bar) button,.smart-check-actions button{min-height:44px}
  .smart-comparison :is(td,th){padding-inline:4px;font-size:.83rem}
  .smart-visual-rail{overflow-x:auto;overflow-y:hidden}
+}
+
+.objective-details > summary { cursor: pointer; font-size: 12px; }
+.objective-visits { list-style: none; margin: 4px 0; padding: 0; }
+.objective-visit { display: grid; gap: 3px; padding: 4px 0; border-top: 1px solid var(--border); }
+.objective-visit > button { justify-self: start; min-height: 28px; }
+.objective-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.objective-actions button { font-size: 11px; min-height: 30px; }
+.whole-block .whole-visit-number { position: absolute; top: 1px; right: 13px; font-size: 9px; }
+.whole-block:is(:focus-within,.held) { z-index: 3; }
+@media (pointer: coarse) {
+ .objective-visit > button, .objective-actions button { min-height: 44px; }
+}
+.mission-desk .plan-item[data-objective] { grid-template-columns: 56px minmax(0,1fr); align-items: start; }
+.mission-desk .plan-item[data-objective]:has(.desk-target-art:empty) { grid-template-columns: minmax(0,1fr); }
+.mission-desk .plan-item[data-objective] .desk-target-art { min-width: 0; padding-top: 3px; }
+.mission-desk .plan-item[data-objective] .desk-target-art :is(figure,figcaption) { max-width: 56px; margin: 0; }
+.mission-desk .plan-item[data-objective] .desk-target-art figcaption { white-space: normal; overflow-wrap: anywhere; }
+.visit-split { flex: 1 1 100%; padding: 10px; border: 1px solid var(--border); }
+.visit-split [role=status] { margin-top: 8px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.visit-split button { margin: 4px 6px 0 0; }
+.visit-pending { color: var(--accent); font-weight: 700; }
+.timeline-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 8px; font-size: 12px; }
+.timeline-heading small { font-size: inherit; }
+.mission-desk .timeline-heading button { min-height: 26px; padding: 2px 7px; font-size: 12px; border-left: 3px solid var(--target-color); }
+@media (pointer: coarse) {
+ .mission-desk .timeline-heading button { min-height: 44px; }
+}
+@media (max-width: 740px) {
+ .mission-desk .whole-scroll { container-type: inline-size; }
+ .timeline-heading { position: sticky; left: 0; max-width: calc(100cqw - 42px); }
 }

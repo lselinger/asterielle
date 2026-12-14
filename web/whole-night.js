@@ -3,7 +3,7 @@
 import {altitudeShape as shape,altitudeX,altitudeSolarBands} from '/night-timeline.js';
 import {trajectoryPlot, planTargetStyles, coversOpportunity, obstructionSegments, bounds, sampleAltitude, altitudeProjector, altitudeTicks} from '/celestial-trajectory.js';
 import {createSmartPreview} from '/smart-preview.js';
-import {formatDuration,SELECTION_KEY,scheduleConflicts,scheduleGaps,reviewAcquisitionWindow,repackSchedule,scheduleIntervals} from '/planner-model.js';
+import {formatDuration,observingObjectives,SELECTION_KEY,scheduleConflicts,scheduleGaps,reviewAcquisitionWindow,repackSchedule,scheduleIntervals} from '/planner-model.js';
 // Exclusive single-telescope proposed occupancy; astronomy is supplied by visibility.py.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const blockDuration=seconds=>formatDuration(seconds).replaceAll(' min','m').replaceAll(' h','h');
@@ -17,7 +17,12 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  function context(){const r=windowUI.snapshot().resolved,s=getSite(),c=getConstraints();return r&&s&&Number.isFinite(c.minimum_altitude)?{site:{latitude:s.latitude,longitude:s.longitude,timezone:s.timezone,...(s.elevation_m===undefined?{}:{elevation_m:s.elevation_m})},start_utc:utc(ms(r.start.utc)),end_utc:utc(ms(r.end.utc)),minimum_altitude:c.minimum_altitude,sectors:c.sectors}:null;}
  function solarForWindow(){const solar=windowUI.snapshot().solar,ctx=context();return solar&&ctx&&ms(ctx.start_utc)>=ms(solar.range_start.utc)&&ms(ctx.end_utc)<=ms(solar.range_end.utc)?solar:null;}
  const matches=()=>JSON.stringify(draft?.context)===JSON.stringify(context());
- const name=id=>{const i=getPlan()?.items.find(i=>i.id===id),t=getTarget(i?.target_id);return t?`${t.identifiers?.[0]||t.id} · ${t.name}`:'Target metadata unavailable';};
+ let renderObjectives=[],visitNames=new Map();
+ const name=id=>{
+  const i=getPlan()?.items.find(i=>i.id===id),t=getTarget(i?.target_id),number=visitNames.get(id);
+  const identity=t?`${t.identifiers?.[0]||t.id} · ${t.name}`:'Target metadata unavailable';
+  return number?identity+' · Visit '+number:identity;
+ };
  function label(instant){return new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||draft?.context.site?.timezone||'UTC',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'shortOffset'}).format(new Date(instant));}
  const inputs=new Map();
  let optimizationUndo=null;
@@ -153,7 +158,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   if(!getPlan()?.items.some(item=>item.id===id))return;
   selectedEntry=id;host.dataset.selectedEntry=id;
   if(share){try{if(localStorage.getItem(SELECTION_KEY)!==id)localStorage.setItem(SELECTION_KEY,id);}catch{}}
-  for(const card of document.querySelectorAll('[data-item-id]'))card.classList.toggle('trajectory-selected',card.dataset.itemId===id);
+  for(const card of document.querySelectorAll('[data-item-id]'))card.classList.toggle('trajectory-selected',[...card.querySelectorAll('[data-visit-id]')].some(visit=>visit.dataset.visitId===id));
   render();
   if(focus)openEditor(id);
  }
@@ -240,17 +245,25 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   const defs=shape('defs'),conflicts=shape('g',{'aria-label':'Scheduled-time conflicts'}),curves=plot.layer(),highlights=plot.layer();svg.append(defs,conflicts,curves,highlights);
   const refs=new Map(),geometry=getGeometry(),readout=node('div',undefined,'whole-chart-readout');readout.id=prefix+'-chart-details';svg.setAttribute('aria-describedby',readout.id);
   const crosshair=shape('line',{y1:28,y2:240,class:'whole-crosshair',visibility:'hidden'});svg.append(crosshair);
-  for(const id of order){const item=getPlan().items.find(i=>i.id===id),r=geometry?.get(item?.target_id),style=targetStyle(id),allocation=allocationFor(id);
-   const key=editable?button((getTarget(item.target_id)?.name||name(id)),()=>inspect(id)):node('span',name(id));key.className='whole-curve-key';key.dataset.curveLegend=id;key.style.setProperty('--target-color',style.color);key.setAttribute('aria-label',`Open individual altitude editor: ${name(id)}; ${allocation?'scheduled':'unscheduled'}`);
+  for(const group of renderObjectives){
+   const ids=group.visits.map(visit=>visit.id),item=group.visits[0];
+   const pick=()=>ids.includes(selectedEntry)?selectedEntry:item.id;
+   const id=item.id,r=geometry?.get(item.target_id),style=targetStyle(id),allocation=ids.some(allocationFor);
+   const key=editable?button((getTarget(item.target_id)?.name||name(id)),()=>inspect(pick())):node('span',getTarget(item.target_id)?.name||item.target_id);key.className='whole-curve-key';key.dataset.curveLegend=id;key.style.setProperty('--target-color',style.color);key.setAttribute('aria-label',`Open individual altitude editor: ${name(id)}; ${allocation?'scheduled':'unscheduled'}`);
    const swatch=shape('svg',{viewBox:'0 0 32 10','aria-hidden':'true'});swatch.append(shape('line',{x1:1,x2:31,y1:5,y2:5,stroke:style.color,'stroke-width':3,'stroke-dasharray':style.dash}));key.prepend(swatch);legend.append(key);
    if(r?.status!=='calculated'||!r.samples?.length){key.append(node('small',r?' · '+r.status.replaceAll('_',' '):' · calculating'));continue;}
    const curve=plot.curve(r,item.target_id,{stroke:style.color,'stroke-dasharray':style.dash,tabindex:editable?0:-1,role:editable?'button':'img','data-curve-entry':id,'aria-label':name(id)+' altitude curve'+(editable?'; Enter opens individual editor':'')});
    const points=curve.getAttribute('points');
    if(r.samples.every(sample=>sample.altitude_degrees<0))key.append(node('small',' · Below horizon'));
    curves.append(obstructionSegments(plot,r,a,z));
-   if(selectedEntry===id)curve.classList.add('trajectory-focus');const title=shape('title');title.textContent=name(id)+' · calculated catalogue position';curve.append(title);curves.append(curve);if(editable){curve.addEventListener('click',()=>inspect(id));curve.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();inspect(id);}});}
-   const clip=shape('clipPath',{id:prefix+'-allocation-'+id}),rect=shape('rect',{y:28,height:212});clip.append(rect);defs.append(clip);
-   const active=shape('polyline',{points,fill:'none',stroke:style.color,'clip-path':`url(#${prefix}-allocation-${id})`,class:'whole-allocated-curve','data-allocated-curve':id});highlights.append(active);refs.set(id,{curve,rect,active,key});
+   if(ids.includes(selectedEntry))curve.classList.add('trajectory-focus');const title=shape('title');title.textContent=(getTarget(item.target_id)?.name||item.target_id)+' · calculated composition centre';curve.append(title);curves.append(curve);if(editable){curve.addEventListener('click',()=>inspect(pick()));curve.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();inspect(pick());}});}
+   for(const visitId of ids){
+    const clip=shape('clipPath',{id:prefix+'-allocation-'+visitId}),rect=shape('rect',{y:28,height:212});clip.append(rect);defs.append(clip);
+    const active=shape('polyline',{points,fill:'none',stroke:style.color,'clip-path':`url(#${prefix}-allocation-${visitId})`,class:'whole-allocated-curve','data-allocated-curve':visitId});highlights.append(active);
+    rect.setAttribute('width',0);
+    if(!refs.has(id))refs.set(id,{curve,key,ids,blocks:new Map()});
+    refs.get(id).blocks.set(visitId,{rect,active});
+   }
   }
   function describe(instant){const valid=[...refs.keys()].map(id=>{const r=geometry.get(getPlan().items.find(i=>i.id===id).target_id),sample=r.samples.reduce((best,s)=>Math.abs(ms(s.utc)-instant)<Math.abs(ms(best.utc)-instant)?s:best);return {id,sample};}).sort((a,b)=>b.sample.altitude_degrees-a.sample.altitude_degrees);
    if(!valid.length){readout.textContent='Altitude curves appear after site/time calculation. No telescope time is allocated automatically.';return;}
@@ -265,7 +278,20 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
    const lo=Math.max(a,attempt.start),hi=Math.min(z,attempt.end);
    if(hi>lo){const rejected=shape('rect',{x:x(lo),y:28,width:x(hi)-x(lo),height:212,class:'whole-conflict-band','data-rejected-window':''});const title=shape('title');title.textContent=message;rejected.append(title);windows.append(rejected);}
   }if(bound())for(const b of schedule().blocks){const lo=Math.max(a,ms(b.start_utc)),hi=Math.min(z,ms(b.end_utc));if(hi<=lo)continue;const color=targetStyle(b.entry_id).color;windows.append(shape('rect',{x:x(lo),y:28,width:x(hi)-x(lo),height:212,fill:color,opacity:.13}),...([lo,hi].map(t=>shape('line',{x1:x(t),x2:x(t),y1:28,y2:240,stroke:color,opacity:.7}))));}conflicts.replaceChildren();if(editable&&matches())for(const interval of conflictRanges()){const start=Math.max(a,interval.a),end=Math.min(z,interval.b);if(end<=start)continue;const rect=shape('rect',{x:x(start),y:28,width:x(end)-x(start),height:212,class:'whole-conflict-band','data-conflict-start':utc(interval.a),'data-conflict-end':utc(interval.b)});const title=shape('title');title.textContent=`Scheduled conflict ${label(interval.a)} → ${label(interval.b)}: ${interval.entries.map(name).join(' / ')}`;rect.append(title);conflicts.append(rect);}
-   for(const [id,ref]of refs){const b=bound()?allocationFor(id):null;ref.curve.classList.toggle('is-scheduled',!!b);ref.active.setAttribute('visibility',b?'visible':'hidden');if(b){const start=Math.max(a,ms(b.start_utc)),end=Math.min(z,ms(b.end_utc));ref.rect.setAttribute('x',x(start));ref.rect.setAttribute('width',Math.max(0,x(end)-x(start)));}ref.key.dataset.scheduled=String(!!b);}
+   for(const ref of refs.values()){
+    let scheduled=false;
+    for(const [id,{rect,active}] of ref.blocks){
+     const b=bound()?allocationFor(id):null;
+     active.setAttribute('visibility',b?'visible':'hidden');
+     if(b){
+      scheduled=true;
+      const start=Math.max(a,ms(b.start_utc)),end=Math.min(z,ms(b.end_utc));
+      rect.setAttribute('x',x(start));rect.setAttribute('width',Math.max(0,x(end)-x(start)));
+     }
+    }
+    ref.curve.classList.toggle('is-scheduled',scheduled);
+    ref.key.dataset.scheduled=String(scheduled);
+   }
    describe(cursorTime!==null&&cursorTime>=a&&cursorTime<=z?cursorTime:a);
   };sync();return {legend,svg,readout,sync};
  }
@@ -391,21 +417,21 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  }
  function allocationHeadline(errors=scheduleConflicts(draft)){
   const unscheduled=getPlan().items.length-draft.blocks.length;
-  return errors.length?'Resolve conflicting allocations before saving':!matches()?'Saved allocations need context review before they can be plotted':!draft.blocks.length?'Your targets are chosen. Give the first one a time.':unscheduled?`${unscheduled} targets still need observing time`:'All targets have assigned time';
+  return errors.length?'Resolve conflicting allocations before saving':!matches()?'Saved allocations need context review before they can be plotted':!draft.blocks.length?'All visits are unscheduled. Allocate a window or try SMART Optimize.':unscheduled?`${unscheduled} ${unscheduled===1?"visit needs":"visits need"} observing time`:'All visits have assigned time';
  }
  function scheduleReview(errors){
   if(errors.length)return 'Time conflict: '+errors.map(e=>{if(e.kind!=='overlap')return name(e.entries[0])+' is outside plan availability';const [a,b]=e.entries.map(block);return `${e.entries.map(name).join(' / ')} · ${label(Math.max(ms(a.start_utc),ms(b.start_utc)))} → ${label(Math.min(ms(a.end_utc),ms(b.end_utc)))} · ${formatDuration((Math.min(ms(a.end_utc),ms(b.end_utc))-Math.max(ms(a.start_utc),ms(b.start_utc)))/1000)} overlap`;}).join('; ')+'. Adjust or unassign a block; saving is blocked.';
   if(!matches())return 'Site, date or limits changed. Review the schedule context before saving.';
   const count=draft.blocks.length,total=getPlan().items.length;
-  if(!count)return `No telescope time assigned yet · ${total} targets unscheduled. Select a target to allocate time, or compare altitudes first.`;
-  return `${count} of ${total} targets scheduled${count<total?` · ${total-count} still need time`:''} · unfilled time is idle. This is a proposed plan, not execution.`;
+  if(!count)return `No telescope time assigned yet · ${total} visits unscheduled. Select a visit to allocate time, or compare altitudes first.`;
+  return `${count} of ${total} visits scheduled${count<total?` · ${total-count} still need time`:''} · unfilled time is idle. This is a proposed plan, not execution.`;
  }
  function paintConditions(ctx,plan,calculation){
   const container=document.getElementById('desk-conditions');
   if(!container)return;
   container.replaceChildren();
   const geometry=getGeometry();
-  const rows=plan.items.map(item=>geometry?.get(item.target_id)).filter(Boolean);
+  const rows=renderObjectives.map(group=>geometry?.get(group.id)).filter(Boolean);
   const panel=(title,glyph)=>{
    const section=node('section',undefined,'panel desk-readout'),heading=node('h2',title);
    const icon=node('span',glyph,'desk-tool-glyph');icon.setAttribute('aria-hidden','true');heading.prepend(icon);section.append(heading);container.append(section);
@@ -453,7 +479,9 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  }
  function render(){
   smart.invalidate();
-  const plan=getPlan();host.hidden=!plan;if(!plan)return;styleFor=planTargetStyles(plan.items.map(item=>item.target_id));refreshGraph=()=>{};const focused=document.activeElement?.dataset?.scheduleFocus,focusEntry=document.activeElement?.closest('.whole-entry')?.dataset.wholeEntry;
+  const plan=getPlan();host.hidden=!plan;if(!plan)return;renderObjectives=observingObjectives(plan);
+  visitNames=new Map(renderObjectives.flatMap(group=>group.visits.length>1?group.visits.map((item,index)=>[item.id,index+1]):[]));
+  styleFor=planTargetStyles(renderObjectives.map(group=>group.id));refreshGraph=()=>{};const focused=document.activeElement?.dataset?.scheduleFocus,focusEntry=document.activeElement?.closest('.whole-entry')?.dataset.wholeEntry;
   const metrics=document.getElementById('desk-metrics'), actionsDock=document.getElementById('desk-schedule-actions');
   const editor=document.getElementById('desk-schedule-editor'), editorBody=editor?.querySelector('.desk-schedule-content');
   host.replaceChildren();const feedback=editor?.querySelector('.desk-dialog-feedback');if(feedback)feedback.hidden=true;metrics?.replaceChildren();actionsDock?.replaceChildren();editorBody?.replaceChildren();
@@ -478,7 +506,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
    ['≋','Integration goals',formatDuration(totalGoals*60)],
    ['⌖','Allocated time',matches()?formatDuration(occupied*60):'Needs review'],
    ['◐','Astronomical darkness',calculation.darkness==null?'Unknown':formatDuration(calculation.darkness)],
-   ['▤','Scheduled targets',`${count} / ${plan.items.length}`],
+   ['▤','Scheduled visits',`${count} / ${plan.items.length}`],
   ];
   for(const [glyph,label,value]of stats){
    const stat=node('span'),icon=node('i',glyph,'desk-metric-glyph'),reading=node('span');
@@ -508,17 +536,51 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
    rail.tabIndex=0;rail.setAttribute('role','region');rail.setAttribute('aria-label','Whole-night chart and telescope timeline; scroll horizontally on small screens');
    const solar=solarForWindow(),chart=view==='schedule'?itineraryChart(a,z,solar,button):combinedChart(a,z,solar,button);const axisWidth=chart.width||900;if(chart.width)canvas.style.minWidth=chart.width+'px';rows.style.marginLeft=(58/axisWidth*100)+'%';rows.style.marginRight=(22/axisWidth*100)+'%';canvas.append(chart.svg);
    rows.setAttribute('aria-label','Acquisition schedule');
-   rows.append(node('h3','Acquisition timeline','desk-timeline-title'));
+   const timeline=node('div',undefined,'timeline-heading');
+   timeline.append(node('h3','Acquisition timeline','desk-timeline-title'));
+   const pending=order.filter(id=>!block(id));
+   if(pending.length&&matches()){
+    timeline.append(node('strong','Unscheduled','visit-pending'));
+    for(const id of pending){
+     const visit=plan.items.find(item=>item.id===id),target=getTarget(visit.target_id);
+     const title=target?.framing_for?target.name:target?.identifiers?.[0]||visit.target_id;
+     const assign=button('Allocate '+title+(visitNames.has(id)?' · Visit '+visitNames.get(id):''),()=>editFields(id));
+     assign.dataset.pendingVisit=id;assign.setAttribute('aria-label','Allocate '+name(id));
+     assign.style.setProperty('--target-color',targetStyle(id).color);timeline.append(assign);
+    }
+    timeline.append(node('small','Or try SMART Optimize.'));
+   }
+   rows.append(timeline);
    const backdrop=container=>{container.append(node('span',undefined,'whole-band '+(solar?'whole-day':'whole-unknown')));if(solar?.status==='calculated')for(const [threshold,cls]of [['sun','whole-civil'],['civil','whole-nautical'],['nautical','whole-astro'],['astronomical','whole-dark']])for(const i of solar.thresholds[threshold].below_intervals){const lo=Math.max(a,ms(i.start.utc)),hi=Math.min(z,ms(i.end.utc));if(hi<=lo)continue;const band=node('span',undefined,'whole-band '+cls);band.style.left=((lo-a)/range*100)+'%';band.style.width=((hi-lo)/range*100)+'%';container.append(band);}};
    const occupied=node('div',undefined,'whole-occupied');occupied.setAttribute('aria-label','Combined telescope occupancy');backdrop(occupied);
    for(const b of (matches()?draft.blocks:[])){const part=node('span',undefined,'whole-occupied-block');part.dataset.occupiedEntry=b.entry_id;part.style.setProperty('--target-color',targetStyle(b.entry_id).color);part.style.left=((ms(b.start_utc)-a)/range*100)+'%';part.style.width=((ms(b.end_utc)-ms(b.start_utc))/range*100)+'%';part.title=name(b.entry_id);occupied.append(part);}rows.append(occupied);const conflictLayer=node('div',undefined,'whole-conflict-times');occupied.append(conflictLayer);
-   for(const id of order){const b=block(id);const lane=node('div',undefined,'whole-lane');lane.dataset.entry=id;backdrop(lane);const item=plan.items.find(i=>i.id===id);lane.style.setProperty('--target-color',targetStyle(id).color);
-    const laneLabel=node('span',getTarget(item.target_id)?.identifiers?.[0]||item.target_id,'desk-lane-label');laneLabel.title=name(id);lane.append(laneLabel);
-    for(const interval of getGeometry()?.get(item.target_id)?.opportunity?.intervals||[]){const [start,end]=bounds(interval),part=node('span',undefined,'trajectory-opportunity');part.style.left=((start-a)/range*100)+'%';part.style.width=((end-start)/range*100)+'%';part.title='Calculated opportunity · '+label(start)+' → '+label(end);lane.append(part);}
-    if(!b||!matches()){const assign=button(b?'Review window':'Allocate',()=>editFields(id));assign.className='whole-unscheduled';assign.setAttribute('aria-label',`Allocate window for ${name(id)}`);lane.append(assign);rows.append(lane);continue;}const bar=node('div',undefined,'whole-block');bar.style.setProperty('--target-color',targetStyle(id).color);bar.classList.toggle('trajectory-selected',id===selectedEntry);bar.tabIndex=0;bar.role='group';bar.dataset.scheduleFocus=id;bar.dataset.block=id;bar.classList.toggle('conflict',conflicted.has(id));bar.setAttribute('aria-label',`${name(id)} block; left/right moves one minute, Shift fifteen minutes`);
-    const paint=()=>{bar.style.left=((ms(b.start_utc)-a)/range*100)+'%';bar.style.width=((ms(b.end_utc)-ms(b.start_utc))/range*100)+'%';const text=bar.querySelector('small');if(text)text.textContent=new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.start_utc))+'–'+new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.end_utc));};paint();bar.title=name(id);const text=node('span',blockDuration((ms(b.end_utc)-ms(b.start_utc))/1000),'desk-block-length'),time=node('small',new Intl.DateTimeFormat('en',{timeZone:draft.context.site?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.start_utc))+'–'+new Intl.DateTimeFormat('en',{timeZone:draft.context.site?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.end_utc)));bar.append(text,time);
+   for(const group of renderObjectives){
+    const item=group.visits[0],target=getTarget(item.target_id);
+    const lane=node('div',undefined,'whole-lane');lane.dataset.entry=item.id;backdrop(lane);
+    lane.style.setProperty('--target-color',targetStyle(item.id).color);
+    const laneLabel=node('span',target?.framing_for?target.name:target?.identifiers?.[0]||item.target_id,'desk-lane-label');
+    laneLabel.title=target?.name||item.target_id;lane.append(laneLabel);
+    laneLabel.addEventListener('click',()=>editFields(group.visits.find(visit=>!block(visit.id))?.id||item.id));
+    for(const interval of getGeometry()?.get(item.target_id)?.opportunity?.intervals||[]){
+     const [start,end]=bounds(interval),part=node('span',undefined,'trajectory-opportunity');
+     part.style.left=((start-a)/range*100)+'%';part.style.width=((end-start)/range*100)+'%';
+     part.title='Calculated opportunity · '+label(start)+' → '+label(end);lane.append(part);
+    }
+    if(!matches()){
+     const visit=group.visits.find(visit=>!block(visit.id))||item;
+     const assign=button('Review window',()=>editFields(visit.id));
+     assign.className='whole-unscheduled';assign.setAttribute('aria-label',`Review window for ${name(visit.id)}`);
+     lane.append(assign);rows.append(lane);continue;
+    }
+    for(const visit of group.visits){
+     const id=visit.id,b=block(id);
+     if(!b)continue;
+     const bar=node('div',undefined,'whole-block');bar.style.setProperty('--target-color',targetStyle(id).color);bar.classList.toggle('trajectory-selected',id===selectedEntry);bar.tabIndex=0;bar.role='group';bar.dataset.scheduleFocus=id;bar.dataset.block=id;bar.classList.toggle('conflict',conflicted.has(id));bar.setAttribute('aria-label',`${name(id)} block; left/right moves one minute, Shift fifteen minutes`);
+    const paint=()=>{bar.style.left=((ms(b.start_utc)-a)/range*100)+'%';bar.style.width=((ms(b.end_utc)-ms(b.start_utc))/range*100)+'%';const text=bar.querySelector('small');if(text)text.textContent=new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.start_utc))+'–'+new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.end_utc));};paint();bar.title=name(id);const text=node('span',blockDuration((ms(b.end_utc)-ms(b.start_utc))/1000),'desk-block-length'),time=node('small',new Intl.DateTimeFormat('en',{timeZone:draft.context.site?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.start_utc))+'–'+new Intl.DateTimeFormat('en',{timeZone:draft.context.site?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.end_utc)));bar.append(text,time);if(visitNames.has(id))bar.append(node('span','V'+visitNames.get(id),'whole-visit-number'));
     for(const edge of ['start','end']){const handle=node('button',edge==='start'?'‹':'›');handle.type='button';handle.className='whole-edge '+edge;handle.dataset.edge=edge;handle.setAttribute('aria-label',`Resize ${edge} of ${name(id)}; arrow keys one minute, Shift fifteen`);bar.append(handle);}
-    lane.append(bar);rows.append(lane);
+    lane.append(bar);
+    }
+    rows.append(lane);
    }if(view==='schedule'){const adjustments=node('details',undefined,'whole-adjustments');adjustments.open=adjustmentsOpen;adjustments.append(node('summary','Adjust blocks directly · drag / resize'));adjustments.append(rows);adjustments.addEventListener('toggle',()=>{adjustmentsOpen=adjustments.open;});canvas.append(adjustments);}else canvas.append(rows);rail.append(canvas);if(view==='compare')host.append(chart.legend);host.append(gestureFeedback,rail);host.append(review,chart.readout);if(view==='schedule')host.append(chart.legend);
    const chartHelp=node('p',(view==='schedule'?'Drag columns to move; drag edge grips to resize. Snap: 5 min, Alt: 1 min. Click for individual details. Gaps are idle. ':'Thin/dashed curves compare every target; thick sections show assigned time. ')+(solar?'Shading: daylight · civil · nautical · astronomical twilight · darkness.':'Solar context unavailable; no day/night assumed.')+' Crossing curves are normal; red time bands mean a scheduling conflict. Dashed horizontal line is minimum altitude. Point or focus for details; tap/Enter opens a target. Swipe horizontally on narrow screens.','small whole-chart-help');const help=node('details');help.className='whole-help';help.append(node('summary','Reading and editing the chart'),chartHelp);host.append(help);
    if(view==='schedule'){
@@ -534,21 +596,34 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
     if(readiness){readiness.textContent=failures.length||issues.length?'Review schedule warnings':!matches()?'Site or window needs review':!calculation.current?'Awaiting visibility calculation':!draft.blocks.length?'No windows allocated':`${draft.blocks.length} ${draft.blocks.length===1?'window':'windows'} within calculated opportunity`;readiness.classList.toggle('warning',!!(failures.length||issues.length));}
     const mobileId=selectedEntry||order[0];
     mobileTarget.textContent='';
-    for(const card of document.querySelectorAll('[data-card-allocation]')){
-     const id=card.dataset.cardAllocation;
-     const item=plan.items.find(i=>i.id===id),row=getGeometry()?.get(item?.target_id),allocation=block(id);
-     const opportunity=row?.opportunity;
-     if(!item)continue;
-     card.closest('[data-item-id]')?.style.setProperty('--target-color',targetStyle(id).color);
-     const siteZone=getSite()?.timezone||'UTC';
-     const short=new Intl.DateTimeFormat('en',{timeZone:siteZone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
-     card.textContent=allocation?`${short.format(ms(allocation.start_utc))}–${short.format(ms(allocation.end_utc))} · ${dirty?'Draft':'Allocated'}`:'Unscheduled';
-     if(id===mobileId)mobileTarget.textContent=`${getTarget(item.target_id)?.name||name(id)} · ${card.textContent}`;
-     const available=card.nextElementSibling;
+    const byId=new Map(plan.items.map(item=>[item.id,item]));
+    const short=new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const conflicted=new Set(failures.flatMap(f=>f.entries));
+    for(const card of document.querySelectorAll('[data-objective]')){
+     const row=getGeometry()?.get(card.dataset.objective),opportunity=row?.opportunity;
+     const available=card.querySelector('[data-objective-opportunity]');
      available.textContent=opportunity?`${formatDuration(opportunity.intervals.reduce((total,i)=>total+(ms(i.end.utc)-ms(i.start.utc))/1000,0))} opportunity${opportunity.clearance==='unknown'?' · skyline unknown':''}`:'Opportunity unavailable';
-     const warning=available.nextElementSibling;
-     warning.textContent=allocation&&!matches()?'Site or window changed':failures.some(f=>f.entries.includes(id))?'Schedule conflict':allocation&&!coversOpportunity(row,ms(allocation.start_utc),ms(allocation.end_utc))?'Outside verified opportunity':allocation&&item.duration_minutes*60000>ms(allocation.end_utc)-ms(allocation.start_utc)?'Goal exceeds window':'';
-     warning.hidden=!warning.textContent;
+     let allocated=0,problem='',pendingCount=0;
+     for(const output of card.querySelectorAll('[data-card-allocation]')){
+      const id=output.dataset.cardAllocation,item=byId.get(id),allocation=block(id);
+      if(!item)continue;
+      output.textContent=allocation?`${short.format(ms(allocation.start_utc))}–${short.format(ms(allocation.end_utc))} · ${dirty?'Draft':'Allocated'}`:'Unscheduled';
+      output.parentElement.querySelector('.visit-allocate').hidden=!!allocation;
+      if(!allocation)pendingCount++;
+      if(id===mobileId)mobileTarget.textContent=`${getTarget(item.target_id)?.name||name(id)} · ${output.textContent}`;
+      const duration=allocation?(ms(allocation.end_utc)-ms(allocation.start_utc))/1000:0;
+      allocated+=duration;
+      const warning=output.parentElement.querySelector('.card-warning');
+      if(!warning.hasAttribute('data-missing-centre')){
+       warning.textContent=allocation&&!matches()?'Site or window changed':conflicted.has(id)?'Schedule conflict':allocation&&!coversOpportunity(row,ms(allocation.start_utc),ms(allocation.end_utc))?'Outside verified opportunity':allocation&&item.duration_minutes*60>duration?'Goal exceeds window':'';
+       warning.hidden=!warning.textContent;
+      }
+      if(warning.textContent&&!problem)problem=(visitNames.get(id)?'Visit '+visitNames.get(id)+' · ':'')+warning.textContent;
+     }
+     card.querySelector('.visit-pending').textContent=pendingCount?' · '+pendingCount+' unscheduled':'';
+     card.querySelector('.visit-hint').hidden=!pendingCount;
+     card.querySelector('[data-objective-allocation]').textContent=formatDuration(allocated)+(dirty?' draft wall time':' saved wall time');
+     const warning=card.querySelector('[data-objective-warning]');warning.textContent=problem;warning.hidden=!problem;
     }
     for(const b of draft.blocks){const start=ms(b.start_utc),end=ms(b.end_utc),bar=host.querySelector(`[data-block="${b.entry_id}"]`);if(bar){bar.style.left=((start-a)/range*100)+'%';bar.style.width=((end-start)/range*100)+'%';bar.classList.toggle('held',gesture?.entry===b.entry_id&&gesture.active);bar.querySelector('.desk-block-length').textContent=blockDuration((end-start)/1000);bar.querySelector('small').textContent=new Intl.DateTimeFormat('en',{timeZone:getSite().timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(start))+'–'+new Intl.DateTimeFormat('en',{timeZone:getSite().timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(end));bar.title=name(b.entry_id)+' · '+bar.querySelector('small').textContent;}
      if(!gesture?.active)continue;

@@ -28,7 +28,7 @@ export function newPlanItem(targetId, minutes, catalogue) {
 }
 
 export function acquisitionTargetId(item) {
- return item?.catalogue_centre==='previous'?'previous:'+item.target_id:item?.target_id;
+ return item?.catalogue_centre==='previous'&&!item.target_id.startsWith('previous:')?'previous:'+item.target_id:item?.target_id;
 }
 
 export const MISSING_PREVIOUS_CENTRE='Original acquisition centre unavailable. Recover it from the previous Asterielle release or choose a new target centre explicitly.';
@@ -51,11 +51,90 @@ export function planWithAcquisitionTargets(plan) {
  return plan && {...plan,items:plan.items.map(item=>({...item,target_id:acquisitionTargetId(item)}))};
 }
 
+// The projection is never serialized. In particular, legacy and current
+// centres and separately saved personal framings each keep their own lane.
+export function observingObjectives(plan) {
+ const groups=new Map();
+ const blocks=new Map((plan?.schedule?.blocks||[]).map(block=>[block.entry_id,block]));
+ for(const visit of plan?.items||[]){
+   const id=acquisitionTargetId(visit);
+   if(!groups.has(id))groups.set(id,{id,targetId:visit.target_id,visits:[],requested:0,allocated:0});
+   const objective=groups.get(id),block=blocks.get(visit.id);
+   objective.visits.push(visit);
+   objective.requested+=visit.duration_minutes*60;
+   if(block)objective.allocated+=(Date.parse(block.end_utc)-Date.parse(block.start_utc))/1000;
+ }
+ return [...groups.values()];
+}
+
+export function visitSettingsLabel(item) {
+ const filter={ircut:'IR/CUT',lp:'LP'}[item.capture?.filter];
+ return [filter,item.capture?.seconds&&item.capture.seconds+' s',
+   item.assignment&&ASSIGNMENTS[item.assignment.device_ref]?.cameras[item.assignment.camera_ref]].filter(Boolean).join(' · ')||'Settings chosen at capture';
+}
+
+export function acquisitionField(target) {
+ return target&&[target.id,target.ra_hours,target.dec_degrees,target.frame];
+}
+
+export function observeVisitHref(plan,item) {
+ return '/observe?'+new URLSearchParams({plan:plan.id,entry:item.id,target:item.target_id});
+}
+
+export function acceptedVisits(plan,snapshot,getTarget) {
+ const result=new Map();
+ if(!plan||snapshot?.operating_context?.mode!=='simulator')return result;
+ const visits=new Map(plan.items.map(item=>[item.id,item]));
+ const used=new Set();
+ const sessions=(snapshot.recorded_history||[]).filter(row=>row.source==='synthetic_fixture');
+ if(snapshot.source==='simulator'&&snapshot.plan_visit?.session===snapshot.id)
+   sessions.push({id:snapshot.id,plan_visit:snapshot.plan_visit,stats:snapshot.stats,
+     outcome:snapshot.recorded_outcome||snapshot.phase});
+ for(const {id,plan_visit:link,stats,outcome} of sessions){
+   if(!id||used.has(id)||link?.session!==id||link.plan!==plan.id||link.mode!=='simulator')continue;
+   const visit=visits.get(link.entry),field=visit&&acquisitionField(getTarget(acquisitionTargetId(visit)));
+   if(!field||JSON.stringify(field)!==JSON.stringify(link.field)||
+      (visit.capture?.filter&&visit.capture.filter!==link.filter)||
+      (visit.capture?.seconds&&visit.capture.seconds!==link.seconds)||
+      !Number.isFinite(stats?.integration_seconds)||stats.integration_seconds<0||
+      !Number.isInteger(stats.accepted)||stats.accepted<0)continue;
+   used.add(id);
+   const credit=result.get(visit.id)||{seconds:0,frames:0,outcome};
+   if(snapshot.busy&&id===snapshot.id)credit.outcome=outcome;
+   credit.seconds+=stats.integration_seconds;
+   credit.frames+=stats.accepted;
+   result.set(visit.id,credit);
+ }
+ return result;
+}
+
+export function appendVisit(plan,source,minutes) {
+ if(!Number.isInteger(minutes)||minutes<1||minutes>720)fail('Enter a visit goal from 1 to 720 whole minutes.');
+ if(!plan||!source||!plan.items.some(item=>item.id===source.id))fail('This visit changed. Reopen the observing objective.');
+ const visit={...structuredClone(source),id:newId(),duration_minutes:minutes,notes:''};
+ delete visit.visit_revision;
+ plan.items.splice(plan.items.indexOf(source)+1,0,visit);
+ return visit;
+}
+
+export function splitVisit(plan,entry,firstMinutes) {
+ const item=plan?.items.find(candidate=>candidate.id===entry);
+ if(!item||!Number.isInteger(firstMinutes)||firstMinutes<1||firstMinutes>=item.duration_minutes)
+   fail('Both visits must retain at least one whole minute.');
+ const second=appendVisit(plan,item,item.duration_minutes-firstMinutes);
+ item.duration_minutes=firstMinutes;
+ return second;
+}
+
 export function appendTarget(state,target,catalogue){
  let plan=state.plans.find(p=>p.id===state.selected_plan_id);
  if(!plan&&!state.plans.length){plan={id:newId(),name:'My first night',site_id:null,items:[]};state.plans.push(plan);state.selected_plan_id=plan.id;}
  if(!plan)throw Error('Choose which existing plan should receive this target.');
- plan.items.push(newPlanItem(target.id,30,catalogue));
+ const item=newPlanItem(target.id,30,catalogue);
+ if(target.id.startsWith('previous:'))fail('Choose the composition in Mission Control to add a historical-centre visit.');
+ if(observingObjectives(plan).some(group=>group.id===acquisitionTargetId(item)))
+   fail('This composition is already in the plan. Choose Add visit on its Mission Control card.');
+ plan.items.push(item);
 }
 
 export function validateCatalogue(data) {
@@ -111,9 +190,14 @@ export function validateState(state, catalogue) {
     if(Object.hasOwn(plan,'schedule'))validateSchedule(plan.schedule,plan.items);
     for (const item of plan.items) {
       const itemFields=['id','target_id','duration_minutes','notes','assignment'];
-      if (!(exact(item,itemFields) || exact(item,[...itemFields,'catalogue_centre'])
-            && catalogue.previousCentreIds?.has(item.target_id)
-            && ['previous','current'].includes(item.catalogue_centre)) || !hasTarget(item.target_id)
+      if (Object.hasOwn(item,'catalogue_centre'))itemFields.push('catalogue_centre');
+      if (Object.hasOwn(item,'capture'))itemFields.push('capture');
+      if (Object.hasOwn(item,'visit_revision'))itemFields.push('visit_revision');
+      if (!exact(item,itemFields) || (Object.hasOwn(item,'catalogue_centre')&&
+          (!catalogue.previousCentreIds?.has(item.target_id)||!['previous','current'].includes(item.catalogue_centre))) ||
+          (Object.hasOwn(item,'visit_revision')&&!uuid(item.visit_revision)) ||
+          (Object.hasOwn(item,'capture')&&(!exact(item.capture,['filter','seconds'])||
+            ![null,'ircut','lp'].includes(item.capture.filter)||![null,10,20,30,60].includes(item.capture.seconds))) || !hasTarget(item.target_id)
           || !Number.isInteger(item.duration_minutes) || item.duration_minutes < 1 || item.duration_minutes > 720
           || !string(item.notes, 2000)) fail('Plan items need a catalogue target, 1–720 whole minutes and notes up to 2000 characters.');
       validateAssignment(item.assignment);
@@ -169,7 +253,11 @@ export function mergeImport(current, imported, catalogue) {
     const id = newId();
     const entries=new Map(plan.items.map(item=>[item.id,newId()]));
     next.plans.push({...plan, id, site_id: sites.get(plan.site_id) ?? null,
-      items: plan.items.map(item => ({...item, id: entries.get(item.id)})),
+      items: plan.items.map(item => {
+        const copy = {...item, id: entries.get(item.id)};
+        delete copy.visit_revision;
+        return copy;
+      }),
       ...(plan.schedule?{schedule:{...plan.schedule,blocks:plan.schedule.blocks.map(block=>({...block,entry_id:entries.get(block.entry_id)}))}}:{})});
     next.selected_plan_id = id;
   }
@@ -192,19 +280,24 @@ export function createStore(storage, catalogue) {
     state = emptyState(); writable = false;
     problem = `Saved planner data could not be opened safely: ${error.message}. Storage is read-only; export/recover the original data before continuing.`;
   }
+  function prepare(next) {
+    if (!writable) fail(problem);
+    const candidate = structuredClone(next);
+    if (state.revision >= Number.MAX_SAFE_INTEGER) fail('Planner revision limit reached. Export before continuing.');
+    if (!Number.isSafeInteger(candidate?.revision) || candidate.revision < 0) fail('Invalid planner revision.');
+    candidate.revision = state.revision + 1;
+    validateState(candidate, catalogue);
+    return candidate;
+  }
   return {
     get state() { return structuredClone(state); },
     get writable() { return writable; },
     newItem(targetId, minutes) { return newPlanItem(targetId, minutes, catalogue); },
     get problem() { return problem; },
     original() { return raw; },
+    prepare,
     save(next) {
-      if (!writable) fail(problem);
-      const candidate = structuredClone(next);
-      if (state.revision >= Number.MAX_SAFE_INTEGER) fail('Planner revision limit reached. Export before continuing.');
-      if (!Number.isSafeInteger(candidate?.revision) || candidate.revision < 0) fail('Invalid planner revision.');
-      candidate.revision = state.revision + 1;
-      validateState(candidate, catalogue);
+      const candidate = prepare(next);
       const encoded = JSON.stringify(portablePlanState(candidate));
       try {
         if (storage.getItem(STORAGE_KEY) !== raw) fail('Planner changed in another tab. Reload before editing; no data was overwritten.');
@@ -266,12 +359,13 @@ export function windowSummary(window,minutes){
  if(!window||!Number.isFinite(window.duration_minutes))return 'Observing window unavailable. Set a site and window in the originating plan; no target time was shortened.';
  return `${formatDuration(window.duration_minutes*60)} elapsed observing window · ${window.timezone}. ${minutes>window.duration_minutes?'Advisory: target integration exceeds this window. Your goal is unchanged.':'Integration is exposure-only; settling, downloads, darkness and obstruction constraints need separate review.'}`;
 }
-export async function loadPlanContext(api,params){
+export async function loadPlanContext(api,params,{resolveWindow=true}={}){
  const catalogue=validateLibraryManifest(await api('/api/catalogue/v1/manifest'));
  const store=createStore(localStorage,catalogue);
  const state=store.state,plan=state.plans.find(p=>p.id===params.get('plan')),item=plan?.items.find(i=>i.id===params.get('entry'));
  if(!item||params.get('target')&&params.get('target')!==item.target_id)throw Error('The exact plan entry is missing or changed. Return to the plan and choose it again');
  if(missingPreviousCentre(catalogue,item))throw Error(MISSING_PREVIOUS_CENTRE);
+ if(!resolveWindow)return {plan,item};
  let site=state.sites.find(s=>s.id===plan.site_id)||null;
  if(!site)try{const data=await api('/api/settings/v1');site=data.config?.sites?.find(s=>s.id===data.config.active_site_id)||null;}catch{}
  const intent=readWindowIntent(plan.id,site);let window=null;

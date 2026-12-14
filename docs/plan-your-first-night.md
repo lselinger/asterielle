@@ -79,3 +79,9 @@ In Workbench, add **Celestial Trajectory** from the instrument drawer. Choose th
 Planning Desk saves a proposed plan. Automatic execution of scheduled targets is a future capability. See the [Planning Desk guide](nightfall.md), [Holodeck guide](holodeck.md) and [release notes](convergence-release.md).
 
 [Back to Asterielle](../README.md)
+
+## Plan a return visit
+
+Expand a target’s acquisition visits in Mission Control to add another visit or split an existing integration request. The split preview shows the goal for each visit and the unchanged total. Allocate an unscheduled visit from its card or timeline, or ask SMART Optimize for a proposal. Review the proposal and save the schedule when it suits your night.
+
+Open **Tonight’s Plan** in Workbench to follow the saved plan alongside verified session progress. [See the Cohesion gallery](gallery.md#cohesion) · [Read the planning guide](nightfall.md#one-composition-multiple-visits).

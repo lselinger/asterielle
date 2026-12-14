@@ -4,7 +4,7 @@ import {installPlannerPresence} from '/session-presence.js';
 import {cameraLabel,telescopeStatus} from '/observatory-preferences.js';
 import {guideState} from '/observatory-preferences.js';
 import {formatDuration} from '/planner-model.js';
-import {loadPlanContext,windowSummary,acquisitionTargetId} from '/planner-model.js';
+import {loadPlanContext,windowSummary,acquisitionTargetId,visitSettingsLabel} from '/planner-model.js';
 import {rememberMode} from '/observatory-preferences.js';
 import {imageGallery,savedPreviewBlob} from '/image-library.js';
 import {captureObservationDome} from '/planner-horizon.js';
@@ -422,6 +422,7 @@ async function start(){
   const box=node('section');box.id='capture-origin';box.className='banner';box.setAttribute('aria-label','Originating observing plan');
   box.append(node('strong',`From ${context.plan.name} · entry ${context.plan.items.indexOf(context.item)+1}`),node('p',`Saved plan allocation: ${formatDuration(context.item.duration_minutes*60)} target integration. Review or edit the capture goal below. Nothing has been executed.`));
   if(context.item.catalogue_centre==='previous')box.append(node('p','This entry uses its original catalogue acquisition centre.'));
+  if(context.item.capture)box.append(node('p','Planned observing settings · '+visitSettingsLabel(context.item)+'. Review the equipment settings before starting.'));
   const window=node('p');window.textContent=windowSummary(context.window,context.item.duration_minutes);box.append(window);
   if(context.allocation){const b=context.allocation,duration=(Date.parse(b.end_utc)-Date.parse(b.start_utc))/60000,allocation=node('p'),zone=context.plan.schedule.context.site?.timezone||'UTC',time=new Intl.DateTimeFormat('en',{timeZone:zone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'});allocation.title=`${b.start_utc} → ${b.end_utc}`;allocation.textContent=`Proposed allocated block: ${time.format(new Date(b.start_utc))} → ${time.format(new Date(b.end_utc))} · ${formatDuration(duration*60)} wall time. ${context.item.duration_minutes>duration?'Integration goal exceeds this block; unchanged. ':''}Planning only; current site/date/visibility and execution readiness require review.`;box.append(allocation);}
   const updateWindow=()=>{window.textContent=windowSummary(context.window,Number($('imaging-total-minutes').value));};

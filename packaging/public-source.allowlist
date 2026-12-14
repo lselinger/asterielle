@@ -120,3 +120,12 @@ scripts/run_smart.py
 scripts/smart_fixtures.py
 tests/test_target_gallery.py
 tests/test_open_skies.py
+
+# Cohesion presentation
+docs/cohesion-release.md
+docs/images/cohesion-grouped.webp
+docs/images/cohesion-photo.webp
+docs/images/cohesion-plan-active.webp
+docs/images/cohesion-split.webp
+docs/images/cohesion-trajectory-views.gif
+tests/test_visit_revisions.py

@@ -60,3 +60,13 @@ Use the theme selector in the header. Open **Appearance** to change **Background
 Use **Navigate → Sessions & Images** to browse saved sessions and choose available exports. Use **Open in Picture Frame** to view a chosen product independently. **Navigate → Pocket Observatory**, or the `/pocket` route, opens the phone-oriented view. Pocket follows the same observing session and offers its available controls through [private network access](lan-access.md).
 
 [Asterielle in Pictures](gallery.md) · [Back to Asterielle](../README.md)
+
+## Tonight’s Plan
+
+Open **Tonight’s Plan** from the Workbench instrument drawer to follow your saved observing plan. The current session shows its target, state, accepted frames and accepted integration when those readbacks are available. The Now line marks the current time. Hover over the line or active marker to read its plotted time.
+
+The illuminated marker follows verified activity. Scheduled windows remain visible as plans, and an ended window does not establish that its integration goal was met. Use **Mission Control** to edit visits. In Holodeck, a session started from a visit can contribute verified simulated integration to that visit. Live and independent observations show their session totals.
+
+When a target has multiple eligible photographs, move over its picture or focus its controls to browse. Use the arrows or swipe horizontally on a touch screen. The displayed credit follows the image. Browsing leaves the saved picture preference unchanged.
+
+[See Tonight’s Plan in the gallery](gallery.md#cohesion) · [Plan acquisition visits](nightfall.md#one-composition-multiple-visits)

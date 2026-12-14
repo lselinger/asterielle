@@ -195,6 +195,8 @@ def history(root):
                 continue
             row['source'] = value.get('source','recorded')
             row['qualification'] = row['id'] in qualifications
+            if row['source']=='synthetic_fixture' and isinstance(value.get('plan_visit'),dict):
+                row['plan_visit'] = value['plan_visit']
             if row['source'] in ('alpaca','synthetic_fixture'):
                 try:
                     row['has_originals'] = bool(original_names(session_originals(report.parent)))

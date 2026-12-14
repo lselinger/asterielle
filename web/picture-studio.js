@@ -42,21 +42,36 @@ function read(path, options) {
     return payload;
   });
 }
+const selections = {};
 let choices;
+let refreshGeneration = 0;
 const session=new Map();
 
 export function photoUrl(id,kind='image',revision){
   return base+'/'+id+'/'+kind+(revision?'?v='+encodeURIComponent(revision):'');
 }
 export function refreshGalleryChoices() {
-  choices=read(base).then(({selections})=>selections).catch(()=>({}));
+  const generation = ++refreshGeneration;
+  const refresh = read(base).then(response => {
+    const next = response.selections;
+    if (generation !== refreshGeneration || !next || typeof next !== 'object' || Array.isArray(next) ||
+        !Object.values(next).every(row => Array.isArray(row?.photos))) return false;
+    for (const key of Object.keys(selections)) delete selections[key];
+    Object.assign(selections, next);
+    return true;
+  }).catch(() => false);
+  choices = refresh.then(() => selections);
+  return refresh;
+}
+export async function galleryChoicesReady(){
+  if (!choices) refreshGalleryChoices();
   return choices;
 }
-export async function galleryChoicesReady(){return choices??refreshGalleryChoices();}
 export function chooseGalleryPicture(selections,target) {
   const selected=selections[target];
-  if(!selected)return null;
-  if(selected.mode!=='random')return {mode:selected.mode,photo:selected.photos[0]};
+  if(!selected||selected.mode==='inherit')return null;
+  if(selected.mode==='photo')return {mode:'photo',photo:selected.photos.find(p=>p.id===selected.preferred)};
+  if(selected.mode!=='random')return {mode:selected.mode};
   const rows=selected.photos;
   if(!rows.length)return {mode:'none'};
   const key='asterielle.gallery.session.'+target;
@@ -88,9 +103,9 @@ async function save(target, revision, change, files) {
   }
   const result=await read(base,{method:'POST',headers,body});
   const all=await galleryChoicesReady();
-  if(result.mode==='inherit')delete all[target];
+  if(result.mode==='inherit'&&!result.photos.length)delete all[target];
   else all[target]={mode:result.mode,preferred:result.preferred,
-    photos:result.mode==='random'?result.photos:result.photos.filter(p=>p.id===result.preferred)};
+    photos:result.mode==='none'?[]:result.photos};
   return result;
 }
 export async function addSavedPhoto(target,receipt) {

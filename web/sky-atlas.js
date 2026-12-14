@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {formatDuration} from '/planner-model.js';
+import {formatDuration, observingObjectives} from '/planner-model.js';
 
 const $ = id => document.getElementById(id);
 const CONTEXT_KEY = 'asterielle.explore-sky.v1';
@@ -386,6 +386,14 @@ export function installSkyAtlas({pictures, request, onFilter, getPage, setPage, 
     calculate.disabled=state.busy||!state.valid||!canCalculate;
     destination.append(calculate,link('Site & window','/planner#visibility-title'));
   }
+  let activePlan=null;
+  function updateMembership(add,target){
+    const objective=observingObjectives(activePlan).find(group=>group.id===target.id);
+    const existing=objective?.visits.length||0;
+    add.textContent=existing?`In plan · ${existing} ${existing===1?'visit':'visits'} · Open objective`:'Add to Plan';
+    add.disabled=!existing&&!canWrite();
+    add.onclick=()=>existing?location.assign('/planner?plan='+encodeURIComponent(activePlan.id)+'&visit='+encodeURIComponent(objective.visits[0].id)+'#plan'):onAdd(target);
+  }
   function updateInspector() {
     const current = selected;
     if (!current) {
@@ -423,7 +431,7 @@ export function installSkyAtlas({pictures, request, onFilter, getPage, setPage, 
     const actions = node('div','','atlas-actions');
     const add = button('Add to Plan',()=>onAdd(current),'primary-action');
     add.dataset.guideId='target.add';add.dataset.guideTarget=current.id;
-    add.disabled=!canWrite();
+    updateMembership(add,current);
     const observe = new URLSearchParams({target:current.id,intent:'image',from:'explore'});
     const goto = new URLSearchParams({target:current.id,intent:'goto',from:'explore'});
     actions.append(add,link('Observe now','/observe?'+observe),link('GoTo','/observe?'+goto));
@@ -473,9 +481,14 @@ export function installSkyAtlas({pictures, request, onFilter, getPage, setPage, 
     },
     openPersonal:()=>showEditor(null),
     planState(plan,label,dirty){
-      const allocated=plan?.schedule?.blocks.reduce((total,block)=>total+(Date.parse(block.end_utc)-Date.parse(block.start_utc))/1000,0)||0;
+      activePlan=plan;
+      const objectives=observingObjectives(plan);
+      const allocated=objectives.reduce((total,objective)=>total+objective.allocated,0);
+      if(selected)for(const add of document.querySelectorAll('[data-guide-id="target.add"]')){
+        if(add.dataset.guideTarget===selected.id)updateMembership(add,selected);
+      }
       planName.textContent=plan?.name||'Observing plan';
-      totals.textContent=plan ? `${plan.items.length} target${plan.items.length===1?'':'s'} · ${formatDuration(allocated)} saved occupancy` : 'No plan selected';
+      totals.textContent=plan ? `${objectives.length} ${objectives.length===1?'objective':'objectives'} · ${plan.items.length} ${plan.items.length===1?'visit':'visits'} · ${formatDuration(allocated)} saved occupancy` : 'No plan selected';
       if(status.textContent!==label)status.textContent=label;
       status.dataset.dirty=String(dirty);
     },

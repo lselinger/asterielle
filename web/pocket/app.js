@@ -98,7 +98,7 @@ function render(){
   const warningAction=byId('warning-action');warningAction.hidden=!warningURL;
   if(warningURL)warningAction.href=warningURL;else warningAction.removeAttribute('href');
   text('target',current?.target||'Observatory');
-  text('exposure',[number(stack?.seconds)&&stack.seconds+(current?.source==='alpaca'?' s requested':' s subexposure'),current?.filter,current?.mount_mode,
+  text('exposure',[number(stack?.seconds)&&stack.seconds+(current?.source==='alpaca'?' s requested':' s subexposure'),current?.filter,current?.verified_plan_visit?'Linked Holodeck plan visit':null,current?.mount_mode,
     current?.alignment].filter(Boolean).join(' · '));
   const integrated=stack?.integration_seconds,goal=stack?.goal_seconds,elapsed=stack?.elapsed_seconds??stack?.elapsed_real_seconds;
   text('timer',time(integrated));text('goal',number(goal)?'Goal '+time(goal):number(integrated)?'No timed goal':'');

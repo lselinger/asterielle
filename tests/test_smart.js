@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {previewOptimization} from '/smart-optimize.js';
-import {validateSchedule,validateState,emptyState,createStore,STORAGE_KEY,scheduleIntervals,reviewAcquisitionWindow} from '/planner-model.js';
+import {validateSchedule,validateState,emptyState,createStore,mergeImport,STORAGE_KEY,observingObjectives,splitVisit,acceptedVisits,acquisitionTargetId,planWithAcquisitionTargets,scheduleIntervals,reviewAcquisitionWindow} from '/planner-model.js';
 import {coversOpportunity} from '/celestial-trajectory.js';
 import sky from '/sky.js';
 
@@ -65,6 +65,37 @@ function checked(input) {
 function cases() {
   const passed=[];
   const test=(name,fn)=>{fn();passed.push(name);};
+  test('objective projection preserves historical centres, settings and exact visit windows',()=>{
+    const x=example([4,6,5,7],40,{names:['Crab','Crab','Crab','CUSTOM:east'],blocks:[block(0,0,5),block(2,6,12)]});
+    const {plan}=x;
+    plan.schedule=x.draft;
+    plan.items[1].catalogue_centre='previous';
+    plan.items[0].capture={filter:'ircut',seconds:20};
+    plan.items[2].capture={filter:'lp',seconds:30};
+    const original=JSON.stringify(plan);
+    const groups=observingObjectives(planWithAcquisitionTargets(plan));
+    assert(groups.length===3&&groups[0].requested===540&&groups[0].allocated===660&&groups[0].visits.length===2,'group or sums');
+    assert(groups[1].id==='previous:Crab'&&groups[2].id==='CUSTOM:east','composition split');
+    assert(JSON.stringify(plan)===original,'projection mutated persisted plan');
+    const added=splitVisit(plan,id(2),2);
+    assert(plan.items.find(i=>i.id===id(2)).duration_minutes===2&&added.duration_minutes===3&&added.capture.filter==='lp','split goal or settings');
+    assert(plan.schedule.blocks.length===2&&!plan.schedule.blocks.some(b=>b.entry_id===added.id),'split changed occupancy');
+  });
+  test('credit counts verified distinct sessions and rejects other visits, modes and centres',()=>{
+    const {plan}=example([4,5],40,{names:['Crab','Crab']});
+    plan.items[0].capture={filter:'lp',seconds:20};
+    const field=['Crab',1,47,'ICRS'],target={id:field[0],ra_hours:1,dec_degrees:47,frame:'ICRS'};
+    const receipt=(session,entry,seconds,changes={})=>({id:session,source:'synthetic_fixture',
+      plan_visit:{plan:plan.id,entry,session,field,filter:'lp',seconds:20,mode:'simulator',...changes},
+      stats:{integration_seconds:seconds,accepted:seconds/20}});
+    const active=receipt('active',id(0),20),done=receipt('done',id(0),60);
+    const state={...active,source:'simulator',operating_context:{mode:'simulator'},
+      recorded_history:[done,done,receipt('other',id(1),40),receipt('wrong',id(0),100,{field:['Crab',1.01,47,'ICRS']}),
+        receipt('filter',id(0),100,{filter:'ircut'}),receipt('unknown',id(6),100),{...receipt('replay',id(0),100),source:'recorded'}]};
+    const actual=acceptedVisits(plan,state,()=>target);
+    assert(actual.get(id(0)).seconds===80&&actual.get(id(1)).seconds===40,'verified accounting');
+    assert(!acceptedVisits(plan,{...state,operating_context:{mode:'live'}},()=>target).size,'mode isolation');
+  });
   test('satisfactory schedule with buffer retained',()=>{
     const r=checked(example([10,10],60,{blocks:[block(0,8,23),block(1,25,35)]}));
     assert(!r.proposal && r.status==='already_satisfactory' && r.after.occupied_ms===25*M,'churn');
@@ -199,7 +230,9 @@ function cases() {
     assert(r.proposal.blocks[0].start_utc===stamp(start+1),'optimizer starts on same millisecond');
   });
   test('real planner storage refuses concurrent overwrite',()=>{
-    const x=example([3],10), preview=previewOptimization(x), h=preview.accept(x);
+    const x=example([3],10);
+    x.plan.items[0].visit_revision=id(200);
+    const preview=previewOptimization(x), h=preview.accept(x);
     const y=validateAccepted(x,h);
     const data={...emptyState(),revision:x.revision,plans:[x.plan],selected_plan_id:x.plan.id};
     const memory=new Map([[STORAGE_KEY,JSON.stringify(data)]]);
@@ -208,7 +241,10 @@ function cases() {
     const update=other.state;update.plans[0].name='Newer';other.save(update);
     const stale=store.state;stale.plans[0].schedule=h.validateForSave(y);
     rejects(()=>store.save(stale),'another tab');
-    assert(JSON.parse(memory.get(STORAGE_KEY)).plans[0].name==='Newer','concurrency');
+    const latest=other.state;
+    assert(latest.plans[0].name==='Newer'&&latest.plans[0].items[0].visit_revision===id(200),'concurrency or revision');
+    const copied=mergeImport(emptyState(),latest,[{id:'T0'}]).plans[0].items[0];
+    assert(!('visit_revision' in copied)&&copied.id!==x.plan.items[0].id,'copy inherited server revision');
   });
   return passed;
 }

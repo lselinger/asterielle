@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* Stage B/C presentation and browser-local intent. No device commands or authority. */
 import {guideState,guidePlan} from '/observatory-preferences.js';
-import {formatDuration} from '/planner-model.js';
+import {formatDuration,acquisitionTargetId,observingObjectives} from '/planner-model.js';
 import {installModelArt} from '/model-artwork.js';
 import {createStore,validateLibraryManifest,STORAGE_KEY,newId,withPlanWrite} from '/planner-model.js';
 const $=id=>document.getElementById(id);
@@ -31,12 +31,14 @@ export function saveTargetTime(store,{action,planId=null,itemId=null,targetId,mi
  }else{
   plan=next.plans.find(p=>p.id===planId);
   if(!plan||itemId!==null)throw new Error('Choose an existing destination plan before adding this target.');
-  if(plan.items.some(i=>i.target_id===targetId))throw new Error('This target is already in the plan. Choose its existing entry before updating.');
   // Choosing a destination and explicitly saving makes it the selected plan,
   // so Review my plan returns to the plan the user just chose.
   next.selected_plan_id=plan.id;
  }
- plan.items.push(store.newItem(targetId,minutes));
+ const item=store.newItem(targetId,minutes);
+ if(observingObjectives(plan).some(group=>group.id===acquisitionTargetId(item)))
+  throw new Error('This composition is already in the plan. Open its Mission Control objective to add a visit.');
+ plan.items.push(item);
  return store.save(next);
 }
 

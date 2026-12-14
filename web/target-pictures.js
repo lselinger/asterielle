@@ -67,8 +67,7 @@ export function installTargetPictures(){
   for(const host of document.querySelectorAll('[data-private-picture-host]')){
    const receipt=hosts.get(host);
    if(!receipt||id&&receipt.target.id!==id)continue;
-   if(receipt.view==='thumbnail'){host.replaceChildren();installed.thumbnail(receipt.target,host);}
-   else installed.present(receipt.target,host);
+   installed[receipt.view](receipt.target,host,receipt.frame);
   }
   decorate();document.dispatchEvent(new CustomEvent('openseestar:picture-changed',{detail:id}));
  }const previews=new Map();
@@ -100,7 +99,7 @@ export function installTargetPictures(){
  const ready=Promise.all([referencesReady,galleryReady]);
  window.addEventListener('storage',event=>{
   if(event.key!=='asterielle.gallery.changed')return;
-  refreshGalleryChoices().then(value=>{selections=value;changed(null);});
+  refreshGalleryChoices().then(updated=>{if(updated)changed(null);});
  });
  function galleryChanged(id){
   changed(id);
@@ -109,10 +108,10 @@ export function installTargetPictures(){
  const api=async url=>{const r=await fetch(url,{cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)throw new Error('Saved image unavailable');return r.json();};
  function referenceFor(target){const choice=prefs.get(target).reference_asset;return choice?byTarget.get(target)?.get(choice):primaryByTarget.get(target);}
  function link(text,url){const a=node('a',text);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;}
- function picture(target,card=null,expanded=false,photo=null){
-  const pref=photo?{mode:'photo',photo}:selected(target),ref=referenceFor(target);
+ function picture(target,card=null,expanded=false,choice=null,tile=false){
+  const pref=choice||selected(target),ref=pref.ref||referenceFor(target);
   if(pref.mode==='photo'&&!pref.photo)return null;if(pref.mode==='none'||pref.mode==='unavailable'||pref.mode==='reference'&&!ref)return null;
-  const figure=node('figure');figure.className='target-picture';const img=node('img'),caption=node('figcaption');img.classList.add('scientific-media');img.alt=pref.mode==='reference'?'Astronomical reference image':'Explicitly user-associated saved image';img.loading=expanded?'eager':'lazy';img.decoding='async';figure.append(img,caption);
+  const figure=node(tile?'span':'figure');figure.className='target-picture';const img=node('img'),caption=node('figcaption');img.classList.add('scientific-media');img.alt=pref.mode==='reference'?'Astronomical reference image':'Explicitly user-associated saved image';img.loading=expanded?'eager':'lazy';img.decoding='async';figure.append(img,caption);
   if(card)img.onload=()=>{if(figure.isConnected)card.classList.add('has-picture');};
   img.onerror=()=>{if(previews.has(figure)){URL.revokeObjectURL(previews.get(figure));previews.delete(figure);}img.hidden=true;if(figure.isConnected)card?.classList.remove('has-picture');caption.textContent='Selected image unavailable; preference retained. No other image substituted.';};
   if(pref.mode==='reference'){
@@ -127,7 +126,7 @@ export function installTargetPictures(){
    if(ref.wavelength_source_url)details.append(link('Original wavelength evidence',ref.wavelength_source_url));caption.append(details);
    if(!expanded){
     const expand=node('button','View larger');expand.type='button';expand.className='reference-expand';
-    expand.onclick=()=>openReference(target,ref.title||img.alt);
+    expand.onclick=()=>openReference(target,ref.title||img.alt,null,pref);
     caption.append(expand);
    }
   }else if(pref.mode==='photo'&&!pref.photo.receipt){
@@ -140,7 +139,7 @@ export function installTargetPictures(){
    }
    if(!expanded){
     const expand=node('button','View larger');expand.type='button';expand.className='reference-expand';
-    expand.onclick=()=>openReference(target,img.alt);
+    expand.onclick=()=>openReference(target,img.alt,null,pref);
     caption.append(expand);
    }
   }else{
@@ -149,7 +148,7 @@ export function installTargetPictures(){
    if(pref.photo)for(const value of Object.values(pref.photo.fields).filter(value=>value!==pref.photo.fields.title))caption.append(node('p',value));
    if(!expanded){
     const expand=node('button','View larger');expand.type='button';expand.className='reference-expand';
-    expand.onclick=()=>openReference(target,pref.photo?.fields?.title||'Your saved image');caption.append(' ',expand);
+    expand.onclick=()=>openReference(target,pref.photo?.fields?.title||'Your saved image',null,pref);caption.append(' ',expand);
    }
    const url=p.kind==='capture'?`/api/captures/v1/${p.id}/preview`:`/api/imaging/sessions/v1/${p.id}/preview?product=${p.product}`;
    // Existing stack preview endpoints may verify a large FITS product. Serialize
@@ -175,8 +174,8 @@ export function installTargetPictures(){
  const viewer=node('dialog');viewer.className='target-picture-dialog studio-photo-viewer';
  viewer.setAttribute('aria-labelledby','picture-viewer-title');document.body.append(viewer);
  viewer.addEventListener('close',()=>{viewer.replaceChildren();releaseGone();});
- function openReference(target,name,photo=null){
-  const image=picture(target,null,true,photo);
+ function openReference(target,name,photo=null,choice=null){
+  const image=picture(target,null,true,photo?{mode:'photo',photo}:choice);
   if(!image)return;
   const title=node('h2',name);title.id='picture-viewer-title';
   const close=node('button','Done');close.type='button';close.onclick=()=>viewer.close();
@@ -234,74 +233,174 @@ export function installTargetPictures(){
   const extent=catalogueExtent(target);if(extent)parent.append(extent);
   section.append(node('p','Use Picture Studio for private imports and your personal gallery. Existing captures, stacks and reference photographs remain separate.'),view,buttons,picker,status);parent.append(section);repaint();
  }
+ const browsed=new Map();
+
+ function choices(target) {
+  const prior=prefs.get(target);
+  const current=selected(target);
+  if(['none','unavailable'].includes(current.mode))return [];
+  const reference=current.ref||referenceFor(target);
+  const first=current.mode==='reference'?reference&&{...current,ref:reference}:current;
+  if(!first)return [];
+  const refs=[...(byTarget.get(target)?.values()||[])].map(ref=>({mode:'reference',ref}));
+  const photos=(selections[target]?.photos||[]).map(photo=>({mode:'photo',photo}));
+  const legacy=prior.personal&&!photos.some(({photo})=>photo.receipt?.sha256===prior.personal.sha256)
+   ?[{mode:'personal',personal:prior.personal}]:[];
+  return [first,...[...refs,...photos,...legacy].filter(choice=>choiceId(choice)!==choiceId(first))];
+ }
+ function choiceId(choice){
+  return choice.ref?'reference:'+choice.ref.asset_id:choice.photo?'photo:'+choice.photo.id:'personal:'+choice.personal?.sha256;
+ }
+
+ function attribution(choice){
+  if(choice.ref)return link(choice.ref.credit,choice.ref.source_url);
+  const receipt=choice.photo?.receipt||choice.personal,fields=choice.photo?.fields;
+  const label=receipt?(receipt.synthetic?'Simulated saved image':'Saved '+receipt.kind):'Personal photograph';
+  return node('span',[label,fields?.photographer,fields?.attribution].filter(Boolean).join(' · '));
+ }
+
+ async function browse(target,host,view,frame){
+  const previous=hosts.get(host);
+  const binding={target,view,frame};
+  hosts.set(host,binding);host.dataset.privatePictureHost='';
+  await ready;
+  if(!host.isConnected||hosts.get(host)!==binding)return;
+
+  const key='asterielle.gallery.browse.'+view+':'+target.id;
+  const available=choices(target.id);
+  const saved=selections[target.id], legacy=prefs.get(target.id);
+  const preference=JSON.stringify([saved?.mode,saved?.preferred,legacy.mode,legacy.reference_asset,legacy.personal?.sha256]);
+  let manual=browsed.get(key);
+  if(!manual)try{manual=JSON.parse(sessionStorage.getItem(key));}catch{/* In-memory browsing still works. */}
+  let index=manual?.preference===preference?available.findIndex(choice=>choiceId(choice)===manual.id):0;
+  if(index<0)index=0;
+  let gesture=null,ignoreClickUntil=0;
+  const placeholder=view==='tile'?(previous?.placeholder||[...host.childNodes]):[];
+  binding.placeholder=placeholder;
+  const controls=node('div');controls.className='target-photo-controls';
+  let hideControls;
+  function revealControls(){
+   controls.classList.add('is-visible');
+   clearTimeout(hideControls);
+   hideControls=setTimeout(()=>controls.classList.remove('is-visible'),1500);
+  }
+  const position=node('span');position.className='target-photo-position';position.setAttribute('aria-live','polite');
+  const arrow=(label,symbol,direction)=>{
+   const button=node('button',symbol);button.type='button';button.setAttribute('aria-label',label);
+   button.onclick=event=>{if(event.detail>0)revealControls();step(direction);};
+   return button;
+  };
+  const back=arrow('Previous photograph','‹',-1),next=arrow('Next photograph','›',1);
+  controls.append(back,next,position);
+
+  function step(direction){
+   index=(index+direction+available.length)%available.length;
+   const position={id:choiceId(available[index]),preference};
+   browsed.set(key,position);
+   try{sessionStorage.setItem(key,JSON.stringify(position));}catch{/* In-memory browsing still works. */}
+   paint();
+  }
+  function gestures(stage){
+   stage.classList.add('target-photo-swipe');
+   stage.onpointerdown=event=>{
+    if(!['touch','pen'].includes(event.pointerType)||!event.isPrimary||event.target.closest('.target-photo-controls'))return;
+    gesture={id:event.pointerId,x:event.clientX,y:event.clientY};
+   };
+   stage.onpointercancel=()=>{gesture=null;};
+   stage.onpointerup=event=>{
+    if(gesture?.id!==event.pointerId)return;
+    const dx=event.clientX-gesture.x,dy=event.clientY-gesture.y;
+    gesture=null;
+    if(Math.abs(dx)<35||Math.abs(dx)<1.5*Math.abs(dy))return;
+    ignoreClickUntil=performance.now()+500;
+    step(dx<0?1:-1);
+   };
+  }
+  const owner=frame||host;
+  previous?.events?.abort();
+  const events=new AbortController();binding.events=events;
+  events.signal.addEventListener('abort',()=>clearTimeout(hideControls),{once:true});
+  function photoActivity(event){
+   if(available.length>1&&event.target.closest('.target-photo-swipe,.target-photo-controls'))revealControls();
+  }
+  owner.addEventListener('pointermove',photoActivity,{signal:events.signal});
+  owner.addEventListener('pointerdown',photoActivity,{signal:events.signal});
+  owner.addEventListener('click',event=>{
+   if(performance.now()<ignoreClickUntil&&!event.target.closest('.target-photo-controls')){
+    event.preventDefault();event.stopPropagation();ignoreClickUntil=0;
+   }
+  },{capture:true,signal:events.signal});
+  owner.addEventListener('keydown',event=>{
+   if(available.length<2||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||
+      !['ArrowLeft','ArrowRight'].includes(event.key)||!event.target.closest('.target-photo-controls,.target-photo-stage,.atlas-card'))return;
+   event.preventDefault();
+   step(event.key==='ArrowLeft'?-1:1);
+  },{signal:events.signal});
+
+  function paint(){
+   const focused=controls.contains(document.activeElement)?document.activeElement:null;
+   const media=available[index];
+   const image=media&&picture(target.id,null,false,media,view==='tile');
+   host.classList.toggle('atlas-personal-photo',view==='tile'&&media&&media.mode!=='reference');
+   if(frame){
+    frame.querySelector('.target-photo-controls')?.remove();
+    frame.querySelector('.atlas-photo-credit')?.remove();
+    frame.classList.toggle('atlas-photo-browse',available.length>1);
+   }
+   if(!image){
+    host.replaceChildren(...placeholder);
+    host.classList.remove('atlas-tile-photo','target-photo-swipe');
+    host.onpointerdown=host.onpointerup=host.onpointercancel=null;
+    if(view==='present'){
+     const message=prefs.problem||(!['none','unavailable'].includes(selected(target.id).mode)?
+      (legacy.reference_asset?'Selected reference unavailable; preference retained.':'No reference photograph available'):'');
+     if(message){const text=node('p',message);text.className='target-no-photo';host.append(text);}
+    }
+    releaseGone();return;
+   }
+   const img=image.querySelector('img'),caption=image.querySelector('figcaption');
+   if(view==='tile'){
+    caption.remove();
+    host.classList.add('atlas-tile-photo');
+    host.replaceChildren(image);
+    const credit=attribution(media);credit.classList.add('atlas-photo-credit');frame.append(credit);
+    if(available.length>1){gestures(host);frame.append(controls);}
+    else{
+     host.classList.remove('target-photo-swipe');
+     host.onpointerdown=host.onpointerup=host.onpointercancel=null;
+    }
+   }else{
+    const stage=node('div');stage.className='target-photo-stage';
+    if(view==='thumbnail'){
+     const larger=node('button');larger.type='button';larger.className='target-photo-preview';
+     larger.setAttribute('aria-label','View picture for '+target.name);
+     larger.onclick=()=>openReference(target.id,target.name,null,media);
+     caption.hidden=true;image.classList.add('target-photo-thumbnail');
+     if(media.mode==='photo'&&!media.photo.receipt)img.classList.add('studio-personal-thumbnail');
+     larger.append(image);stage.append(larger);
+     const credit=node('small');credit.append(attribution(media));
+     host.replaceChildren(stage,credit);
+    }else{
+     image.prepend(stage);stage.append(img);
+     host.replaceChildren(image);
+    }
+    if(available.length>1){gestures(stage);stage.append(controls);}
+   }
+   position.textContent=(index+1)+' of '+available.length;
+   if(focused?.isConnected)focused.focus({preventScroll:true});
+   releaseGone();
+  }
+  paint();
+ }
  document.addEventListener('openseestar:target-reviewed',event=>{ready.then(()=>{if(document.getElementById('identity-review')&&!document.getElementById('identity-review').hidden)controls(event.detail);});});
  ready.then(decorate);
  return installed={
   async referenceIds(){await ready;return [...primaryByTarget.keys()];},
-  async tile(target,host,frame){
-   await ready;
-   if(!host.isConnected)return;
-   const pref=selected(target.id),ref=referenceFor(target.id);
-   host.classList.toggle('atlas-personal-photo',['photo','personal'].includes(pref.mode));
-   const path=pref.mode==='photo'&&!pref.photo?.receipt&&pref.photo?photoUrl(pref.photo.id,'thumb',pref.photo.sha256):
-      pref.mode==='reference'?ref?.path:null;
-   if(!path){
-    if(pref.mode==='personal'||pref.photo?.receipt){
-     const image=picture(target.id);
-     if(image){
-      image.querySelector('figcaption').hidden=true;
-      const img=image.querySelector('img');
-      img.addEventListener('load',()=>host.classList.add('atlas-tile-photo'),{once:true});
-      host.append(image);return;
-     }
-    }
-    const label=host.querySelector('small');
-    if(label&&['personal','photo'].includes(pref.mode))label.textContent='Personal picture selected';
-    if(label&&pref.mode==='none')label.textContent='Picture hidden';
-    return;
-   }
-   const image=node('img');image.className='scientific-media';image.loading='lazy';image.decoding='async';image.alt='';image.src=path;
-   image.addEventListener('load',()=>{
-    host.replaceChildren(image);host.classList.add('atlas-tile-photo');
-    if(pref.mode==='reference'){
-     const credit=link(ref.credit,ref.source_url);
-     credit.className='atlas-photo-credit';
-     frame.append(credit);
-    }
-   },{once:true});
-   // Attach before lazy loading so the observer sees the tile's position.
-   host.append(image);
-  },
-  async thumbnail(target,host){
-   hosts.set(host,{target,view:'thumbnail'});host.dataset.privatePictureHost='';
-   await ready;
-   if(!host.isConnected)return;
-   const pref=selected(target.id),ref=referenceFor(target.id);
-   if(pref.mode==='none'||pref.mode==='unavailable'||pref.mode==='reference'&&!ref)return;
-   const caption=pref.mode==='reference'?ref.credit:pref.photo?.fields?.photographer||'Personal photograph';
-   const control=node('button');control.type='button';control.setAttribute('aria-label','View picture for '+target.name);
-   control.onclick=()=>openReference(target.id,target.name);
-   if(pref.mode==='photo'&&!pref.photo?.receipt&&pref.photo||pref.mode==='reference'){
-    const image=node('img');image.alt='';image.loading='lazy';image.decoding='async';
-    image.src=pref.mode==='reference'?ref.path:photoUrl(pref.photo.id,'thumb',pref.photo.sha256);
-    if(pref.mode==='photo')image.classList.add('studio-personal-thumbnail');
-    image.onerror=()=>control.remove();control.append(image);
-   }
-   else if(pref.mode==='personal'||pref.photo?.receipt){
-    const figure=picture(target.id);
-    if(figure){figure.querySelector('figcaption').hidden=true;control.append(figure);}
-   }
-   control.append(node('small',caption));host.append(control);
-  },async reference(target,host){
-   await ready;if(!host.isConnected)return;
-   const photo=picture(target.id);if(photo)host.append(photo);
-  },decorate:()=>ready.then(decorate),
-  async present(target,host){hosts.set(host,{target,view:'present'});host.dataset.privatePictureHost='';await ready;if(!host.isConnected)return;host.replaceChildren();releaseGone();
-   const image=picture(target.id);if(image)host.append(image);
-   else if(selected(target.id).mode==='reference'&&!prefs.get(target.id).reference_asset){const placeholder=node('p','No reference photograph available');placeholder.className='target-no-photo';host.append(placeholder);}
-   if(selected(target.id).mode==='reference'&&prefs.get(target.id).reference_asset&&!image)host.append(node('p','Selected reference unavailable; preference retained. No other image substituted.'));
-   if(prefs.problem)host.append(node('p',prefs.problem));
-  },
+  tile:(target,host,frame)=>browse(target,host,'tile',frame),
+  thumbnail:(target,host)=>browse(target,host,'thumbnail'),
+  reference:(target,host)=>browse(target,host,'reference'),
+  present:(target,host)=>browse(target,host,'present'),
+  decorate:()=>ready.then(decorate),
   choose(target){openChoices(target,Number.isFinite(target.ra_hours)?`RA ${target.ra_hours.toFixed(5)} h · Dec ${target.dec_degrees.toFixed(5)}° · ${target.frame}`:'Coordinates unavailable');}
  };
 }

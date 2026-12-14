@@ -233,6 +233,8 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
   }
   return {selectEntry:id=>whole.selectEntry?.(id),syncSelection:id=>whole.syncSelection?.(id),focusTarget:id=>whole.focusTarget?.(id),
     hasDraft:()=>whole.hasDraft?.()??false,sharedChanged:()=>whole.sharedChanged?.(),
-    reloadShared:()=>{constraintPlan=null;planProjection=null;whole.reset?.();windowUI.reload();controls();},
+    // A visit-only edit can leave the complete geometry input key unchanged.
+    // Keep that projection available. planned() rejects it when any input differs.
+    reloadShared:()=>{constraintPlan=null;whole.reset?.();windowUI.reload();controls();},
     init,summary,order,controls,calculate,progress:()=>({busy,valid:windowUI.valid(),current:current(),error:lastAttempt===key()?calculationError:''}),saveDraft:()=>whole.persistDraft(),discardDraft:()=>whole.discardDraft(),openTimeline:(target,minutes,getGoal)=>timeline.open(target,minutes,getGoal),windowMinutes:()=>windowUI.minutes()};
 }

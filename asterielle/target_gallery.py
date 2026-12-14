@@ -256,12 +256,15 @@ class TargetGallery:
         with self.database() as db:
             if db is None:
                 return {}
-            rows=db.execute('SELECT target, mode, preferred FROM choices WHERE mode!=\'inherit\'').fetchall()
+            # Pin both SELECTs to the same snapshot until this connection closes.
+            db.execute('BEGIN')
+            rows=db.execute("""SELECT target, mode, preferred FROM choices
+                               WHERE mode!='inherit' OR target IN (SELECT target FROM photos)""").fetchall()
             result={r['target']:dict(mode=r['mode'],preferred=r['preferred'],photos=[]) for r in rows}
             if not rows:
                 return result
             query=f"""SELECT {self.PHOTO_INFO} FROM photos JOIN choices USING(target)
-                     WHERE mode='random' OR (mode='photo' AND preferred=id)
+                     WHERE mode!='none'
                      ORDER BY created,id"""
             for row in db.execute(query):
                 result[row['target']]['photos'].append(self._photo(row))

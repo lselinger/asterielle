@@ -82,3 +82,11 @@ docs/images/mission-control-trajectory.gif
 docs/images/mobile-editor.webp
 docs/images/smart-correct.webp
 docs/images/trajectory.webp
+
+# Cohesion presentation
+docs/cohesion-release.md
+docs/images/cohesion-grouped.webp
+docs/images/cohesion-photo.webp
+docs/images/cohesion-plan-active.webp
+docs/images/cohesion-split.webp
+docs/images/cohesion-trajectory-views.gif

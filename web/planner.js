@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {guideState,guidePlan} from '/observatory-preferences.js';
-import {formatDuration} from '/planner-model.js';
+import {formatDuration, observingObjectives, appendVisit, splitVisit, visitSettingsLabel, observeVisitHref, acceptedVisits} from '/planner-model.js';
 import {captureHref} from '/planner-model.js';
-import {targetStyle} from '/celestial-trajectory.js';
+import {planTargetStyles} from '/celestial-trajectory.js';
 import {installSkyAtlas} from '/sky-atlas.js';
 import {installPlanNavigation} from '/plan-navigation.js';
 import {createVisibility} from '/planner-visibility.js';
@@ -41,6 +41,7 @@ function updatePlanningMode(context, redraw=true){
   if(redraw&&visibility)render();
 }
 let pictures={decorate(){}};
+let observingEvidence=null,evidenceReady=false;
 let catalogueStatus='loading';
 let atlas, library, visibility, lastSearchKey = '', lastTargets = [], filterNotice = '';
 const objectCache = new Map();
@@ -69,14 +70,21 @@ document.addEventListener('asterielle:schedule-draft', event => {
   scheduleDirty=event.detail;
   updatePlanState();
 });
-async function act(change, notice = 'Saved locally in this browser.', guideAction=null) {
+async function act(change, notice = 'Saved locally in this browser.', guideAction=null, beforeSave=null) {
   const original=store;
-  return withPlanWrite(()=>{
+  return withPlanWrite(async ()=>{
   try {
     if(externalPending||store!==original)throw new Error('The plan changed in another window. Close this tool and choose Load latest plan before saving.');
     const next = structuredClone(state);
     change(next);
     for(const p of next.plans)if(p.schedule)p.schedule.blocks=p.schedule.blocks.filter(b=>p.items.some(i=>i.id===b.entry_id));
+    if(beforeSave){
+      store.prepare(next);
+      if(localStorage.getItem(STORAGE_KEY)!==(original.original()??null))
+        throw Error('Planner changed in another tab. Reload before editing.');
+      await beforeSave(next);
+      if(externalPending||store!==original)throw Error('The browser plan changed. Reopen the original visit and retry to recover the committed split.');
+    }
     state = store.save(next);
     render(); message(notice);
     if(guideAction)document.dispatchEvent(new CustomEvent('openseestar:workflow-action',{detail:{action:guideAction}}));
@@ -181,22 +189,54 @@ function siteFields(site) {
   $('save-site').textContent = site ? 'Save site changes' : 'Save new site';
 }
 
+function visitReadback(value){
+ if(!value)return '';
+ const status={imaging:'Acquiring',stopping:'Stopping',completed:'Session complete',stopped:'Interrupted',incomplete:'Interrupted',failed:'Session failed'}[value.outcome];
+ return [status,formatDuration(value.seconds)+' accepted',value.frames+' frames'].filter(Boolean).join(' · ');
+}
+
 function renderItems(plan) {
   $('plan-total').textContent = plan ? `${formatDuration(plan.items.reduce((n, item) => n + item.duration_minutes, 0)*60)} integration planned` : 'NO PLAN';
   const windowMinutes=visibility?.windowMinutes(),totalMinutes=plan?.items.reduce((n,i)=>n+i.duration_minutes,0);
   if(Number.isFinite(windowMinutes)&&totalMinutes>windowMinutes)$('plan-total').textContent+=` · exceeds ${formatDuration(windowMinutes*60)} window (advisory)`;
   $('plan-empty').hidden = !!plan?.items.length;
-  $('plan-items').replaceChildren(...(plan?.items ?? []).map((item, index) => {
+  const expanded=new Set([...$('plan-items').querySelectorAll('details[open]')].map(node=>node.dataset.objectiveDetails));
+  const objectives=observingObjectives(plan);
+  const style=planTargetStyles(objectives.map(group=>group.id));
+  const credit=acceptedVisits(plan,observingEvidence,id=>objectCache.get(id));
+  const inspector=$('desk-target-inspector');
+  const locked=!store.writable||externalPending;
+  const editStructure=(change,notice)=>guardPlan(()=>act(next=>{
+    if(next.selected_plan_id!==plan.id)throw Error('The selected plan changed. Reopen the objective.');
+    change(next.plans.find(candidate=>candidate.id===plan.id));
+  },notice));
+  $('plan-items').replaceChildren(...objectives.map(objective=>{
+   const {visits}=objective,representative=visits[0];
+   const target=objectCache.get(objective.targetId)??{name:objective.targetId,identifiers:[objective.targetId]};
+   const row=el('li',undefined,'plan-item');
+   row.dataset.itemId=representative.id;
+   row.dataset.objective=objective.id;
+   row.classList.toggle('trajectory-selected',visits.some(item=>item.id===$('whole-night-overview').dataset.selectedEntry));
+   row.style.setProperty('--target-color',style(objective.id).color);
+   const art=el('div',undefined,'desk-target-art');pictures.thumbnail?.(target,art);
+   const facts=el('div',undefined,'desk-target-facts');
+   const entries=el('ul',undefined,'objective-visits');
+   const history=visits.map(item=>credit.get(item.id)).filter(Boolean);
+   const actual=history.length?formatDuration(history.reduce((sum,item)=>sum+item.seconds,0))+' accepted · Holodeck':'Accepted integration unassigned or unavailable';
+   const composition=objective.id.startsWith('previous:')?'Historical catalogue centre':target.framing_for?'Personal framing':objective.targetId.startsWith('CUSTOM:')?'Personal target':'Catalogue centre';
+   const factsText=el('p',composition+' · '+formatDuration(objective.requested)+' requested','card-goal');
+   const total=el('p',formatDuration(objective.allocated)+' saved wall time','card-allocation');
+   total.dataset.objectiveAllocation=objective.id;
+   const selected=()=>visits.find(item=>item.id===$('whole-night-overview').dataset.selectedEntry)||representative;
+   let inspect;
+   for(const [number,item] of visits.entries()){
     const historicalMissing=missingPreviousCentre(catalogue,item);
-    const target = objectCache.get(item.target_id) ?? {name: 'Metadata loading / unavailable', identifiers: [item.target_id]};
-    const row = el('li', undefined, 'plan-item'); row.dataset.itemId = item.id;row.classList.toggle('trajectory-selected',$('whole-night-overview').dataset.selectedEntry===item.id);row.style.setProperty('--target-color',targetStyle(item.target_id).color);
-    const heading = el('div', undefined, 'item-heading');
-    const inspector=$('desk-target-inspector');
+    const index=plan.items.indexOf(item);
     const showInspector=()=>{
       const content=inspector?.querySelector('.desk-inspector-content');
       if(!content)return;
       inspector.dataset.entryId=item.id;
-      $('desk-target-inspector-title').textContent=target.name;
+      $('desk-target-inspector-title').textContent=target.name+' · Visit '+(number+1);
       const controls = el('div', undefined, 'item-controls');
       const move = delta => act(s => {
         const items = s.plans.find(p => p.id === plan.id).items;
@@ -205,11 +245,17 @@ function renderItems(plan) {
       const up = button('↑', () => move(-1), !store.writable || index === 0); up.setAttribute('aria-label', `Move ${target.name} up`);
       const down = button('↓', () => move(1), !store.writable || index === plan.items.length - 1); down.setAttribute('aria-label', `Move ${target.name} down`);
       up.id = `up-${item.id}`; down.id = `down-${item.id}`;
-      const remove = button('Remove', async () => {if(await act(s => {
-        const p = s.plans.find(p => p.id === plan.id); p.items = p.items.filter(i => i.id !== item.id);
-      }))inspector.close();}, !store.writable);
-      remove.id = `remove-${item.id}`; remove.setAttribute('aria-label', `Remove ${target.name} from plan`);
-      const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>{inspector.close();visibility.openTimeline(objectCache.get(acquisitionTargetId(item)),item.duration_minutes,()=>activePlan()?.items.find(i=>i.id===item.id)?.duration_minutes);},!objectCache.has(acquisitionTargetId(item)));timeline.dataset.timelineTarget=target.id;controls.append(timeline,capture,up,down,remove);
+      const remove = button('Remove visit', () => {
+        if(!window.confirm(`Remove visit ${number+1} and its window? This removes ${formatDuration(item.duration_minutes*60)} from the plan goal. Acquired data is retained.`))return;
+        inspector.close();
+        editStructure(p=>{p.items=p.items.filter(i=>i.id!==item.id);},'Visit removed and plan saved.');
+      },locked);
+      remove.id = `remove-${item.id}`;
+      const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>{inspector.close();visibility.openTimeline(objectCache.get(acquisitionTargetId(item)),item.duration_minutes,()=>activePlan()?.items.find(i=>i.id===item.id)?.duration_minutes);},!objectCache.has(acquisitionTargetId(item)));timeline.dataset.timelineTarget=target.id;const observe=el('a','Observe visit in Holodeck','button');
+      observe.href=observeVisitHref(plan,item);
+      controls.append(timeline,capture);
+      if(virtualSite&&!historicalMissing)controls.append(observe);
+      controls.append(up,down,remove);
       const update = change => act(s => change(s.plans.find(p => p.id === plan.id).items.find(i => i.id === item.id)));
       const fields = el('div', undefined, 'item-fields');
       const duration = el('input'); duration.type = 'number'; duration.min = '1'; duration.max = '720'; duration.step = '1';
@@ -227,31 +273,160 @@ function renderItems(plan) {
       }));
       const assignmentWrap = el('div'), assignmentLabel = el('label', 'Simulated device / camera'); assignmentLabel.htmlFor = assignment.id; assignmentWrap.append(assignmentLabel, assignment);
       fields.append(durationWrap, assignmentWrap);
+      const captureField=(label,key,choices)=>{
+        const wrap=el('label',label),select=el('select');
+        select.append(option('','Choose at capture'),...choices.map(([value,name])=>option(value,name)));
+        select.value=item.capture?.[key]??'';
+        select.disabled=locked;
+        select.onchange=()=>update(i=>{
+          const recipe={filter:null,seconds:null,...i.capture,[key]:select.value===''?null:key==='seconds'?Number(select.value):select.value};
+          if(recipe.filter||recipe.seconds)i.capture=recipe;else delete i.capture;
+        });
+        wrap.append(select);return wrap;
+      };
+      fields.append(captureField('Planned filter','filter',[['ircut','IR/CUT'],['lp','LP']]),
+        captureField('Planned exposure','seconds',[10,20,30,60].map(value=>[value,value+' s'])));
+      const actions=el('div',undefined,'item-controls');
+      const panel=el('div',undefined,'visit-split');
+      panel.hidden=true;
+      const share=el('input');share.type='number';share.min='1';share.max=String(item.duration_minutes-1);
+      share.value=String(Math.floor(item.duration_minutes/2));share.required=true;
+      const label=el('label','Split requested integration at (minutes)');label.append(share);
+      const preview=el('div');preview.setAttribute('role','status');
+      const split=button('Split acquisition visit',()=>{
+        panel.hidden=false;split.hidden=true;share.focus();share.select();
+      },locked||item.duration_minutes<2||credit.has(item.id)||(virtualSite&&!evidenceReady));
+      const splitStatus=el('div',undefined,'warning');
+      splitStatus.setAttribute('role','alert');
+      const commitSplit=async(first)=>{
+        if(!inspector.open||!panel.isConnected||panel.hidden)throw Error('Split cancelled.');
+        let response,result;
+        try{
+          const settings=await fetch('/api/settings/v1',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+          const token=(await settings.json()).csrf_token;
+          if(!settings.ok||!token)throw Error('Sign-in unavailable.');
+          response=await fetch('/api/observe/v1/split-visit',{
+            method:'POST',headers:{'Content-Type':'application/json','X-OpenSeestar-CSRF':token},
+            signal:AbortSignal.timeout(8000),
+            body:JSON.stringify({plan:plan.id,entry:item.id,revision:item.visit_revision??null,
+              total:item.duration_minutes,first}),
+          });
+          result=await response.json();
+        }catch{
+          throw Error('Could not verify the split result. Retry the same split to recover it if committed.');
+        }
+        if(!response.ok)throw Error(result?.error||'Split unavailable. Retry to verify the visit.');
+        if(result?.total!==item.duration_minutes||result.first!==first||
+          !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(result.revision))
+          throw Error('Could not verify the split result. Retry the same split to recover it if committed.');
+        return result.revision;
+      };
+      const confirmSplit=button('Confirm split and save',()=>{
+        if(!share.reportValidity())return;
+        const first=share.valueAsNumber;
+        guardPlan(async()=>{
+          share.disabled=confirmSplit.disabled=true;
+          splitStatus.textContent='Checking visit history…';
+          let current,added,committed=false;
+          const saved=await act(next=>{
+            const currentPlan=next.plans.find(candidate=>candidate.id===plan.id);
+            current=currentPlan?.items.find(visit=>visit.id===item.id);
+            if(next.selected_plan_id!==plan.id||JSON.stringify(current)!==JSON.stringify(item))
+              throw Error('This visit changed. Reopen it before splitting.');
+            added=splitVisit(currentPlan,item.id,first);
+            current.visit_revision=added.id; // Preflight the workspace size with a UUID.
+          },'Visit split. Total request unchanged. Allocate the new visit or use SMART Optimize.',null,async()=>{
+            const revision=await commitSplit(first);
+            current.visit_revision=added.id=revision;
+            committed=true;
+          });
+          if(saved)inspector.close();
+          else{
+            share.disabled=confirmSplit.disabled=false;
+            splitStatus.textContent=$('planner-status').textContent+(committed?
+              ' The split was recorded. Reopen the original visit and confirm the same split to recover it.':'');
+          }
+        });
+      });
+      const showSplit=()=>{
+        const first=share.valueAsNumber,minutes=n=>n+(n===1?' minute':' minutes');
+        confirmSplit.disabled=!share.validity.valid;
+        if(confirmSplit.disabled){
+          preview.textContent='Enter a whole number from 1 to '+share.max+'.';
+          return;
+        }
+        preview.replaceChildren(el('div','Existing visit: '+minutes(first)),
+          el('div','New visit: '+minutes(item.duration_minutes-first)),
+          el('strong','Total requested integration: unchanged at '+minutes(item.duration_minutes)));
+      };
+      share.oninput=showSplit;showSplit();
+      panel.append(label,preview,el('p','The existing window stays unchanged. The new visit starts unscheduled.'),
+        splitStatus,confirmSplit,button('Cancel',()=>{splitStatus.textContent='';panel.hidden=true;split.hidden=false;split.focus();}));
+      actions.append(split,panel);
+      if(virtualSite&&!evidenceReady)actions.append(el('small','Waiting for the Holodeck history check before splitting.'));
+
       const notesWrap = el('div', undefined, 'item-notes'), notes = el('textarea'); notes.id = `notes-${item.id}`; notes.maxLength = 2000; notes.value = item.notes; notes.disabled = !store.writable;
       notes.addEventListener('change', () => update(i => { i.notes = notes.value; }));
       const notesLabel = el('label', 'Notes'); notesLabel.htmlFor = notes.id; notesWrap.append(notesLabel, notes);
       const select=button('Edit acquisition window',()=>{inspector.close();visibility.selectEntry(item.id);});
       const plannedTarget=objectCache.get(acquisitionTargetId(item));
       const geometry=plannedTarget&&visibility?.summary(plannedTarget,item.duration_minutes);
-      content.replaceChildren(controls,select,fields,notesWrap);
+      content.replaceChildren(controls,select,fields,notesWrap,actions);
       if(historicalMissing)content.append(el('p',MISSING_PREVIOUS_CENTRE,'warning'));
       if(geometry)content.append(geometry);
       if(!inspector.open)inspector.showModal();
     };
-    if(inspector?.open&&inspector.dataset.entryId===item.id)showInspector();
-    const art=el('div',undefined,'desk-target-art');pictures.thumbnail?.(target,art);
-    const inspect=button(target.name,()=>{visibility?.focusTarget(item.id);showInspector();});inspect.className='desk-target-name';
-    inspect.dataset.guideId='plan.inspect';inspect.dataset.guideEntry=item.id;
-    inspect.setAttribute('aria-haspopup','dialog');
-    inspect.setAttribute('aria-label','Inspect '+target.name);
-    heading.append(inspect);
-    const allocation=el('p','Unscheduled','card-allocation');allocation.dataset.cardAllocation=item.id;
-    const opportunity=el('p',historicalMissing?'Original acquisition centre unavailable':'Opportunity unavailable','card-opportunity');
-    if(historicalMissing)opportunity.title=MISSING_PREVIOUS_CENTRE;
-    const warning=el('p','','card-warning');warning.hidden=true;
-    const facts=el('div',undefined,'desk-target-facts');
-    facts.append(heading,el('p',`${target.identifiers[0]} · ${formatDuration(item.duration_minutes*60)} goal`,'card-goal'),allocation,opportunity,warning);
-    row.append(art,facts);return row;
+    if(inspector?.open&&inspector.dataset.entryId===item.id&&!inspector.querySelector('.visit-split:not([hidden])'))showInspector();
+    const choice=button(visits.length===1?'Edit visit':`Visit ${number+1}`,()=>{visibility?.focusTarget(item.id);showInspector();});
+    choice.dataset.guideId='plan.inspect';choice.dataset.guideEntry=item.id;
+    choice.setAttribute('aria-label',`Inspect ${target.name}, visit ${number+1}`);
+    const visitRow=el('li',undefined,'objective-visit');visitRow.dataset.visitId=item.id;
+    const savedWindow=plan.schedule?.blocks.find(block=>block.entry_id===item.id);
+    const local=new Intl.DateTimeFormat('en',{timeZone:plan.schedule?.context.site?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const allocation=el('span',savedWindow?`${local.format(Date.parse(savedWindow.start_utc))}–${local.format(Date.parse(savedWindow.end_utc))} · Allocated`:'Unscheduled','card-allocation');
+    allocation.dataset.cardAllocation=item.id;
+    const allocate=button('Allocate',()=>visibility.selectEntry(item.id));
+    allocate.className='visit-allocate';allocate.hidden=!!savedWindow;
+    allocate.setAttribute('aria-label',`Allocate ${target.name}, visit ${number+1}`);
+    const measured=credit.get(item.id);
+    visitRow.append(choice,el('small',formatDuration(item.duration_minutes*60)+' goal · '+visitSettingsLabel(item)),allocation,allocate);
+    const measuredText=el('small',visitReadback(measured));
+    measuredText.dataset.visitAccepted='';measuredText.hidden=!measured;visitRow.append(measuredText);
+    const warning=el('small',historicalMissing?MISSING_PREVIOUS_CENTRE:'','card-warning');warning.hidden=!historicalMissing;
+    if(historicalMissing)warning.dataset.missingCentre='';
+    visitRow.append(warning);entries.append(visitRow);
+    if(selected().id===item.id)inspect=()=>choice.click();
+   }
+   const heading=button(target.name,()=>inspect?.());heading.className='desk-target-name';
+   heading.setAttribute('aria-haspopup','dialog');
+   const opportunity=el('p','','card-opportunity');opportunity.dataset.objectiveOpportunity=objective.id;
+   const warning=el('p','','card-warning');warning.dataset.objectiveWarning=objective.id;warning.hidden=true;
+   const tools=el('div',undefined,'objective-actions');
+   tools.append(button('Add 30-minute visit',()=>editStructure(p=>{
+      const source=p.items.find(item=>item.id===selected().id);
+      appendVisit(p,source,30);
+    },'Added an unscheduled 30-minute visit. Edit its goal and settings on the objective card.'),locked),
+    button('Remove objective',()=>{
+      if(!window.confirm(`Remove ${target.name} and its ${visits.length} visits from this plan? Acquired data is retained.`))return;
+      editStructure(p=>{
+       const current=observingObjectives(p).find(group=>group.id===objective.id);
+       if(JSON.stringify(current?.visits)!==JSON.stringify(visits))throw Error('This objective changed. Review it again before removing it.');
+       const ids=new Set(visits.map(visit=>visit.id));p.items=p.items.filter(item=>!ids.has(item.id));
+      },'Objective and its windows removed. Plan saved.');
+    },locked));
+   const list=el('details',undefined,'objective-details');
+   list.dataset.objectiveDetails=objective.id;
+   list.open=expanded.has(objective.id);
+   const summary=el('summary',visits.length===1?'1 acquisition visit':visits.length+' acquisition visits');
+   const pending=el('span',undefined,'visit-pending');
+   summary.append(pending);
+   const hint=el('small','Allocate manually or try SMART Optimize.','visit-hint');
+   const count=visits.filter(item=>!plan.schedule?.blocks.some(block=>block.entry_id===item.id)).length;
+   pending.textContent=count?' · '+count+' unscheduled':'';
+   hint.hidden=!count;
+   list.append(summary,hint,entries,tools);
+   facts.append(heading,factsText,total,el('p',actual,'objective-actual'),opportunity,warning,list);
+   row.append(art,facts);return row;
   }));publishGuide();
 }
 
@@ -500,7 +675,11 @@ async function start() {
         if(!p||s.selected_plan_id!==planId)throw new Error('The selected plan changed. Review the draft and save again.');
         check?.();
         p.schedule=schedule;p.items=order.map(id=>p.items.find(i=>i.id===id)).filter(Boolean);
-      },'Proposed schedule saved locally; no telescope execution authorized.'), getTargets: () => document.body.dataset.task==='plan'?[...new Set(activePlan()?.items.map(acquisitionTargetId)||[])].map(id=>objectCache.get(id)).filter(Boolean):lastTargets,getRequestedMinutes:id=>activePlan()?.items.find(i=>i.target_id===id)?.duration_minutes, redraw: () => {if(catalogueStatus==='ready')drawTargets(lastTargets);renderItems(activePlan());}});
+      },'Proposed schedule saved locally; no telescope execution authorized.'), getTargets: () => document.body.dataset.task==='plan'?[...new Set(activePlan()?.items.map(acquisitionTargetId)||[])].map(id=>objectCache.get(id)).filter(Boolean):lastTargets,getRequestedMinutes:id=>{
+        const group=observingObjectives(activePlan()).find(objective=>objective.id===id);
+        const selected=group?.visits.find(item=>item.id===$('whole-night-overview').dataset.selectedEntry);
+        return selected?.duration_minutes??(group?.visits.length===1?group.visits[0].duration_minutes:null);
+      }, redraw: () => {if(catalogueStatus==='ready')drawTargets(lastTargets);renderItems(activePlan());}});
     guardPlan=installPlanNavigation({
       hasDraft:()=>visibility.hasDraft(),
       saveDraft:()=>visibility.saveDraft(),
@@ -532,9 +711,15 @@ async function start() {
     document.addEventListener('asterielle:operating-context',event=>updatePlanningMode(event.detail));
     visibility.init();
     const origin=new URLSearchParams(location.search);const selected=state.plans.find(p=>p.id===origin.get('plan'));
-    if(selected&&selected.id!==state.selected_plan_id)act(s=>{s.selected_plan_id=selected.id;});
+    if(selected&&selected.id!==state.selected_plan_id)await act(s=>{s.selected_plan_id=selected.id;});
     render(); $('planner').hidden = false;
-    const entry=origin.get('entry');if(entry){const row=[...$('plan-items').children].find(r=>r.dataset.itemId===entry);if(row){row.tabIndex=-1;row.focus({preventScroll:true});row.scrollIntoView({block:'center'});}}
+    const entry=origin.get('visit')||origin.get('entry');
+    if(entry){
+      visibility.focusTarget(entry);
+      const visit=[...$('plan-items').querySelectorAll('[data-visit-id]')].find(row=>row.dataset.visitId===entry);
+      if(visit){visit.closest('details').open=true;visit.querySelector('button')?.focus();}
+    }
+    void refreshObjectiveEvidence();
     window.addEventListener('hashchange',()=>{
       if(atlas?.route())discovery?.reset();
       renderCatalogue();visibility.controls();renderItems(activePlan());
@@ -546,3 +731,32 @@ async function start() {
 }
 
 start();
+
+// Read existing session evidence only. A failed or mode-mismatched read never
+// supplies credit. Keep updates out of open editors and active schedule gestures.
+async function refreshObjectiveEvidence(){
+ if(!store||isExplore()||document.hidden||!virtualSite)return;
+ try{
+   const reply=await fetch('/api/observe/v1',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+   if(!reply.ok)return;
+   const evidence=await reply.json();
+   evidenceReady=evidence.operating_context?.mode==='simulator';
+   observingEvidence=evidenceReady?evidence:null;
+ }catch{observingEvidence=null;evidenceReady=false;}
+ if(!document.querySelector('.desk-dialog[open]')&&!$('plan-items').contains(document.activeElement)&&!visibility?.hasDraft()){
+   const plan=activePlan();
+   if(plan){
+     const totals=acceptedVisits(plan,observingEvidence,id=>objectCache.get(id));
+     for(const card of $('plan-items').querySelectorAll('[data-objective]')){
+       const values=[...card.querySelectorAll('[data-visit-id]')].map(row=>{
+         const value=totals.get(row.dataset.visitId),label=row.querySelector('[data-visit-accepted]');
+         label.textContent=visitReadback(value);
+         label.hidden=!value;return value;
+       }).filter(Boolean);
+       const label=card.querySelector('.objective-actual');
+       label.textContent=values.length?formatDuration(values.reduce((sum,value)=>sum+value.seconds,0))+' accepted · Holodeck':'Accepted integration unassigned or unavailable';
+     }
+   }
+ }
+}
+setInterval(refreshObjectiveEvidence,5000);

@@ -66,6 +66,9 @@ class PictureGalleryTests(TestCase):
         data = self.upload()
         receipt = dict(kind='stack',id='1'*32,product='3'*32,sha256='2'*64,synthetic=True)
         result = self.gallery.mutate(TARGET,dict(action='associate',revision=data['revision'],receipt=receipt))
+        preferred = self.gallery.selections()[TARGET]
+        self.assertEqual(preferred['preferred'], data['preferred'])
+        self.assertEqual(len(preferred['photos']), 2)
         self.gallery.mutate(TARGET,dict(action='choose',revision=result['revision'],mode='random'))
         self.assertEqual(len(self.gallery.selections()[TARGET]['photos']),2)
         custom='CUSTOM:'+'9'*32
@@ -75,6 +78,10 @@ class PictureGalleryTests(TestCase):
         chosen=self.gallery.mutate(TARGET,dict(action='choose',revision=3,mode='reference'))
         self.assertEqual(chosen['mode'],'reference')
         self.assertEqual(chosen['photos'][1]['receipt'],receipt)
+        browsable = self.gallery.selections()[TARGET]
+        self.assertEqual(browsable['mode'], 'reference')
+        self.assertEqual(len(browsable['photos']), 2)
+        self.gallery.mutate(TARGET,dict(action='choose',revision=4,mode='none'))
         self.assertEqual(self.gallery.selections()[TARGET]['photos'],[])
 
     def test_stale_confirmation_preserves_replacement_and_retained_original(self):
@@ -97,6 +104,34 @@ class PictureGalleryTests(TestCase):
         for bad in ('../IC0080', 'IC0080/NED01', 'IC0080\\NED01', 'IC0080 NED01\n', 'IC0080 NED01 '):
             with self.assertRaises(ValueError):
                 self.gallery.mutate(bad, dict(action='choose',revision=0,mode='none'))
+
+    def test_selection_snapshot_during_concurrent_import(self):
+        from contextlib import contextmanager
+
+        original = self.upload(original=self.png)
+        # WAL lets the second writer commit between the reader's SELECTs.
+        with self.gallery.database(write=True) as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode=WAL').fetchone()[0], 'wal')
+        writer = self
+
+        class ConcurrentReader(TargetGallery):
+            @contextmanager
+            def database(self):
+                with super().database() as db:
+                    class Reader:
+                        def execute(self, query):
+                            if 'FROM photos JOIN choices' in query:
+                                writer.upload(target='NGC0224')
+                            return db.execute(query)
+                    yield Reader()
+
+        before = ConcurrentReader(self.root).selections()
+        self.assertEqual(set(before), {TARGET})
+        after = self.gallery.selections()
+        self.assertEqual(set(after), {TARGET, 'NGC0224'})
+        self.assertEqual(before[TARGET], after[TARGET])
+        self.assertEqual(after[TARGET]['preferred'], original['preferred'])
+        self.assertEqual(self.gallery.download(original['preferred'], 'original')[0], self.png)
 
     def test_reject_malformed_oversized_and_symlink_storage(self):
         with self.assertRaises(ValueError):

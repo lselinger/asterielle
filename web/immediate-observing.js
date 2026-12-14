@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {openPictureFrame,pictureFrame,observingFrame,imageIdentity} from '/picture-frame.js';
-import {appendTarget,createStore,formatDuration,validateLibraryManifest,withPlanWrite} from '/planner-model.js';
+import {acquisitionField,acquisitionTargetId,appendTarget,createStore,formatDuration,loadPlanContext,observingObjectives,validateLibraryManifest,withPlanWrite} from '/planner-model.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {installTargetPictures} from '/target-pictures.js';
 import {paintStorage} from '/observatory-storage.js';
@@ -121,7 +121,9 @@ const phases = {
 const stoppable = ['preparing','acquiring','focusing','imaging','aligning','stopping'];
 let csrf, state, pending = false, polling = false, searchVersion = 0, networkError = '', lastCapture;
 let actionVersion = 0, connectionError = '';
-let planManifest;
+let planManifest, plannedVisit;
+const visitParams=new URLSearchParams(location.search);
+let visitContextPending=visitParams.has('entry');
 let lastSource = null, replayIntent = null;
 const checkControls = {'reject_trails':$('reject-trails'),'reject_clouds':$('reject-clouds')};
 const exposureChecksKey='asterielle.recorded.exposure-checks.v1';
@@ -515,9 +517,10 @@ function paint() {
   $('image').hidden = field;
   $('virtual-stow').hidden=s.source!=='simulator' || s.encoder_report?.athome!==false;
   $('virtual-stow').disabled=Boolean(busy);
-  $('goto').disabled = !ready || !s.target;
-  $('image').disabled = !ready || !s.target;
+  $('goto').disabled = !ready || !s.target || visitContextPending;
+  $('image').disabled = !ready || !s.target || visitContextPending;
   $('plan').disabled = !s.target;
+  $('plan').textContent='Add to plan';
   $('search').disabled = Boolean(busy);
   const filterMatches = s.verified_filter === ($('filter').value==='lp'?'LP':'IR/CUT');
   const outdoorFirst = s.source === 'telescope' && !(s.imaging_unlocked && filterMatches && s.target?.id===s.acquired_target);
@@ -716,6 +719,13 @@ async function addToPlan() {
   try {
     planManifest ||= validateLibraryManifest(await get('/api/catalogue/v1/manifest'));
     const store = createStore(localStorage,planManifest), plan = store.state;
+    const selected=plan.plans.find(item=>item.id===plan.selected_plan_id);
+    if(observingObjectives(selected).some(group=>group.id===state.target.id)){
+      const link=node('a','Already in plan · Open objective to add a visit');
+      link.href='/planner?plan='+encodeURIComponent(selected.id)+'#plan';
+      $('search-note').replaceChildren(link);
+      return;
+    }
     appendTarget(plan,state.target,planManifest);
     await withPlanWrite(()=>store.save(plan));
     $('search-note').textContent = state.target.name+' added to your plan.';
@@ -764,7 +774,32 @@ $('recover').onclick = () => send('recover',{profile_id:state.recovery_profile,s
 $('recovery-confirm').onchange = paint;
 $('virtual-stow').onclick = () => send('field_close_arm',{attended:false});
 $('goto').onclick = () => send('goto',{settings:settings(),setup_confirmed:$('attended').checked});
-$('image').onclick = () => send('image',{settings:settings(),setup_confirmed:$('attended').checked});
+$('image').onclick = async () => {
+  if(visitContextPending)return;
+  const chosen=settings(), payload={settings:chosen,setup_confirmed:$('attended').checked};
+  if(plannedVisit&&state.source==='simulator'){
+    try{
+      if (!navigator.locks) throw Error('Linked acquisition requires browser locking. Use HTTPS or localhost.');
+      // Keep plan writers out from the fresh visit read through server admission.
+      return await withPlanWrite(async () => {
+        const fresh=await loadPlanContext(get,visitParams,{resolveWindow:false});
+        const planned=plannedVisit.item,actual=fresh.item;
+        const field=acquisitionField(state.target);
+        if(acquisitionTargetId(actual)!==state.target?.id||
+           planned.duration_minutes!==actual.duration_minutes||
+           planned.visit_revision!==actual.visit_revision||
+           JSON.stringify(planned.capture)!==JSON.stringify(actual.capture)||
+           JSON.stringify(field)!==JSON.stringify(plannedVisit.field)||
+           (actual.capture?.filter&&actual.capture.filter!==chosen.filter)||
+           (actual.capture?.seconds&&actual.capture.seconds!==chosen.seconds))
+          throw Error('The selected field or settings differ from this visit. Reopen it from Mission Control, or open ordinary Observe to run independently.');
+        payload.plan_visit={plan:fresh.plan.id,entry:actual.id,field,revision:actual.visit_revision??null};
+        await send('image',payload);
+      });
+    }catch(error){networkError=error.message;paint();return;}
+  }
+  await send('image',payload);
+};
 $('field-verify').onclick = () => send('verify_field',{session_id:state.id,expected_target:$('expected-target').value.trim()});
 $('verify-stack').onclick = () => send('verify_stack',{verified:true});
 $('stop').onclick = () => send('stop');
@@ -819,8 +854,27 @@ async function start() {
       back.href='/planner#explore';back.className='button';
       $('target-name').after(back);
     }
-    const target = params.get('target');
+    let target = params.get('target');
+    if(params.has('entry')){
+      const context=await loadPlanContext(get,params,{resolveWindow:false});
+      plannedVisit=context;
+      target=acquisitionTargetId(context.item);
+      if(context.item.capture?.filter)$('filter').value=context.item.capture.filter;
+      if(context.item.capture?.seconds)$('exposure').value=String(context.item.capture.seconds);
+      $('goal').value='custom';$('minutes').value=String(context.item.duration_minutes);
+      const back=node('a','Return to Mission Control');back.className='button';
+      back.href='/planner?plan='+encodeURIComponent(context.plan.id)+'#plan';
+      $('target-name').after(back);
+      const summary=node('p',context.plan.name+' · '+formatDuration(context.item.duration_minutes*60)+' visit goal · Holodeck can verify visit credit');
+      $('target-name').after(summary);
+    }
     if (target && !state.busy && target !== state.target?.id) await send('target',{target_id:target});
+    if(plannedVisit){
+      if(state.target?.id!==target)throw Error('Visit target unavailable. Return to Mission Control and reopen the visit.');
+      plannedVisit.field=acquisitionField(state.target);
+      visitContextPending=false;
+      paint();
+    }
     if (target && state.target?.id===target && ['goto','image'].includes(params.get('intent'))) {
       const action = state.source==='alpaca'?$(params.get('intent')==='image'?'field-image':'field-goto'):$(params.get('intent'));
       if (!action.disabled) action.focus();

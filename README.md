@@ -6,7 +6,7 @@ Asterielle is an open-source observatory for Seestar smart telescopes. Discover 
 
 **Your telescope. Your observatory. Your night sky.**
 
-[Downloads](https://github.com/lselinger/asterielle/releases) · [Illustrated Quick Start](docs/quick-start.md) · [Plan Your First Observing Night](docs/plan-your-first-night.md) · [What's new in Convergence](docs/convergence-release.md)
+[Downloads](https://github.com/lselinger/asterielle/releases) · [Illustrated Quick Start](docs/quick-start.md) · [Plan Your First Observing Night](docs/plan-your-first-night.md) · [What's new in Cohesion](docs/cohesion-release.md)
 
 ## Meet Asterielle SMART
 
@@ -35,6 +35,22 @@ Build a night around the targets you want to observe. Compare colourful altitude
 *Holodeck at the Saskatchewan prairie site. The trajectories are calculated and the skyline is modelled. The schedule is a planning proposal.*
 
 **SMART Correct** helps with one window. **SMART Optimize** looks across the plan. In Workbench, **Celestial Trajectory** follows available observing activity. [Planning Desk guide](docs/nightfall.md) · [Cinematic gallery](docs/gallery.md).
+
+## Your night at a glance
+
+In Workbench, **Tonight’s Plan** brings the observing schedule alongside your active session. Follow the current target, verified accepted frames and integration, then see what comes next. A glowing marker and the Now line place verified activity on the calculated trajectory.
+
+![Tonight’s Plan during an active simulated Iris observation](docs/images/cohesion-plan-active.webp)
+
+*Holodeck acquisition with synthetic exposures. Accepted integration reflects simulated session readbacks.*
+
+Group repeat visits to the same composition under one observing objective. Split a request, inspect both resulting goals and allocate each visit independently. SMART can propose windows for visits that still need time.
+
+![Five-target Holodeck plan shown as trajectories and allocated sky](docs/images/cohesion-trajectory-views.gif)
+
+*Five calculated target paths and six proposed visit windows at the simulated Saskatchewan prairie site.*
+
+[Explore the new views in Asterielle in Pictures](docs/gallery.md#cohesion) · [Plan your observing night](docs/nightfall.md#one-composition-multiple-visits)
 
 ## Make the atlas yours with Picture Studio
 
@@ -115,6 +131,8 @@ Download the archive for Linux x86-64 or Linux ARM64 (64-bit Raspberry Pi OS), e
 Choose **Find my telescope**, then **Connect**, or choose **Try Simulator** to explore without hardware. Follow the [illustrated Quick Start](docs/quick-start.md) for first-time telescope preparation and your first session.
 
 ## An early release, an open invitation
+
+**Cohesion** brings Tonight’s Plan, photograph navigation and grouped acquisition visits together. [Alpha.2.1 release notes](docs/cohesion-release.md).
 
 **Convergence** introduces the photographic atlas, whole-night SMART optimization and personal target galleries. [Convergence release notes](docs/convergence-release.md).
 

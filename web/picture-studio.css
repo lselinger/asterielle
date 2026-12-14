@@ -60,3 +60,36 @@
 .studio-status.studio-error,.studio-error+.studio-editor-content .studio-empty{color:var(--error)}
 
 .desk-target-art img.studio-personal-thumbnail{object-fit:contain}
+
+.target-photo-stage{position:relative;width:fit-content;max-width:100%}
+.atlas-media .target-photo-stage{width:100%}
+.target-photo-thumbnail{margin:0!important}
+.atlas-card-frame.atlas-photo-browse{position:relative}
+.atlas-card-frame>.target-photo-controls{bottom:auto;aspect-ratio:16 / 9}
+.target-photo-swipe{touch-action:pan-y}
+.target-photo-controls{position:absolute;inset:0;z-index:1;pointer-events:none;opacity:0;transition:opacity .12s ease}
+.target-photo-controls:is(.is-visible,:has(:focus-visible)),
+.target-photo-stage:has(.target-photo-preview:focus-visible)>.target-photo-controls,
+.atlas-card-frame:has(.atlas-card:focus-visible)>.target-photo-controls{opacity:1;transition-duration:0s;--photo-arrow-events:auto}
+.target-photo-controls button{
+ position:absolute;inset-block-start:50%;transform:translateY(-50%);z-index:1;pointer-events:var(--photo-arrow-events,none);
+ width:26px;min-width:26px;min-height:28px;padding:0;margin:0;line-height:1;
+ color:var(--text,#fff);background:color-mix(in srgb,var(--surface,#15181a) 88%,transparent);
+ border:1px solid var(--border,#777);border-radius:5px;font-size:1.3rem
+}
+.target-photo-controls button:first-child{inset-inline-start:2px}
+.target-photo-controls button:nth-child(2){inset-inline-end:2px}
+.target-photo-controls button:focus-visible{outline:2px solid var(--focus,currentColor);outline-offset:1px}
+.target-photo-position{
+ position:absolute;inset-inline-start:50%;inset-block-end:2px;transform:translateX(-50%);
+ padding:0 3px;border-radius:3px;font-size:10px;line-height:1.2;white-space:nowrap;
+ color:var(--text,#fff);background:var(--surface,#15181a)
+}
+@media(any-pointer:coarse){
+ .target-photo-controls{opacity:1;--photo-arrow-events:auto}
+ .target-photo-controls button{min-height:34px}
+}
+@media(prefers-reduced-motion:reduce){.target-photo-controls{transition:none}}
+.desk-target-art .target-photo-stage,.desk-target-art .target-photo-preview{width:45px;padding:0}
+.desk-target-art .target-photo-controls button{width:19px;min-width:19px;padding:0}
+.atlas-photo-credit:not(a){text-decoration:none}

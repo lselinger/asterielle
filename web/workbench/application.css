@@ -274,3 +274,60 @@ body.standalone-remote .wb-integrated-camera .wb-camera-empty {min-height:clamp(
  body.standalone-remote .wb-integrated-camera .live-camera-result .image-view-shell:not(:fullscreen) .image-view-viewport {height:clamp(18rem,62dvh,44rem)}
  body.standalone-remote .wb-manual-controls {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}
 }
+
+/* Tonight's Plan uses the existing Workbench surface and celestial palette. */
+.tonight-plan{container-type:inline-size;display:flex;flex-direction:column;gap:6px;height:auto;min-height:100%}
+.tonight-plan h3,.tonight-plan dl,.tonight-plan dd,.tonight-plan ul{margin:0}
+.tonight-plan small,.tonight-plan dt{color:var(--muted);font-size:11px}
+.tonight-heading{display:grid;grid-template-columns:1fr auto;align-items:start;gap:0 6px}
+.tonight-heading h3{grid-column:1;grid-row:1;font-size:17px;font-weight:700}
+.tonight-heading small{grid-column:1}
+.tonight-heading small:empty,.tonight-metrics small:empty,.tonight-photo>div:empty{display:none}
+.tonight-state{grid-column:2;grid-row:1;font-size:11px;color:var(--accent);border:1px solid var(--border);padding:2px 6px;border-radius:10px}
+.tonight-hero{display:flex;gap:10px;align-items:flex-start}
+.tonight-photo:has(>div:empty),.tonight-photo:empty{display:none}
+.tonight-photo button,.tonight-window-photo button{background:none;border:0;padding:0;text-align:left;width:100%;min-height:0}
+.tonight-photo button{width:108px}
+.tonight-photo img,.tonight-window-photo img{display:block;width:100%;object-fit:cover;border-radius:4px}
+.tonight-photo img{height:58px}
+.tonight-photo small,.tonight-window-photo small{display:block;font-size:9px;line-height:1.2}
+.tonight-metrics{flex:1;min-width:0}
+.tonight-metrics dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}
+.tonight-metrics dl>div{display:flex;flex-direction:column-reverse}
+.tonight-metrics dd{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.tonight-metrics progress{width:100%;height:7px;accent-color:var(--accent)}
+.tonight-chart{flex:1;min-height:78px;border-radius:5px;background:var(--surface);color:var(--muted);font-size:12px}
+.tonight-chart .celestial-plot{height:clamp(78px,23cqw,245px);width:100%;display:block}
+.tonight-windows{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:5px;padding:0;list-style:none}
+.tonight-windows li{border-inline-start:2px solid var(--target-color);background:color-mix(in srgb,var(--target-color) 10%,transparent);min-width:0;padding:4px 6px;overflow-wrap:anywhere}
+.tonight-windows small,.tonight-windows strong{display:block}
+.tonight-windows strong{font-size:12px}
+.tonight-window-photo{max-width:90px;margin-top:4px}
+.tonight-window-photo img{height:32px}
+.tonight-tools{display:flex;flex-wrap:wrap;gap:5px 10px;align-items:center;margin-top:auto}
+.tonight-tools select{width:auto;max-width:100%;font-size:11px;padding:3px 5px}
+.tonight-tools details,.tonight-tools p{margin:0}
+.tonight-tools li{list-style:none}
+@container (max-width:480px){
+ .tonight-photo button{width:65px}
+ .tonight-photo img{height:42px}
+ .tonight-window-photo,.tonight-windows li[data-priority=false]{display:none}
+ .tonight-windows{display:flex;flex-wrap:wrap}
+ .tonight-windows li{flex:1}
+}
+:root[data-theme=red-night-vision] .tonight-plan img{filter:grayscale(1) sepia(1) saturate(3) hue-rotate(315deg) brightness(.63)}
+[data-tool=plan] .panel-body{padding:9px 10px}
+@container (max-width:480px){
+ .tonight-chart .celestial-plot text{font-size:23px}
+ .tonight-hero{gap:7px}
+}
+@container (max-width:480px){
+ .tonight-next{order:1}
+ .tonight-windows{order:2}
+ .tonight-tools{order:3}
+}
+/* Let the phone stack use the instrument's content height. Desktop geometry
+   remains saved by Workbench, including a previously maximized instrument. */
+.canvas-mobile [data-tool=plan]{height:auto!important}
+.canvas-mobile [data-tool=plan] .panel-body{container-type:inline-size}
+.canvas-mobile .tonight-chart{flex:none}

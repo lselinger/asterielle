@@ -255,7 +255,7 @@ function calculate(problem) {
 function token(input, applied=false) {
   const plan=input.plan;
   const scope=applied ? [plan.id,plan.site_id,plan.schedule,
-    plan.items.map(({id,target_id,duration_minutes,assignment})=>[id,target_id,duration_minutes,assignment])]
+    plan.items.map(({id,target_id,duration_minutes,assignment,capture})=>[id,target_id,duration_minutes,assignment,capture])]
     : [input.revision,plan];
   return JSON.stringify([scope,input.draftVersion,input.windowRevision,input.draft,
     input.context,input.inputs,input.fixedEntryIds,input.projection.inputs,

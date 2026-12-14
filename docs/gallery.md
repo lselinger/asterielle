@@ -78,6 +78,30 @@ Red Night Vision dims the scene and tints the display. Saved images and scientif
 
 Choose a Workbench theme, then open **Appearance → Background treatment** and select **Illustrated · cinematic artwork**. Adjust **Panel opacity** to reveal the scene. Workbench saves your preferences separately for each theme.
 
+## Cohesion
+
+![An active simulated Iris acquisition in Tonight’s Plan](images/cohesion-plan-active.webp)
+
+*Tonight’s Plan during a Holodeck Iris acquisition. The marker follows the verified simulated session, and accepted frames and integration come from that session.*
+
+![Grouped observing objectives and their separately allocated acquisition visits](images/cohesion-grouped.webp)
+
+*Five objectives and six scheduled visits in a Holodeck plan. The two Iris visits share a composition and trajectory.*
+
+![Switching between trajectories and allocated sky in Mission Control](images/cohesion-trajectory-views.gif)
+
+*The same calculated night in Trajectories & timeline and Allocated sky. The pointer marks the recorded clicks.*
+
+![Split visit preview showing two integration goals](images/cohesion-split.webp)
+
+*Preview both goals before splitting. The existing window stays with the first visit and the new visit starts unscheduled.*
+
+![The Andromeda inspector showing an alternate reference photograph and credit](images/cohesion-photo.webp)
+
+*Browse Andromeda’s reference photographs directly from the image. The credit changes with the photograph. Image shown © NASA, ESA, J. Dalcanton, B. F. Williams and L. C. Johnson (University of Washington), the PHAT team, and R. Gendler. [Original and licence](https://esahubble.org/images/heic1502a/).*
+
+[Planning Desk guide](nightfall.md) · [Workbench guide](workbench.md) · [Illustration provenance](images/README.md#cohesion-presentation)
+
 ## Mission Control Planning Desk
 
 ![Five-target Planning Desk in the Mission Control environment](images/mission-control-five-2560.webp)
@@ -88,7 +112,7 @@ Choose a Workbench theme, then open **Appearance → Background treatment** and 
 
 *The same planning tools in Red Night Vision. Unknown weather and equipment readiness remain unverified.*
 
-![Acquisition window editor on a phone](images/mobile-editor.webp)
+<p align="center"><img src="images/mobile-editor.webp" width="480" alt="Acquisition window editor on a phone"></p>
 
 *The acquisition window editor at a phone-sized viewport. Values shown are from a simulated planning session.*
 

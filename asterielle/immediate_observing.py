@@ -3,6 +3,8 @@
 """Backend-owned immediate observing, with explicitly separated sky sources."""
 
 from copy import deepcopy
+import json
+import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from shutil import disk_usage
@@ -15,6 +17,7 @@ from .holodeck_observing import OBSERVING_FILTERS, SimulatedSky, observing_filte
 from .observatory_context import virtual_data_root
 from .personal_targets import LocalLibrary
 from .settings import SettingsStore
+from . import visit_revisions
 
 
 ALT_AZ_EXPOSURES = (10, 20, 30)
@@ -62,6 +65,8 @@ class ImmediateObserving:
             state = deepcopy(self.state)
             state['busy'] = bool(self.worker and self.worker.is_alive())
             state['camera_preview'] = self.camera_preview()
+            state['plan_visit'] = self.verified_plan_visit()
+            state.pop('plan_visit_request', None)
             if isinstance(self.adapter, SimulatedSky) and self.adapter.camera_peer:
                 state['camera_readback_available'] = self.adapter.rig.camera_readback_available
             state['can_verify_field'] = bool(self.field_reference and self.field_reference[0] == state.get('id')
@@ -308,6 +313,7 @@ class ImmediateObserving:
             'recorded_start': {'reject_trails','reject_clouds'},
             'recover': {'source'},
             'field_image': {'dither'},
+            'image': {'plan_visit'},
             'field_steering_start': {'x','y'},
         }.get(action, set())
         if action not in fields or set(value)-optional != fields[action] | {'action'}:
@@ -719,8 +725,10 @@ class ImmediateObserving:
                 if value['setup_confirmed'] is not True and self.state['source'] != 'simulator':
                     raise PermissionError('Confirm the physical setup and clear movement path before observing.')
                 settings = validate_settings(value['settings'], self.state.get('mount_mode'))
-                self.publish(id=uuid4().hex, phase='preparing', error=None, observing_target=target,
-                             requested_filter=settings['filter'], verified_filter=None,
+                session = uuid4().hex
+                visit = self.plan_visit_request(value.get('plan_visit'), target, settings, session)
+                self.publish(id=session, phase='preparing', error=None, observing_target=target,
+                             plan_visit_request=visit, requested_filter=settings['filter'], verified_filter=None,
                              observing_sequence=dict(filter='active', deploy='pending', slew='pending', centre='pending',
                                                      focus='pending' if action=='image' and settings['focus'] else 'skipped',
                                                      capture='pending' if action=='image' else 'skipped',
@@ -1312,6 +1320,76 @@ class ImmediateObserving:
         self.adapter.image(target, settings)
         if self.state['source']=='simulator' or not self.state.get('independent_stack'):
             self.publish(phase='stopped', status=None)
+
+    def plan_visit_request(self, value, target, settings, session):
+        if value is None:
+            return None
+        if self.state['source'] != 'simulator':
+            raise ValueError('Verified plan-visit credit is available for Holodeck sessions.')
+        field = [target.get(key) for key in ('id', 'ra_hours', 'dec_degrees', 'frame')]
+        if (type(value) is not dict or set(value) - {'revision'} != {'plan', 'entry', 'field'}
+                or value['field'] != field):
+            raise ValueError('The acquisition centre or plan visit changed. Reopen it from Mission Control.')
+        key = visit_revisions.visit_key(value['plan'], value['entry'], value.get('revision'))
+        visit_revisions.admit_start(self.virtual_root, key)
+        return dict(value, session=session, mode='simulator',
+                    filter=settings['filter'], seconds=settings['seconds'])
+
+    def split_plan_visit(self, value):
+        if set(value) != {'plan', 'entry', 'revision', 'total', 'first'}:
+            raise ValueError('Invalid acquisition split.')
+        key = visit_revisions.visit_key(value['plan'], value['entry'], value['revision'])
+        with self.lock:
+            if self.closed:
+                raise RuntimeError('The observing service is shutting down.')
+            try:
+                return visit_revisions.commit_split(self.virtual_root, key, value['total'], value['first'],
+                                                     lambda: self.visit_started(*key[:2]))
+            except (KeyError, AttributeError) as error:
+                raise RuntimeError('Visit history unavailable. Retry when the observatory can verify this visit.') from error
+
+    def visit_started(self, plan, entry):
+        # A requested visit blocks a split even before optical verification.
+        # Only verified_plan_visit supplies credit.
+        from .recorded_sky import open_registered
+
+        def matches(link):
+            return link is not None and (link['plan'].lower(), link['entry'].lower()) == (plan.lower(), entry.lower())
+
+        with self.lock:
+            if matches(self.state.get('plan_visit_request')):
+                return True
+            root = self.virtual_root / 'recorded-sky'
+            try:
+                sessions = list(root.iterdir())
+            except FileNotFoundError:
+                return False
+            for folder in sessions:
+                if not re.fullmatch('[0-9a-f]{32}', folder.name):
+                    continue
+                if folder.is_symlink():
+                    raise ValueError('Invalid Holodeck session directory')
+                if folder.name == self.state.get('id') and self.worker and self.worker.is_alive():
+                    continue  # Active request was checked under this lock.
+                with open_registered(folder / 'session.json') as stream:
+                    report = json.load(stream)
+                if report['id'] != folder.name or report['source'] != 'synthetic_fixture':
+                    raise ValueError('Invalid Holodeck receipt')
+                if matches(report.get('plan_visit')):
+                    return True
+            return False
+
+    def verified_plan_visit(self):
+        visit = self.state.get('plan_visit_request')
+        field = self.state.get('verified_field_target') or {}
+        if (visit and self.state.get('source') == 'simulator'
+                and visit['session'] == self.state.get('id')
+                and (self.state.get('observing_sequence') or {}).get('centre') == 'done'
+                and [field.get(key) for key in ('id', 'ra_hours', 'dec_degrees', 'frame')] == visit['field']
+                and self.state.get('acquired_target') == field.get('id')
+                and self.state.get('verified_filter') == OBSERVING_FILTERS[visit['filter']]):
+            return deepcopy(visit)
+        return None
 
     def check_stop(self):
         if self.stop.is_set():

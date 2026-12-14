@@ -79,3 +79,8 @@ See [LICENSE](../LICENSE) and [notices and attribution](../NOTICE.md).
 ## Plan a night
 
 Open **Plan** to compare targets, arrange acquisition windows and save an observing plan. Follow [Plan Your First Observing Night](plan-your-first-night.md) for an illustrated walkthrough.
+
+
+### Follow your plan in Workbench
+
+Add **Tonight’s Plan** from the Workbench instrument drawer to see the current session beside your observing windows. Accepted integration comes from session readbacks. Open Mission Control when you want to add, split or allocate a visit. [Plan your first observing night](plan-your-first-night.md) · [See the Cohesion gallery](gallery.md#cohesion).
