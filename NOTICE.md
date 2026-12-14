@@ -2,7 +2,7 @@
 
 Copyright (c) 2026 Lonny Selinger. Asterielle application source is available under the GNU General Public License, version 3 or, at your option, any later version (`GPL-3.0-or-later`). See `LICENSE`. Distributed derivatives of the application are subject to that license. Separate third-party components, astronomical catalogues and individual reference images retain their own notices and terms.
 
-- The normalized catalogue is CC BY-SA 4.0. Input credits, licences and transforms are recorded in `docs/catalogue.md`, `data/catalogue-provenance.json` and `data/sources/manifest.json`.
+- The base catalogue is CC BY-SA 4.0. The separate Open Skies derivative is prepared under ODbL 1.0 with source-specific attribution. See [Open Skies catalogue](docs/open-skies.md). Input credits, licences and transforms are recorded in `docs/catalogue.md`, `data/catalogue-provenance.json` and `data/sources/manifest.json`, `data/sources/atlas.json` and `CATALOGUE-CREDITS.md`.
 - Reference-image credits and licensing are recorded per item in `web/target-image-references.json` and appear in the application.
 - The private-network pairing encoder includes Nayuki's QR Code generator under its retained MIT notice in the source file.
 - Runtime wheel and dependency licence texts are included with their modules. The pinned source and wheel inventory accompanies the Alpha. CPython is distributed under the retained PSF and bundled-component licences.

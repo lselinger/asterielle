@@ -85,31 +85,12 @@ ASSETS = {
     '/status-workbench.js': ('status-workbench.js','text/javascript; charset=utf-8'),
     '/status-workbench.css': ('status-workbench.css','text/css; charset=utf-8'),
     '/observing-weather.js': ('observing-weather.js','text/javascript; charset=utf-8'),
-    '/visual/targets/opo1204c.jpg': ('visual/targets/opo1204c.jpg','image/jpeg'),
     '/observing-library.js': ('observing-library.js','text/javascript; charset=utf-8'),
     '/target-discovery.js': ('target-discovery.js','text/javascript; charset=utf-8'),
     '/target-pictures.js': ('target-pictures.js','text/javascript; charset=utf-8'),
+    '/picture-studio.js': ('picture-studio.js','text/javascript; charset=utf-8'),
+    '/picture-studio.css': ('picture-studio.css','text/css; charset=utf-8'),
     '/target-image-references.json': ('target-image-references.json','application/json; charset=utf-8'),
-    '/visual/targets/heic1502a.jpg': ('visual/targets/heic1502a.jpg','image/jpeg'),
-    '/visual/targets/heic0515a.jpg': ('visual/targets/heic0515a.jpg','image/jpeg'),
-    '/visual/targets/heic1501a.jpg': ('visual/targets/heic1501a.jpg','image/jpeg'),
-    '/visual/targets/heic0506a.jpg': ('visual/targets/heic0506a.jpg','image/jpeg'),
-    '/visual/targets/heic1310a.jpg': ('visual/targets/heic1310a.jpg','image/jpeg'),
-    '/visual/targets/heic0710a.jpg': ('visual/targets/heic0710a.jpg','image/jpeg'),
-    '/visual/targets/heic0604a.jpg': ('visual/targets/heic0604a.jpg','image/jpeg'),
-    '/visual/targets/heic0602a.jpg': ('visual/targets/heic0602a.jpg','image/jpeg'),
-    '/visual/targets/opo0328a.jpg': ('visual/targets/opo0328a.jpg','image/jpeg'),
-    '/visual/targets/heic0414a.jpg': ('visual/targets/heic0414a.jpg','image/jpeg'),
-    '/visual/targets/heic1808a.jpg': ('visual/targets/heic1808a.jpg','image/jpeg'),
-    '/visual/targets/heic1321a.jpg': ('visual/targets/heic1321a.jpg','image/jpeg'),
-    '/visual/targets/potw1536a.jpg': ('visual/targets/potw1536a.jpg','image/jpeg'),
-    '/visual/targets/heic1608a.jpg': ('visual/targets/heic1608a.jpg','image/jpeg'),
-    '/visual/targets/heic0719a.jpg': ('visual/targets/heic0719a.jpg','image/jpeg'),
-    '/visual/targets/heic0307a.jpg': ('visual/targets/heic0307a.jpg','image/jpeg'),
-    '/visual/targets/heic0305a.jpg': ('visual/targets/heic0305a.jpg','image/jpeg'),
-    '/visual/targets/potw1011a.jpg': ('visual/targets/potw1011a.jpg','image/jpeg'),
-    '/visual/targets/heic0601a.jpg': ('visual/targets/heic0601a.jpg','image/jpeg'),
-    '/visual/targets/heic0910h.jpg': ('visual/targets/heic0910h.jpg','image/jpeg'),
     '/imaging': ('imaging.html', 'text/html; charset=utf-8'),
     '/observe': ('immediate-observing.html', 'text/html; charset=utf-8'),
     '/immediate-observing.js': ('immediate-observing.js', 'text/javascript; charset=utf-8'),
@@ -186,9 +167,16 @@ ASSETS = {
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/synthetic.svg": ("synthetic.svg", "image/svg+xml"),
     "/planner": ("planner.html", "text/html; charset=utf-8"),
+    "/plan-navigation.js": ("plan-navigation.js", "text/javascript; charset=utf-8"),
+    "/sky-atlas.js": ("sky-atlas.js", "text/javascript; charset=utf-8"),
+    "/sky-atlas.css": ("sky-atlas.css", "text/css; charset=utf-8"),
     "/planner.js": ("planner.js", "text/javascript; charset=utf-8"),
     "/celestial-trajectory.js": ("celestial-trajectory.js", "text/javascript; charset=utf-8"),
     "/whole-night.js": ("whole-night.js", "text/javascript; charset=utf-8"),
+    "/smart-intervals.js": ("smart-intervals.js", "text/javascript; charset=utf-8"),
+    "/smart-optimize.js": ("smart-optimize.js", "text/javascript; charset=utf-8"),
+    "/smart-worker.js": ("smart-worker.js", "text/javascript; charset=utf-8"),
+    "/smart-preview.js": ("smart-preview.js", "text/javascript; charset=utf-8"),
     "/whole-night.css": ("whole-night.css", "text/css; charset=utf-8"),
     "/night-timeline.js": ("night-timeline.js", "text/javascript; charset=utf-8"),
     "/night-timeline.css": ("night-timeline.css", "text/css; charset=utf-8"),
@@ -558,6 +546,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if not self.guard():return
         url = urlsplit(self.path)
+        if url.path == '/api/target-gallery/v1' or url.path.startswith('/api/target-gallery/v1/'):
+            from .gallery_http import get
+            get(self,url)
+            return
         if url.path == '/api/application/v1' and not url.query:
             self.reply(200, application_identity())
             return
@@ -645,7 +637,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.response_headers = {'Content-Disposition':f'attachment; filename="{attachment}"'}
             self.reply(200, stream, mime)
             return
-        if url.path.startswith('/visual/targets/') and url.path not in ASSETS:
+        if url.path.startswith('/visual/targets/'):
             self.serve_reference(url.path)
             return
         if url.path in ('/theme-environments.css','/api/themes/artwork/v1') or url.path.startswith('/visual/') and url.path not in ASSETS:
@@ -1008,6 +1000,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self.guard():return
+        if self.path == '/api/target-gallery/v1':
+            from .gallery_http import post
+            post(self)
+            return
         if self.path == '/api/preservation/v1':
             if not self.post_authorized():
                 self.reply(403,{'error':'Sign in before changing Storage settings.'})
@@ -1063,6 +1059,8 @@ class Handler(BaseHTTPRequestHandler):
                 if set(value) == {'action', 'target'} and value['action'] == 'add_manual':
                     from .personal_targets import manual
                     self.reply(200, {'target': self.library().add(manual(value['target']))})
+                elif set(value) == {'action', 'target', 'parent_id'} and value['action'] == 'add_framing':
+                    self.reply(200, {'target': self.library().add_framing(value['parent_id'], value['target'])})
                 else: raise ValueError('Unknown personal target action')
             except (ValueError, TypeError, KeyError, UnicodeError, RecursionError) as error:
                 self.reply(400, {'error': str(error)[:240]})

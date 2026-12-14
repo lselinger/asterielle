@@ -1,5 +1,7 @@
 # Nightfall · choose what to observe
 
+**SMART Optimize** previews a whole-plan proposal using current calculated opportunities. Use **SMART Correct** for individual windows. A block reserves wall time, an integration goal requests exposure time, and accepted integration is measured by an observing session. See [the illustrated workflow](plan-your-first-night.md#optimize-the-whole-night).
+
 Open **Plan** to use the Planning Desk. Choose **Add target** to open the catalogue without moving the dashboard. Select a target name in the observing list to open its inspector. Use **Site & skyline** and **Observing window** to set your site, local start and end, minimum altitude and directions. Select **Next day** for an overnight session. Twilight suggestions use the selected site's local date and may be unavailable when the Sun never reaches that boundary.
 
 To compare candidates, open **Explore Sky**, search for a target, then expand **Filter & visibility tools → Visibility and ranking tools** and calculate the current page. Rank by dark opportunity, continuous clear and dark time, or geometric altitude and duration. Use **Only targets with a dark opportunity** to narrow the results. Select **Add to plan** to keep the target in your list.
@@ -20,6 +22,15 @@ The trajectory chart and timeline share one time axis. The side instruments show
 Select **Allocate** on an unscheduled lane, or open **Edit windows** in either workspace. Review the calculated limits beside the start offset and duration. The editor keeps entered values while new targets are being calculated. **Find suitable slot** drafts a full-length block when it can. You can also drag a block or its edges on the timeline, or use the arrow keys.
 
 If a window overlaps another target or falls outside calculated limits, the editor identifies the constraint and previews the nearest full-length alternative. When a full-length slot will not fit, it shows the longest available shorter window and the effect on the unchanged integration goal. **SMART Correct** applies the preview to this target’s draft. You can enter your own times instead. The proposal uses the calculated boundaries without rounding them to whole minutes. **Scientific diagnostics** provides the detailed context. Choose **Save schedule** to keep the validated draft in this browser.
+
+Choose **SMART Optimize** in **Plan check** to review the whole night. SMART uses
+the current visibility calculation and shows which acquisition windows could move,
+which goals the available time can cover, and why some time may remain idle.
+The preview keeps the working plan unchanged. Choose **Apply Optimization** to
+edit the draft, **Undo Optimization** to restore the prior draft, or **Cancel**
+to close the preview. Choose **Save schedule** to keep your changes. If another
+window changes the plan, load the latest plan before applying a new proposal.
+SMART Optimize works alongside **SMART Correct** for individual allocations.
 
 Integration goals are requested exposure time. Scheduled wall time includes any overhead you reserve. Actual integration appears only when an observation reports accepted exposures. No schedule executes telescope commands.
 

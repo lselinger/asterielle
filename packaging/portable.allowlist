@@ -18,6 +18,14 @@ web/visual/themes/mission-control.webp
 web/visual/themes/red-night-vision.webp
 web/visual/themes/starship.webp
 data/library.sqlite
+data/open-skies.sqlite
+data/sources/open-skies.json
+data/sources/open-skies.sha256
+data/sources/open-skies-records.json
+docs/open-skies.md
+scripts/build_open_skies.py
+data/discovery-cautions.json
+data/sources/atlas.json
 data/holodeck/*
 data/library-manifest.json
 data/catalogue-provenance.json
@@ -31,6 +39,9 @@ README.md
 docs/branding.md
 docs/alpha-1.2.md
 docs/catalogue.md
+docs/picture-studio.md
+docs/convergence.md
+docs/convergence-release.md
 docs/gallery.md
 docs/images/**
 docs/our-story.md
@@ -48,12 +59,14 @@ docs/independent-observing.md
 docs/s30-pro-capabilities.md
 LICENSE
 NOTICE.md
+CATALOGUE-CREDITS.md
 docs/alpha-release.md
 CHANGELOG.md
 docs/alpha-1.2.1.md
 docs/alpha-1.2.2.md
 docs/holodeck.md
 docs/nightfall.md
+docs/smart-optimize.md
 
 # Approved Mission Control presentation
 docs/plan-your-first-night.md

@@ -10,7 +10,7 @@ import os
 import stat
 import uuid
 
-from . import catalogue
+from . import catalogue, previous_centres
 from .config_paths import directory_fd
 from .storage import Paths
 
@@ -47,7 +47,9 @@ def manual(value):
 
 class LocalLibrary:
     def __init__(self, directory):
-        self.root = Paths.read(directory).data
+        paths = Paths.read(directory)
+        self.profile = paths.config
+        self.root = paths.data
 
     @contextmanager
     def anchor(self):
@@ -100,23 +102,68 @@ class LocalLibrary:
             raise ValueError('Invalid personal target storage; original preserved') from error
 
     def lookup(self, ids):
-        bundled = {t['id']: t for t in catalogue.lookup(ids)}
+        catalogue.validate_lookup_ids(ids)
+        prefix = catalogue.PREVIOUS_CENTRE_PREFIX
+        original = {i: i.removeprefix(prefix) for i in ids if i.startswith(prefix)}
+        keys = list(dict.fromkeys(original.get(i, i) for i in ids))
+        targets = {t['id']: t for t in catalogue.lookup(keys)}
         personal = {t['id']: t for t in self.personal()}
-        return [bundled.get(i, personal.get(i)) for i in ids if i in bundled or i in personal]
+        targets.update(personal)
+        if original:
+            known = previous_centres.affected_ids()
+            try:
+                receipt = previous_centres.read(self.profile, known)
+            except (ValueError, OSError) as error:
+                raise ValueError(previous_centres.MISSING + ' The local receipt could not be read.') from error
+            centres = receipt['centres'] if receipt else {}
+            for alias, key in original.items():
+                if key not in known or key not in targets or (key not in personal and key not in centres):
+                    raise ValueError(previous_centres.MISSING)
+                record = targets[key]
+                if key in personal:
+                    targets[alias] = dict(record, id=alias, canonical_id=key)
+                    continue
+                ra, dec = centres[key]
+                targets[alias] = dict(record, id=alias, canonical_id=key, ra_hours=ra, dec_degrees=dec,
+                                      acquisition_centre='pre-open-skies', provenance=[
+                                          dict(dataset=previous_centres.SOURCES[receipt['source_sha256']][0],
+                                               fields='locally retained acquisition centre')
+                                      ] + [source for source in record['provenance']
+                                           if source.get('fields') != 'acquisition centre'])
+        return [targets[i] for i in ids if i in targets]
 
     def manifest(self):
-        value = catalogue.manifest(); rows = self.personal()
-        value['target_ids'] += [t['id'] for t in rows if t['id'] not in value['target_ids']]
-        value['total'] += len(rows); value['personal_count'] = len(rows)
-        for kind in value['types']: kind['count'] += sum(t['type'] == kind['id'] for t in rows)
+        value = catalogue.manifest()
+        rows = self.personal()
+        existing = set(value['target_ids'])
+        new = [t for t in rows if t['id'] not in existing]
+        value['target_ids'] += [t['id'] for t in new]
+        value['total'] += len(new)
+        value['personal_count'] = len(new)
+        value['personal_ids'] = [target['id'] for target in rows]
+        known = set(value['previous_centre_ids'])
+        try:
+            receipt = previous_centres.read(self.profile, known)
+        except (ValueError, OSError):
+            receipt = None
+        value['preserved_centre_ids'] = sorted(
+            set(receipt['centres'] if receipt else ()) | {t['id'] for t in rows if t['id'] in known})
+        for kind in value['types']:
+            kind['count'] += sum(t['type'] == kind['id'] for t in new)
         return value
 
     def search(self, query='', types=(), page=0, page_size=20, ids=None):
-        # Validate through the existing implementation before considering additions.
-        base = catalogue.search(query, types, page, page_size, ids)
-        key = catalogue.normalize_identifier(query)
-        extra = [t for t in self.personal() if (not types or t['type'] in types) and (ids is None or t['id'] in ids)
-                 and (not key or any(key in catalogue.normalize_identifier(n) for n in [t['id'], t['name'], *t['identifiers'], *t['aliases']]))]
+        key = catalogue.normalize_identifier(query) if isinstance(query, str) and len(query) <= 100 else ''
+        rows = self.personal()
+        exact = bool(key and (any(key in catalogue.identifiers(t) for t in rows) or catalogue.exact_search(key)))
+        exclude = [t['id'] for t in rows]
+        base = catalogue.search(query, types, page, page_size, ids, exact=exact, exclude=exclude)
+        if query.strip() and (not key or key in catalogue.MOVING_NAMES):
+            return base
+        extra = [t for t in rows if catalogue.actionable(t) and (not types or t['type'] in types)
+                 and (ids is None or t['id'] in ids) and
+                 (not key or (key in catalogue.identifiers(t) if exact else
+                              any(key in term for term in catalogue.identifiers(t))))]
         # Personal matches lead, followed by the unchanged bundled ordering.
         offset = page * page_size
         if extra:
@@ -124,24 +171,30 @@ class LocalLibrary:
             base_rows = []
             if stop > start:
                 for p in range(start // page_size, (stop - 1) // page_size + 1):
-                    base_rows.extend(catalogue.search(query, types, p, page_size, ids)['targets'])
+                    base_rows.extend(catalogue.search(query, types, p, page_size, ids, exact=exact, exclude=exclude)['targets'])
                 base_rows = base_rows[start % page_size:start % page_size + stop - start]
             base['targets'] = extra[offset:offset + page_size] + base_rows
             base['total'] += len(extra)
         return base
 
     def discover(self, query, limit=8):
-        value = catalogue.discover(query, limit)
-        key = catalogue.normalize_identifier(query)
-        extra = [t for t in self.search(query, page_size=limit)['targets'] if t['id'].startswith(('CUSTOM:', 'WD:'))
-                 and not any(m['target']['id'] == t['id'] for m in value['matches'])]
-        for t in extra:
-            exact = key in [catalogue.normalize_identifier(n) for n in [t['id'], t['name'], *t['identifiers'], *t['aliases']]]
-            value['matches'].append(dict(target=t, match_kind='designation' if exact else 'partial', planning_available=True, relationships=[]))
-        if extra:
-            value['resolution'] = 'ambiguous' if len(value['matches']) > 1 else 'direct'
-            value['message'] = 'Personal and bundled identities stay separate. Review the source and position before planning.'
-        return value
+        # Resolve direct matches through the same local catalogue query as the
+        # gallery. Discovery may additionally describe separate related fields.
+        return catalogue.discover(query, limit, searcher=self.search)
+
+    def add_framing(self, parent_id, value):
+        if isinstance(parent_id,str) and parent_id.startswith(catalogue.PREVIOUS_CENTRE_PREFIX):
+            raise ValueError('Choose the canonical catalogue identity for this framing')
+        parents = self.lookup([parent_id])
+        if not parents:
+            raise ValueError('Choose a known target for this framing')
+        parent, = parents
+        target = manual(value)
+        target['type'] = parent['type']
+        target['framing_for'] = parent['id']
+        target['position_role'] = 'user_framing_centre'
+        target['identity_note'] = f"Personal acquisition centre for {parent['name']}. Original target retained."
+        return self.add(target)
 
     def add(self, target):
         # Callers provide a server-created manual record or a reviewed online receipt.

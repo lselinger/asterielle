@@ -4,10 +4,12 @@ import {guideState,guidePlan} from '/observatory-preferences.js';
 import {formatDuration} from '/planner-model.js';
 import {captureHref} from '/planner-model.js';
 import {targetStyle} from '/celestial-trajectory.js';
+import {installSkyAtlas} from '/sky-atlas.js';
+import {installPlanNavigation} from '/plan-navigation.js';
 import {createVisibility} from '/planner-visibility.js';
 import {
   ASSIGNMENTS, STORAGE_KEY, WINDOW_KEY, SELECTION_KEY, withPlanWrite, createStore, exportJSON, importJSON,
-  mergeImport, newId, validateLibraryManifest, validateSite, appendTarget,
+  mergeImport, newId, validateLibraryManifest, validateSite, appendTarget, acquisitionTargetId, planWithAcquisitionTargets, missingPreviousCentre, MISSING_PREVIOUS_CENTRE,
 } from '/planner-model.js';
 
 const $ = id => document.getElementById(id);
@@ -19,7 +21,7 @@ const el = (tag, text, className) => {
 };
 let catalogue = [], store, state, pendingImport = null, editingSiteId = null, shownSiteId;
 let importGeneration = 0, searchGeneration = 0, page = 0, total = 0;
-let configuredSite=null,discovery=null;
+let configuredSite=null,discovery=null,personalTools=null;
 let virtualSites=null, virtualSite=null, virtualClock=null;
 function planningSite(){
   if(virtualSite)return {...virtualSites[virtualSite],id:'holodeck-'+virtualSite,simulation_site:virtualSite,simulated_at:virtualClock};
@@ -40,7 +42,7 @@ function updatePlanningMode(context, redraw=true){
 }
 let pictures={decorate(){}};
 let catalogueStatus='loading';
-let library, visibility, lastSearchKey = '', lastTargets = [];
+let atlas, library, visibility, lastSearchKey = '', lastTargets = [], filterNotice = '';
 const objectCache = new Map();
 const selectedTypes = () => [...document.querySelectorAll('#type-filters input:checked')].map(n => n.value);
 async function libraryRequest(path, params) {
@@ -48,18 +50,25 @@ async function libraryRequest(path, params) {
   if (!response.ok) throw new Error('Local target library unavailable.');
   return response.json();
 }
+const isExplore = () => document.body.dataset.task==='explore';
+const pageSize = () => isExplore()?8:20;
 const activePlan = () => state?.plans.find(p => p.id === state.selected_plan_id);
 
-function message(text, error = false) {
+function message(text, error = false, {atlasFeedback=true} = {}) {
   $('planner-status').textContent = text;
   $('planner-status').className = `banner ${error ? 'warning' : ''}`;
+  if (atlasFeedback) atlas?.message(text,error);
   if(externalPending&&loadShared)$('planner-status').append(' ',button('Load latest plan',loadShared));
   const alert=document.activeElement?.closest('.desk-dialog')?.querySelector('.desk-dialog-feedback')||
     [...document.querySelectorAll('.desk-dialog[open] .desk-dialog-feedback')].at(-1);
   if(alert){alert.hidden=!error;alert.textContent=error?text:'';}
 }
 
-let externalPending=false,loadShared=null;
+let externalPending=false,loadShared=null,guardPlan=callback=>callback(),scheduleDirty=false;
+document.addEventListener('asterielle:schedule-draft', event => {
+  scheduleDirty=event.detail;
+  updatePlanState();
+});
 async function act(change, notice = 'Saved locally in this browser.', guideAction=null) {
   const original=store;
   return withPlanWrite(()=>{
@@ -89,30 +98,33 @@ let guideTarget=null;
 const publishGuide=guideState('planner',()=>({ready:!!store,plan:guidePlan(activePlan()),plans:state?.plans.map(p=>({id:p.id,name:p.name}))||[],selectedTarget:guideTarget,writable:!!store?.writable,windowMinutes:visibility?.windowMinutes()??null}));
 document.addEventListener('openseestar:target-reviewed',e=>{guideTarget=e.detail;publishGuide();});
 async function renderCatalogue() {
-  const params = {q: $('target-search').value, types: selectedTypes().join(','), page: String(page), page_size: '20'};
+  const explore=isExplore();
+  const params = {q: $('target-search').value, types: selectedTypes().join(','), page: String(page), page_size: String(pageSize())};
   $('type-count').textContent = selectedTypes().length ? `(${selectedTypes().length})` : '';
   if ($('favourites-only').checked) params.ids = state.favourites.join(',');
-  const key = JSON.stringify(params), generation = ++searchGeneration;
+  const key = JSON.stringify([explore,explore?atlas?.key():null,params,explore?state.favourites:null]), generation = ++searchGeneration;
   try {
     if (key !== lastSearchKey) {
       catalogueStatus='loading';visibility?.controls();
       $('catalogue-count').textContent = 'Searching…';
-      $('catalogue-list').replaceChildren(el('p', 'Searching local library…', 'empty-state'));
-      const result = await libraryRequest('search', params);
+      if(explore&&atlas)atlas.render([],0,'Searching local library…');
+      else $('catalogue-list').replaceChildren(el('p', 'Searching local library…', 'empty-state'));
+      const result = explore&&atlas ? await atlas.fetchResults(params,library,state.favourites) : await libraryRequest('search', params);
       if (generation !== searchGeneration) return;
-      lastTargets = result.targets; total = result.total; lastSearchKey = key;
+      lastTargets = result.targets; total = result.total; filterNotice = result.filterNotice || ''; lastSearchKey = key;
       for (const target of lastTargets) objectCache.set(target.id, target);
     }
     catalogueStatus='ready';
     drawTargets(lastTargets);
     $('catalogue-count').textContent = `${total.toLocaleString()} / ${library.total.toLocaleString()}`;
-    $('page-status').textContent = total ? `${page + 1} / ${Math.ceil(total / 20)}` : 'No results';
+    $('page-status').textContent = total ? `${page + 1} / ${Math.ceil(total / pageSize())}` : 'No results';
     $('previous-page').disabled = page === 0;
-    $('next-page').disabled = (page + 1) * 20 >= total;
+    $('next-page').disabled = (page + 1) * pageSize() >= total;
   } catch (error) {
     if (generation !== searchGeneration) return;
     catalogueStatus='unavailable';visibility?.controls();
-    $('catalogue-list').replaceChildren(el('p', error.message + ' Change search to retry.', 'warning'));
+    if(explore&&atlas)atlas.render([],0,error.message+' Change search to retry.');
+    else $('catalogue-list').replaceChildren(el('p', error.message + ' Change search to retry.', 'warning'));
     $('catalogue-count').textContent = 'Unavailable';
   }
 }
@@ -121,6 +133,7 @@ function drawTargets(targets) {
   discovery?.refresh();
   const focusId = document.activeElement?.id;
   const shown = visibility ? visibility.order(targets) : targets;
+  if(isExplore()&&atlas){atlas.render(shown,total,targets.length&&!shown.length?'Catalogue matches found. None on this page pass the active visibility filters.':filterNotice);return;}
   $('catalogue-list').replaceChildren(...shown.map(t => {
     const card = el('article', undefined, 'target-card'); card.dataset.targetId = t.id;
     const content = el('div',undefined,'target-info'); content.append(el('h3', t.name), el('p', t.identifiers.slice(0, 2).join(' · '), 'small muted'),
@@ -140,7 +153,7 @@ function drawTargets(targets) {
     fav.className = 'favourite'; fav.setAttribute('aria-label', `Favourite ${t.name}`);
     fav.id = `favourite-${t.id}`;
     fav.setAttribute('aria-pressed', String(state.favourites.includes(t.id)));
-    const add = button(state.plans.length?'Add to plan':'Add to first plan', () => act(s => appendTarget(s,t), `${t.identifiers[0]} added. Saved locally.`), !store.writable || state.plans.length>0&&!activePlan());
+    const add = button(state.plans.length?'Add to plan':'Add to first plan', () => act(s => appendTarget(s,t,catalogue), `${t.identifiers[0]} added. Saved locally.`), !store.writable || state.plans.length>0&&!activePlan());
     add.setAttribute('aria-label', `Add ${t.name} to plan`);
     add.id = `add-${t.id}`;add.dataset.guideId='target.add';add.dataset.guideTarget=t.id;
     const imaging=el('a','Plan exposure','button');imaging.href='/imaging?target='+encodeURIComponent(t.id)+'#capture';imaging.setAttribute('aria-label',`Plan exposure for ${t.name}`);
@@ -174,6 +187,7 @@ function renderItems(plan) {
   if(Number.isFinite(windowMinutes)&&totalMinutes>windowMinutes)$('plan-total').textContent+=` · exceeds ${formatDuration(windowMinutes*60)} window (advisory)`;
   $('plan-empty').hidden = !!plan?.items.length;
   $('plan-items').replaceChildren(...(plan?.items ?? []).map((item, index) => {
+    const historicalMissing=missingPreviousCentre(catalogue,item);
     const target = objectCache.get(item.target_id) ?? {name: 'Metadata loading / unavailable', identifiers: [item.target_id]};
     const row = el('li', undefined, 'plan-item'); row.dataset.itemId = item.id;row.classList.toggle('trajectory-selected',$('whole-night-overview').dataset.selectedEntry===item.id);row.style.setProperty('--target-color',targetStyle(item.target_id).color);
     const heading = el('div', undefined, 'item-heading');
@@ -195,7 +209,7 @@ function renderItems(plan) {
         const p = s.plans.find(p => p.id === plan.id); p.items = p.items.filter(i => i.id !== item.id);
       }))inspector.close();}, !store.writable);
       remove.id = `remove-${item.id}`; remove.setAttribute('aria-label', `Remove ${target.name} from plan`);
-      const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>{inspector.close();visibility.openTimeline(target,item.duration_minutes,()=>activePlan()?.items.find(i=>i.id===item.id)?.duration_minutes);});timeline.dataset.timelineTarget=target.id;controls.append(timeline,capture,up,down,remove);
+      const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>{inspector.close();visibility.openTimeline(objectCache.get(acquisitionTargetId(item)),item.duration_minutes,()=>activePlan()?.items.find(i=>i.id===item.id)?.duration_minutes);},!objectCache.has(acquisitionTargetId(item)));timeline.dataset.timelineTarget=target.id;controls.append(timeline,capture,up,down,remove);
       const update = change => act(s => change(s.plans.find(p => p.id === plan.id).items.find(i => i.id === item.id)));
       const fields = el('div', undefined, 'item-fields');
       const duration = el('input'); duration.type = 'number'; duration.min = '1'; duration.max = '720'; duration.step = '1';
@@ -217,8 +231,10 @@ function renderItems(plan) {
       notes.addEventListener('change', () => update(i => { i.notes = notes.value; }));
       const notesLabel = el('label', 'Notes'); notesLabel.htmlFor = notes.id; notesWrap.append(notesLabel, notes);
       const select=button('Edit acquisition window',()=>{inspector.close();visibility.selectEntry(item.id);});
-      const geometry=visibility?.summary(target,item.duration_minutes);
+      const plannedTarget=objectCache.get(acquisitionTargetId(item));
+      const geometry=plannedTarget&&visibility?.summary(plannedTarget,item.duration_minutes);
       content.replaceChildren(controls,select,fields,notesWrap);
+      if(historicalMissing)content.append(el('p',MISSING_PREVIOUS_CENTRE,'warning'));
       if(geometry)content.append(geometry);
       if(!inspector.open)inspector.showModal();
     };
@@ -230,7 +246,8 @@ function renderItems(plan) {
     inspect.setAttribute('aria-label','Inspect '+target.name);
     heading.append(inspect);
     const allocation=el('p','Unscheduled','card-allocation');allocation.dataset.cardAllocation=item.id;
-    const opportunity=el('p','Opportunity unavailable','card-opportunity');
+    const opportunity=el('p',historicalMissing?'Original acquisition centre unavailable':'Opportunity unavailable','card-opportunity');
+    if(historicalMissing)opportunity.title=MISSING_PREVIOUS_CENTRE;
     const warning=el('p','','card-warning');warning.hidden=true;
     const facts=el('div',undefined,'desk-target-facts');
     facts.append(heading,el('p',`${target.identifiers[0]} · ${formatDuration(item.duration_minutes*60)} goal`,'card-goal'),allocation,opportunity,warning);
@@ -238,7 +255,14 @@ function renderItems(plan) {
   }));publishGuide();
 }
 
+function updatePlanState(){
+  const label=!store?.writable?'Read only':externalPending?'Changed in another window':scheduleDirty?'Unsaved schedule':'Saved locally';
+  const badge=$('plan-save-state');
+  if(badge&&badge.textContent!==label){badge.textContent=label;badge.dataset.dirty=String(scheduleDirty||externalPending);}
+  atlas?.planState(activePlan(),label,scheduleDirty||externalPending);
+}
 function render() {
+  updatePlanState();
   const focusId = document.activeElement?.id;
   const plan = activePlan();
   const localSite=state.sites.find(site=>site.id===plan?.site_id);
@@ -253,11 +277,13 @@ function render() {
   $('site-select').value = plan?.site_id ?? '';
   if (shownSiteId !== (plan?.site_id ?? null)) { siteFields(state.sites.find(s => s.id === plan?.site_id)); shownSiteId = plan?.site_id ?? null; }
   renderCatalogue(); renderItems(plan);visibility?.controls();
-  const missing = [...new Set((plan?.items ?? []).map(i => i.target_id))].filter(id => !objectCache.has(id));
-  if (missing.length) libraryRequest('objects', {ids: missing.join(',')}).then(result => {
-    result.targets.forEach(t => objectCache.set(t.id, t));
-    if (activePlan()?.id === plan.id && !$('plan-items').contains(document.activeElement)) {visibility?.controls();renderItems(activePlan());}
-  }).catch(() => {});
+  const missing=[...new Set((plan?.items??[]).flatMap(item=>missingPreviousCentre(catalogue,item)?[item.target_id]:[item.target_id,acquisitionTargetId(item)]))].filter(id=>!objectCache.has(id));
+  for(let offset=0;offset<missing.length;offset+=100){
+    libraryRequest('objects',{ids:missing.slice(offset,offset+100).join(',')}).then(result=>{
+      result.targets.forEach(t=>objectCache.set(t.id,t));
+      if(activePlan()?.id===plan.id&&!$('plan-items').contains(document.activeElement)){visibility?.controls();renderItems(activePlan());}
+    }).catch(()=>{});
+  }
   for (const form of ['new-plan-form', 'site-form', 'rename-plan-form']) {
     $(form).querySelectorAll('input,button').forEach(node => { node.disabled = !store.writable || (form !== 'new-plan-form' && !plan); });
   }
@@ -313,32 +339,81 @@ async function start() {
     }catch{$('configured-site-state').textContent='Service settings unavailable; browser-local sites remain usable.';}
     const initialQuery=new URLSearchParams(location.search).get('q');if(initialQuery&&initialQuery.length<=100)$('target-search').value=initialQuery;
     const resetSearch = () => { page = 0; renderCatalogue(); };
-    $('target-search').addEventListener('input', resetSearch);
+    $('target-search').placeholder='Search a name or designation · Teddy Bear, M31, Sh2-157';
+    let searchTimer;
+    $('target-search').addEventListener('input', () => {
+      ++searchGeneration;atlas?.queryChanged();clearTimeout(searchTimer);
+      searchTimer=setTimeout(resetSearch,140);
+    });
     try{const {installTargetPictures}=await import('/target-pictures.js');pictures=installTargetPictures();}catch{/* Optional picture module: preserve the established Planner on an older backend. */}
     try{
       const {installTargetDiscovery}=await import('/target-discovery.js');
       discovery=installTargetDiscovery({canAdd:()=>store.writable&&(!state.plans.length||!!activePlan()),typeLabel:type=>library.types.find(t=>t.id===type)?.label||type,
-        onAdd:t=>act(s=>appendTarget(s,t),`${t.name} added explicitly. Saved locally.`)});
+        onSelect:match=>{
+          if(!isExplore()||!atlas||!match.planning_available)return false;
+          atlas.choose(match.target,{open:true});
+          return true;
+        },
+        onFrame:t=>personalTools?.frameTarget(t),
+        onAdd:t=>act(s=>appendTarget(s,t,catalogue),`${t.name} added explicitly. Saved locally.`)});
     }catch{if($('identity-message'))$('identity-message').textContent='Identity discovery needs the updated backend at the next coordinated restart. Existing catalogue cards and plans remain usable.';}
+    let identityRefresh;
+    function refreshIdentities(){
+      const request=libraryRequest('manifest',{}).then(latest=>{
+        if(identityRefresh!==request)return identityRefresh;
+        const identities=validateLibraryManifest(latest);
+        catalogue.splice(0,catalogue.length,...identities);
+        catalogue.total=identities.total;
+        catalogue.hasPackedTarget=identities.hasPackedTarget;
+        catalogue.previousCentreIds=identities.previousCentreIds;
+        catalogue.preservedCentreIds=identities.preservedCentreIds;
+        library=latest;
+      });
+      identityRefresh=request;
+      return request;
+    }
     const {installPersonalTargets}=await import('/personal-targets.js');
-    const personalTools=installPersonalTargets({host:$('identity-review').parentElement,onSaved:async target=>{
-      library=await libraryRequest('manifest',{});catalogue.splice(0,catalogue.length,...validateLibraryManifest(library));
+    personalTools=installPersonalTargets({host:$('identity-review').parentElement,onSaved:async target=>{
+      await refreshIdentities();
       objectCache.set(target.id,target);lastSearchKey='';page=0;$('target-search').value=target.identifiers[0]||target.name;
       $('favourites-only').checked=false;document.querySelectorAll('#type-filters input').forEach(n=>n.checked=false);
-      render();
+      atlas?.savedTarget(target);render();
     }});
     $('identity-review').after(personalTools);
+    const canWrite=()=>store.writable&&!externalPending;
+    if(pictures.referenceIds){
+      atlas=installSkyAtlas({
+        pictures,request:libraryRequest,onFilter:({keepPage=false}={})=>{if(!keepPage)page=0;lastSearchKey='';renderCatalogue();},
+        getPage:()=>page,setPage:value=>{page=value;},personalTools,
+        typeLabel:type=>library.types.find(t=>t.id===type)?.label||type,
+        onAdd:target=>act(s=>appendTarget(s,target,catalogue),`${target.name} added to ${activePlan()?.name||'your plan'}.`),
+        onFavourite:async target=>{
+          await act(s=>{
+            s.favourites=s.favourites.includes(target.id)?s.favourites.filter(id=>id!==target.id):[...s.favourites,target.id];
+          },'Favourites updated.');
+          atlas.updateInspector();
+        },
+        canWrite,getFavourite:id=>state.favourites.includes(id),
+        opportunity:()=>({...visibility?.progress(),summary:target=>visibility?.summary(target),calculate:()=>visibility?.calculate()}),
+      });
+      await atlas.ready;
+    }
+
     $('favourites-only').addEventListener('change', resetSearch);
     $('clear-types').addEventListener('click', () => { document.querySelectorAll('#type-filters input').forEach(n => { n.checked = false; }); resetSearch(); });
     $('previous-page').addEventListener('click', () => { if (page) { page--; renderCatalogue(); } });
-    $('next-page').addEventListener('click', () => { if ((page + 1) * 20 < total) { page++; renderCatalogue(); } });
+    $('next-page').addEventListener('click', () => { if ((page + 1) * pageSize() < total) { page++; renderCatalogue(); } });
     $('new-plan-form').addEventListener('submit', event => {
-      event.preventDefault();if(visibility&&!visibility.confirmPlanChange())return;act(s => {
-        const plan = {id: newId(), name: $('new-plan-name').value.trim(), site_id: null, items: []};
+      event.preventDefault();const name=$('new-plan-name').value.trim();guardPlan(()=>act(s => {
+        const plan = {id: newId(), name, site_id: null, items: []};
         s.plans.push(plan); s.selected_plan_id = plan.id;
-      }, 'Plan created. Saved locally.', 'plan-selected');
+      }, 'Plan created. Saved locally.', 'plan-selected'));
     });
-    $('plan-select').addEventListener('change', () => {if(visibility&&!visibility.confirmPlanChange()){$('plan-select').value=activePlan()?.id??'';return;}act(s=>{s.selected_plan_id=$('plan-select').value;},'Plan selected.','plan-selected');});
+    $('plan-select').addEventListener('change', () => {
+      const id=$('plan-select').value;
+      $('plan-select').value=activePlan()?.id??'';
+      guardPlan(()=>act(s=>{s.selected_plan_id=id;},'Plan selected.','plan-selected'));
+    });
     $('rename-plan-form').addEventListener('submit', event => {
       event.preventDefault(); act(s => { s.plans.find(p => p.id === s.selected_plan_id).name = $('plan-name').value.trim(); });
     });
@@ -372,19 +447,37 @@ async function start() {
         $('apply-import').hidden = false;
       } catch (error) { $('import-summary').textContent = error.message; }
     });
-    $('apply-import').addEventListener('click', async () => {if(visibility&&!visibility.confirmPlanChange())return;
+    $('apply-import').addEventListener('click', () => guardPlan(async () => {
       if (!pendingImport) return;
       if (await act(s => Object.assign(s, mergeImport(s, pendingImport, catalogue)), 'Imported copies added. Existing plans retained.')) {
         pendingImport = null; $('apply-import').hidden = true; $('import-file').value = '';
         $('import-summary').textContent = 'Reviewed plans added. Select another file to import again.';
       }
-    });
-    function receiveShared(){
+    }));
+    let receiving=0;
+    function keepLocalDraft(){
+      externalPending=true;updatePlanState();visibility?.sharedChanged();
+      message('Plan changed in another window. Your local edits are still here. Load the latest plan to replace the local draft.',true);
+    }
+    async function receiveShared(){
+      const request=++receiving;
+      try{await refreshIdentities();}
+      catch{
+        if(request!==receiving)return;
+        externalPending=true;updatePlanState();visibility?.sharedChanged();
+        message('Could not refresh target identities. Your local plan is still here. Load latest plan to retry.',true);
+        return;
+      }
+      if(request!==receiving)return;
+      if(visibility?.hasDraft()||document.querySelector('.desk-dialog[open]')){
+        keepLocalDraft();
+        return;
+      }
       store=createStore(storage,catalogue);state=store.state;externalPending=false;
       visibility?.reloadShared();render();
       message(store.writable?'Plan updated from your other window.':store.problem,!store.writable);
     }
-    loadShared=receiveShared;
+    loadShared=()=>guardPlan(receiveShared);
     window.addEventListener('storage', event => {
       if(event.key===SELECTION_KEY){
         if(!externalPending&&!document.querySelector('.desk-dialog[open]'))visibility?.syncSelection(event.newValue);
@@ -392,13 +485,32 @@ async function start() {
       }
       if(![STORAGE_KEY,WINDOW_KEY,null].includes(event.key))return;
       if(externalPending||visibility?.hasDraft()||document.querySelector('.desk-dialog[open]')){
-        externalPending=true;
-        message('Plan changed in another window. Your local edits are still here. Load the latest plan to replace the local draft.',true);
+        keepLocalDraft();
         return;
       }
-      receiveShared();
+      void receiveShared();
     });
-    visibility = createVisibility({canSaveWindow:()=>!externalPending,getPageState:()=>document.body.dataset.task==='plan'?(activePlan()?.items.every(i=>objectCache.has(i.target_id))?'ready':'loading'):catalogueStatus,getSite:planningSite, getPlanId: () => activePlan()?.id,getPlan:activePlan,getTarget:id=>objectCache.get(id),saveSchedule:(schedule,order)=>act(s=>{const p=s.plans.find(p=>p.id===activePlan()?.id);p.schedule=schedule;p.items=order.map(id=>p.items.find(i=>i.id===id)).filter(Boolean);},'Proposed schedule saved locally; no telescope execution authorized.'), getTargets: () => document.body.dataset.task==='plan'?[...new Set(activePlan()?.items.map(i=>i.target_id)||[])].map(id=>objectCache.get(id)).filter(Boolean):lastTargets,getRequestedMinutes:id=>activePlan()?.items.find(i=>i.target_id===id)?.duration_minutes, redraw: () => {if(catalogueStatus==='ready')drawTargets(lastTargets);renderItems(activePlan());}});
+    visibility = createVisibility({canSaveWindow:()=>!externalPending,
+      getPlanWriteState:()=>({revision:state.revision,windowRevision:storage.getItem(WINDOW_KEY),
+        externalPending:externalPending||!store.writable||storage.getItem(STORAGE_KEY)!==(store.original()??null)}),
+      getPageState:()=>document.body.dataset.task==='plan'?
+        (activePlan()?.items.some(i=>missingPreviousCentre(catalogue,i))?'historical-unavailable':
+          activePlan()?.items.every(i=>objectCache.has(acquisitionTargetId(i)))?'ready':'loading'):catalogueStatus,getSite:planningSite, getPlanId: () => activePlan()?.id,getPlan:()=>planWithAcquisitionTargets(activePlan()),getTarget:id=>objectCache.get(id),saveSchedule:(schedule,order,planId,check)=>act(s=>{
+        const p=s.plans.find(p=>p.id===planId);
+        if(!p||s.selected_plan_id!==planId)throw new Error('The selected plan changed. Review the draft and save again.');
+        check?.();
+        p.schedule=schedule;p.items=order.map(id=>p.items.find(i=>i.id===id)).filter(Boolean);
+      },'Proposed schedule saved locally; no telescope execution authorized.'), getTargets: () => document.body.dataset.task==='plan'?[...new Set(activePlan()?.items.map(acquisitionTargetId)||[])].map(id=>objectCache.get(id)).filter(Boolean):lastTargets,getRequestedMinutes:id=>activePlan()?.items.find(i=>i.target_id===id)?.duration_minutes, redraw: () => {if(catalogueStatus==='ready')drawTargets(lastTargets);renderItems(activePlan());}});
+    guardPlan=installPlanNavigation({
+      hasDraft:()=>visibility.hasDraft(),
+      saveDraft:()=>visibility.saveDraft(),
+      discardDraft:()=>visibility.discardDraft(),
+      reviewDraft:()=>{
+        document.querySelector('.desk-dialog[open]')?.close();
+        if(document.body.dataset.task!=='plan')location.hash='plan';
+        requestAnimationFrame(()=>document.querySelector('[data-desk-tool="desk-schedule-editor"]')?.click());
+      },
+    });
     const hud=await fetch('/api/observatory/v1/hud',{signal:AbortSignal.timeout(5000)}).then(r=>r.ok?r.json():null).catch(()=>null);
     if(hud?.operating_context)updatePlanningMode(hud.operating_context,false);
     const popout=document.querySelector('[aria-label="Pop out Planning Desk"]');
@@ -423,9 +535,13 @@ async function start() {
     if(selected&&selected.id!==state.selected_plan_id)act(s=>{s.selected_plan_id=selected.id;});
     render(); $('planner').hidden = false;
     const entry=origin.get('entry');if(entry){const row=[...$('plan-items').children].find(r=>r.dataset.itemId===entry);if(row){row.tabIndex=-1;row.focus({preventScroll:true});row.scrollIntoView({block:'center'});}}
-    window.addEventListener('hashchange',()=>{visibility.controls();if(catalogueStatus==='ready')drawTargets(lastTargets);renderItems(activePlan());});
+    window.addEventListener('hashchange',()=>{
+      if(atlas?.route())discovery?.reset();
+      renderCatalogue();visibility.controls();renderItems(activePlan());
+    });
+    document.addEventListener('asterielle:visibility-status',()=>atlas?.updateOpportunity());
     if (!store.writable) message(store.problem, true);
-    else message('Saved locally · offline catalogue · plan intent only. No telescope connection.');
+    else message('Saved locally · offline catalogue · plan intent only. No telescope connection.', false, {atlasFeedback:false});
   } catch (error) { message(`Planner unavailable: ${error.message}. Existing saved data has not been replaced.`, true); }
 }
 

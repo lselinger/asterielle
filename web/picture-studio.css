@@ -1,0 +1,62 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger
+   SPDX-License-Identifier: GPL-3.0-or-later */
+.target-picture-dialog:is(.studio-editor,.studio-gallery,.studio-details,.studio-remove,.studio-photo-viewer){
+  background:var(--bg);max-height:calc(100dvh - 24px);
+  max-width:calc(100vw - 24px);overscroll-behavior:contain;
+}
+.target-picture-dialog.studio-editor{width:min(1220px,calc(100vw - 24px))}
+.target-picture-dialog.studio-gallery{width:min(860px,calc(100vw - 24px))}
+.target-picture-dialog.studio-photo-viewer{width:min(1100px,calc(100vw - 24px))}
+.studio-header,.studio-footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.studio-header h2{margin:0;font-size:1.1rem}
+.studio-status{color:var(--muted);margin:8px 0;min-height:1em}
+.studio-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(235px,34%);gap:16px}
+.studio-stage{display:grid;place-items:center;background:#06080d;border:1px solid var(--border);border-radius:6px;min-width:0;min-height:180px}
+.studio-stage canvas{display:block;max-width:100%;max-height:100%;touch-action:none;cursor:grab}
+.studio-tools,.studio-fields{display:grid;gap:7px;align-content:start;min-width:0}
+.studio-tools label,.studio-fields label,.studio-gallery details label{display:grid;gap:3px;font-size:.88rem;min-width:0}
+.studio-tools label:has([type=checkbox]){display:flex;align-items:center;gap:8px}
+.studio-tools :is(input,select),.studio-fields :is(input,textarea){max-width:100%;box-sizing:border-box}
+.studio-fields textarea{min-height:72px}
+.studio-aspect{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.studio-aspect[hidden]{display:none}
+.studio-footer{margin-top:10px;padding-top:8px;border-top:1px solid var(--border)}
+.studio-gallery-actions,.studio-gallery-list .button-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.studio-gallery-list{display:grid;gap:7px;list-style:none;padding:0}
+.studio-gallery-list li{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:7px;border:1px solid var(--border);border-radius:6px}
+.studio-gallery-item{display:flex;gap:7px;align-items:center;text-align:start;max-width:100%;overflow-wrap:anywhere}
+.studio-gallery-item img{width:52px;height:42px;object-fit:contain}
+.studio-tools :focus-visible,.studio-gallery :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+@media(max-width:650px){
+ .studio-layout{grid-template-columns:minmax(0,1fr);gap:10px}
+ .studio-stage{height:clamp(220px,52dvh,550px)}
+ .studio-editor :is(button,select),.studio-gallery button{min-height:44px}
+ .studio-editor :is(input[type=range],input[type=number]){min-height:32px}
+ .studio-gallery-list li{align-items:flex-start}
+}
+/* Workbench shares the picture dialogs without the planner stylesheet. */
+.target-picture-dialog:is(.studio-editor,.studio-gallery,.studio-details,.studio-remove,.studio-photo-viewer){
+  color:var(--text);border:1px solid var(--border);border-radius:10px;overflow:auto;
+  padding:16px;box-sizing:border-box;
+}
+.target-picture-dialog.studio-photo-viewer img{max-width:100%;max-height:65dvh;object-fit:contain}
+.target-picture-dialog:is(.studio-details,.studio-remove){width:min(540px,calc(100vw - 24px))}
+.target-picture-dialog:is(.studio-editor,.studio-gallery,.studio-details,.studio-remove,.studio-photo-viewer)::backdrop{background:#0009}
+@media(min-width:651px){
+ .target-picture-dialog.studio-editor[open]{
+  display:grid;grid-template-rows:auto auto minmax(0,1fr);
+  height:min(980px,calc(100dvh - 24px));overflow:hidden;
+ }
+ .studio-editor-content{display:grid;min-height:0;grid-template-rows:minmax(0,1fr) auto}
+ .studio-editor .studio-stage{min-height:0}
+ .studio-editor .studio-tools{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px 4px}
+ .studio-editor .studio-footer{position:static}
+}
+.studio-footer{position:sticky;bottom:-16px;background:var(--bg);padding-bottom:8px}
+
+.studio-stage{padding:6px;overflow:hidden;min-width:0;min-height:0}
+.studio-stage canvas[hidden],.studio-empty[hidden]{display:none}
+.studio-empty{margin:0;text-align:center;color:var(--muted);padding:12px}
+.studio-status.studio-error,.studio-error+.studio-editor-content .studio-empty{color:var(--error)}
+
+.desk-target-art img.studio-personal-thumbnail{object-fit:contain}

@@ -1,14 +1,58 @@
 # Offline target library
 
-Night Planner uses **133,103 plannable records** in a bundled, read-only SQLite
+Celestial Atlas includes 133,447 actionable astronomical identities, 419,060 normalized search keys and 145 targets with reference photographs. The catalogue is available offline. Personal framing and photos stay separate from the scientific records and bundled references. See [Open Skies data sources and redistribution terms](open-skies.md).
+
+The Convergence candidate uses the [Open Skies catalogue arrangement](open-skies.md).
+The earlier editions described below retain their historical source inventories. The
+current distribution contains a separate CDS/SIMBAD-derived SQLite database.
+
+Night Planner uses **133,447 plannable records** in a bundled, read-only SQLite
 library. Normal searches stay on the local application service. The personal collection supports offline manual entry; no proprietary Seestar database is used.
 Listing a target is not a visibility recommendation; all positions are J2000,
 not current/apparent pointing coordinates.
 
 The catalogue identity layer adds reviewed region discovery,
-explicit designation conflicts and source-backed relationships in the same database.
-Coordinate-withheld inventory entries are discoverable but are not planning targets.
-All 13,476 earlier canonical records remain unchanged; old plans retain their IDs.
+explicit designation conflicts and source-backed relationships across the bundled databases.
+Ordinary search returns fixed positions accepted by planning and observing. Exact aliases may offer multiple choices. An unmatched catalogue code does not fall through to a similar code.
+Previously supported targets retain their IDs.
+
+## Celestial Atlas coverage
+
+All 133,103 Alpha.1.2.2 identities remain available. For centres revised by Open Skies, upgrade migration preserves supported historical values in the local profile. The shorthand S 171 was removed for Cederblad 214 while retaining both distinct objects and their relationship. Atlas adds 336 targets and makes eight former historical identities actionable.
+The bundled library has 145 photographic subjects with individually supplied
+credits and licences. Missing imagery, visibility or optical framing information
+does not affect target admission.
+
+* **Teddy Bear** offers the Cepheus Sh2-171 field and IC 1795 in Cassiopeia.
+  **Flying Bat** and **Giant Squid** remain separate even though they overlap.
+* **Sadr Region** uses the historical Sh2-108 emission-field reference from
+  [Sharpless Table 1](https://articles.adsabs.harvard.edu/pdf/1959ApJS....4..257S#page=4).
+  IC 1318 retains its earlier centre and identity. **Cosmic Question Mark**
+  uses the great-circle midpoint of the printed Sh2-170 and Sh2-171 positions.
+  These reductions treat the paper’s 1900 equatorial positions as FK4 B1900
+  and precess to FK5 J2000. The Question Mark centre is a photographic framing
+  choice for the broad Cepheus field. [Photographic field identification](https://apod.nasa.gov/rjn/apod/ap211013.html)
+* **M102** offers NGC 5866 and NGC 5457 as separate choices. The disputed
+  historical identity has no standalone position. [Hubble Messier catalogue](https://science.nasa.gov/mission/hubble/science/explore-the-night-sky/hubble-messier-catalog/messier-102/) · [HEASARC Messier catalogue](https://heasarc.gsfc.nasa.gov/W3Browse/catalog/messier.html)
+
+The earlier Atlas research input uses the source-specific decisions in
+[Catalogue credits](../CATALOGUE-CREDITS.md) and the
+[Atlas rights manifest](../data/sources/atlas.json). The Wikidata CC0
+structured claims retain their references. This permits use of the reviewed
+selection under Wikidata’s stated terms with the source lineage disclosed.
+The current package includes the separate, indexed Open Skies derivative and its pinned construction inputs. It omits the earlier electronic comparison datasets. A concentrated
+set of 1,177 additions attributed to the CDS/Lynds compilation is held privately
+pending a compatible bulk grant or independently sourced positions. The original
+published LDN entry remains. Individual short names and published factual
+measurements have distinct provenance. An upstream referrer is not the grantor of
+a separate dataset licence. [Wikidata licensing](https://www.wikidata.org/wiki/Wikidata:Licensing) · [HEASARC Lynds documentation](https://heasarc.gsfc.nasa.gov/W3Browse/nebula-catalog/ldn.html)
+
+Rebuild the data in a development checkout with
+`python3 -B scripts/build_atlas.py PATH_TO_QUALIFIED_ATLAS_II_ARCHIVES`.
+The build checks the three input ZIP hashes, records the rights hold, rebuilds
+the search index, checks SQLite integrity and verifies every bundled image
+against its digest. Catalogue-wide validation lives in
+[`tests/test_celestial_atlas.py`](../tests/test_celestial_atlas.py).
 
 ## Source audit and redistribution
 
@@ -28,7 +72,7 @@ OpenNGC's guide retains field source-code definitions and credits for NED,
 SIMBAD, HyperLEDA and other contributors. These are upstream licence declarations,
 not an independent legal audit of every upstream observation or compilation.
 
-The normalized, adapted data library is distributed under **CC BY-SA 4.0**;
+The normalized, adapted base library is distributed under **CC BY-SA 4.0**. The [Open Skies derivative](open-skies.md) is supplied under ODbL 1.0.
 [CC BY-SA 2.5 §4(b)](https://creativecommons.org/licenses/by-sa/2.5/legalcode) permits adaptations under later versions with the same elements. The original misc subset retains its 2.5 notice.
 Record provenance retains each input's original licence, source identifier,
 revision and URL. This does not choose a licence for application code.
@@ -184,32 +228,31 @@ original plan backup. This release leaves storage schema v1 and all previous IDs
 unchanged; unknown imports still fail safely. The legacy 12-object `/catalogue.json`
 and `scripts/build_catalogue.py` remain unchanged for compatibility and tests.
 
-## Remaining work
+## Catalogue use and historical research
 
-Obtain explicit dataset redistribution terms for full Sh2, Barnard, LBN, LDN and
-both Abell catalogues; improve Collinder/Melotte coverage; resolve region overlaps
-with documented relationships; review source mistakes and taxonomy with astronomy
-expertise. No instrument, apparent-position calculation or hardware testing has
-been performed or is required to browse this library. Hardware pointing must never
-use this catalogue without separate authorized coordinate/frame qualification.
+Explore Sky distinguishes direct designations, ambiguous names and related
+objects. Planning and observing use the saved J2000 acquisition centre.
+Coordinate and apparent-position review is part of the pointing workflow.
+Catalogue inclusion does not qualify a telescope or establish site clearance.
+See [Explore Sky and Mission Control](convergence.md) and the
+[equipment limits](alpha-1.2.2.md).
 
-
-## Completion research and search interpretation
-
-Follow-up licensing and original-record research
-identifies CC0 reference assertions, NASA/HEASARC rights metadata, publisher/table
-clearance and original Barnard transcription as practical routes. It qualifies the
-initial blanket “licence not established” findings without importing any new source.
-The historical design records examples
-and independent presence, designation, position and rights states. These are research
-and design outputs; the current UI/API does not yet expose this richer distinction.
-
+Earlier research evaluated full Sharpless, Barnard, Lynds and Abell imports
+and historical cross-identifications. The shipped selection and its terms are
+documented in the [Open Skies catalogue notes](open-skies.md) and the source
+registers. Proposed research additions should not be read as shipped coverage.
 
 ## Personal targets and online lookup
 
-In **Discover** or **Explore Sky**, open **Missing a target? Add it manually**.
+In **Explore Sky**, select **Create personal target**. From an existing target, select **Adjust framing**.
 Enter independently verified J2000 RA in decimal hours, declination in degrees
-and a coordinate source. The manual path works offline.
+and a coordinate source or description. The manual path works offline.
+To frame an existing object, select its identity in Discover, then choose
+**Create photographic framing**. Name the framing and adjust the prefilled
+centre. Save it and add the separate personal entry to a plan or find it in
+Observe. Each saved framing has its own immutable target ID and retains its
+parent reference. Saving another composition creates a new entry, so existing
+plans keep their acquisition centre.
 
 Existing personal targets, including previously saved Wikidata records, keep
 their IDs and provenance in the private `personal-targets.json` file. Browser-local
@@ -221,6 +264,9 @@ occurs from a catalogue search. Existing ESA/Hubble reference images remain
 available under their separate image notices; no new outlines are bundled.
 
 ## Reference photographs and catalogue extent
+
+[Picture Studio](picture-studio.md) manages private imports and personal galleries.
+The bundled references retain their own provenance and licences.
 
 Planner target review and the individual Night Choreographer timeline use the
 same offline reference manifest. A card requests the small publisher rendition.
@@ -236,8 +282,8 @@ A noncircular extent needs a recorded position angle. Records with insufficient
 dimensions show no ellipse. The diagrams describe approximate catalogue extent.
 Irregular nebula outlines await independently established rights and provenance.
 
-`python3 scripts/reference_images.py validate` verifies the stock assets
-offline. `fetch` restores a missing rendition using the exact reviewed
-publisher URL and verifies bytes and SHA-256 before installation. ESO and
-ESA/Hubble observation releases use their CC BY 4.0 notices and per-asset
-credits. DSS-derived additions were excluded from the pilot.
+The Atlas test checks the names, subject IDs, licence links and hashes for
+all bundled JPEGs. Reference renditions from ESO, ESA/Hubble, NOIRLab, Sloan and
+individual Commons contributors retain their own item-level licences and
+provenance. Images load locally on demand. A detail view or processed survey
+composite can differ substantially from a telescope’s field or appearance.

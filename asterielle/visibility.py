@@ -166,8 +166,11 @@ class Track:
         for _ in range(26):
             x = b - (b-a)*0.6180339887498949
             y = a + (b-a)*0.6180339887498949
-            fx = self.functions(x)[np.arange(len(x)), cols] * signs
-            fy = self.functions(y)[np.arange(len(y)), cols] * signs
+            # Evaluate both brackets in one vectorized frame transform.
+            probes = self.functions(np.concatenate((x, y)))
+            indices = np.arange(len(x))
+            fx = probes[indices, cols] * signs
+            fy = probes[indices + len(x), cols] * signs
             keep_left = fx >= fy
             b = np.where(keep_left, y, b); a = np.where(keep_left, a, x)
         return (a+b)/2
@@ -266,12 +269,57 @@ def opportunity(track, zone, result, darkness):
                 longest_interval_seconds=max((i['duration_seconds'] for i in intervals), default=0))
 
 
-def calculate(site, session, targets, *, horizon=None):
-    lat, lon, zone, start, duration, minimum, sectors = session_inputs(site, session)
+@lru_cache(maxsize=16)
+def _night_conditions(lat, lon, start, duration, elevation):
+    from .observing import astronomical_darkness
+    # Track supplies the same geometric horizontal frame for every fixed field.
+    track = Track(dict(frame='J2000', ra_hours=0, dec_degrees=0),
+                  lat, lon, start, duration, 0, SECTORS, elevation)
+    sample_times = np.linspace(0, duration, min(193, int(duration / 300) + 2))
+    frame = track.horizontal_frame(sample_times)
+    moon = get_body('moon', frame.obstime, frame.location, ephemeris='builtin')
+    geocentric_moon = get_body('moon', frame.obstime, ephemeris='builtin')
+    sun = get_sun(frame.obstime)
+    elongation = geocentric_moon.separation(sun).rad
+    phase = np.arctan2(sun.distance * np.sin(elongation),
+                       geocentric_moon.distance - sun.distance * np.cos(elongation))
+    return (sample_times, moon.transform_to(frame), (1 + np.cos(phase)) / 2), astronomical_darkness(track)
+
+
+@lru_cache(maxsize=96)
+def _cached_target_geometry(sky_key, ra, dec, frame, minimum, sectors, zone_key, site_json, horizon_json):
     from .horizon import Horizon, assess, virtual_horizon
-    from .observing import astronomical_darkness, stamp
+    lat, lon, start, duration, elevation = sky_key
+    track = Track(dict(ra_hours=ra, dec_degrees=dec, frame=frame),
+                  lat, lon, start, duration, minimum, sectors, elevation)
+    zone = ZoneInfo(zone_key)
+    site, horizon = json.loads(site_json), json.loads(horizon_json)
     simulated = isinstance(horizon, dict) and set(horizon) == {'simulation_site'}
     skyline = virtual_horizon(horizon['simulation_site'], site) if simulated else Horizon(horizon, site)
+    lunar, darkness = _night_conditions(*sky_key)
+    result = track.result(zone, lunar)
+    if horizon is not None:
+        result['obstruction'] = assess(track, zone, skyline, result['samples'])
+        if simulated:
+            result['obstruction'].update(profile_state='simulated', source='holodeck_skyline',
+                                         limitations='Conservative Holodeck skyline on a 5° grid. No real obstruction measurements.')
+    result['opportunity'] = opportunity(track, zone, result, darkness)
+    # Never return cached mutable objects to callers.
+    return json.dumps(result, allow_nan=False)
+
+
+def _target_geometry(*args):
+    return json.loads(_cached_target_geometry(*args))
+
+
+def calculate(site, session, targets, *, horizon=None):
+    lat, lon, zone, start, duration, minimum, sectors = session_inputs(site, session)
+    from .observing import stamp
+    from .horizon import Horizon, virtual_horizon
+    if isinstance(horizon, dict) and set(horizon) == {'simulation_site'}:
+        virtual_horizon(horizon['simulation_site'], site)
+    else:
+        Horizon(horizon, site)
     if not isinstance(targets, list) or len(targets)>20 or any(not isinstance(t,dict) for t in targets):
         raise ValueError('At most 20 target records accepted')
     table, first, last, observed, info = offline_data()
@@ -292,7 +340,8 @@ def calculate(site, session, targets, *, horizon=None):
         elif target.get('frame') not in ('J2000','FK5','ICRS'): status = 'frame_unverified'
         else:
             try:
-                number(target['ra_hours'],0,24-1e-12,'RA hours')
+                if number(target['ra_hours'],0,24,'RA hours') == 24:
+                    raise ValueError('RA must be less than 24 hours')
                 number(target['dec_degrees'],-90,90,'Declination')
             except ValueError: status = 'invalid_coordinates'
         if status:
@@ -302,25 +351,12 @@ def calculate(site, session, targets, *, horizon=None):
         else:
             if target.get('frame') == 'J2000' or target.get('coordinate_quality') == 'approximate':
                 result['position_quality'] = 'approximate_catalogue_position'
-            track = Track(target,lat,lon,start,duration,minimum,sectors,site.get('elevation_m',0))
-            if lunar is None:
-                sample_times = np.linspace(0, duration, min(193, int(duration/300)+2))
-                frame = track.horizontal_frame(sample_times)
-                moon = get_body('moon', frame.obstime, frame.location, ephemeris='builtin')
-                geocentric_moon = get_body('moon', frame.obstime, ephemeris='builtin')
-                sun = get_sun(frame.obstime)
-                elongation = geocentric_moon.separation(sun).rad
-                phase = np.arctan2(sun.distance * np.sin(elongation),
-                                   geocentric_moon.distance - sun.distance * np.cos(elongation))
-                lunar = sample_times, moon.transform_to(frame), (1 + np.cos(phase)) / 2
-                darkness = astronomical_darkness(track)
-            result.update(track.result(zone, lunar))
-            if horizon is not None:
-                result['obstruction'] = assess(track, zone, skyline, result['samples'])
-                if simulated:
-                    result['obstruction'].update(profile_state='simulated', source='holodeck_skyline',
-                                                 limitations='Conservative Holodeck skyline on a 5° grid. No real obstruction measurements.')
-            result['opportunity'] = opportunity(track, zone, result, darkness)
+            sky_key = (lat, lon, start, duration, site.get('elevation_m', 0))
+            lunar, darkness = _night_conditions(*sky_key)
+            geometry = _target_geometry(sky_key, target['ra_hours'], target['dec_degrees'],
+                                        target['frame'], minimum, tuple(sectors), zone.key,
+                                        json.dumps(site, sort_keys=True), json.dumps(horizon, sort_keys=True))
+            result.update(geometry)
         results.append(result)
     return {
         'source': 'calculated', 'physical_control': False, 'targets': results,

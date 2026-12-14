@@ -218,9 +218,22 @@ function paintNotes(){
  const text=el('textarea');text.maxLength=2000;text.setAttribute('aria-label','Existing plan entry notes');const item=selected?.items.find(i=>i.id===notesId);text.value=item?.notes||'';text.disabled=!item||!store?.writable;
  choose.onchange=()=>{notesId=choose.value;paintNotes();};text.onchange=async()=>{const original=store;try{const next=original.state,p=next.plans.find(p=>p.id===selected.id),i=p?.items.find(i=>i.id===notesId);if(!i||i.notes!==item.notes)throw Error('Plan-entry notes changed elsewhere; your draft is retained. Reload before saving.');i.notes=text.value;await withPlanWrite(()=>original.save(next));report('Plan-entry notes saved.');}catch(e){report(e.message);}};root.append(choose,text,link('Open complete plan','/planner'));
 }
+function mountPersonalTargets(root){
+ let tools;
+ import('/personal-targets.js').then(({installPersonalTargets})=>{
+  tools=installPersonalTargets({host:root,onSaved:async target=>{
+   const updated=validateLibraryManifest(await api('/api/catalogue/v1/manifest'));
+   manifest.splice(0,manifest.length,...updated);targetNames.set(target.id,target.name);
+   const input=root.querySelector('[type=search]');
+   input.value=target.name;input.dispatchEvent(new Event('input',{bubbles:true}));
+   report(target.name+' saved locally. Review it before adding it to your plan.');
+  }});
+ }).catch(()=>report('Personal target tools unavailable; existing catalogue remains usable.'));
+ return target=>tools?.frameTarget(target);
+}
 function catalogue(root){
  root.innerHTML='<label for="catalogue-search">Search the offline sky catalogue</label><input id="catalogue-search" data-identity="target-search" type="search" placeholder="Rosette, M31, NGC 6543…"><div data-identity="identity-suggestions" role="listbox" hidden></div><p data-identity="identity-message" role="status"></p><section data-identity="identity-review" hidden></section>';
- installTargetDiscovery({scope:root,typeLabel:t=>String(t).replaceAll('_',' '),canAdd:()=>!!store?.writable,onAdd:async t=>{
+ installTargetDiscovery({scope:root,onFrame:mountPersonalTargets(root),typeLabel:t=>String(t).replaceAll('_',' '),canAdd:()=>!!store?.writable,onAdd:async t=>{
   try{const selected=plan();if(store.state.plans.length&&!selected)throw Error('Choose a destination plan in Tonight’s Plan first.');
    const original=store;await withPlanWrite(()=>saveTargetTime(original,{action:selected?'add_target':'create_plan',planId:selected?.id||null,targetId:t.id,minutes:60}));
    paintPlan();report(t.name+' added to the plan for one hour.');
@@ -235,12 +248,8 @@ function catalogue(root){
 function discovery(root){
  root.innerHTML='<label for="target-search">Search the offline sky catalogue</label><input id="target-search" type="search" placeholder="Rosette, M31, Sh2-129…"><div id="identity-suggestions" role="listbox" hidden></div><p id="identity-message" role="status"></p><section id="identity-review" hidden></section>';
  const duration=el('input');duration.type='number';duration.min='1';duration.max='720';duration.value='60';duration.id='wb-duration';const label=el('label','Planned integration (minutes)');label.htmlFor=duration.id;root.prepend(label,duration);
- installTargetDiscovery({scope:root,canAdd:()=>!!store?.writable,typeLabel:t=>String(t).replaceAll('_',' '),onAdd:async t=>{try{const p=plan();if(store.state.plans.length&&!p)throw Error('Choose a destination plan in Tonight’s Plan first');targetNames.set(t.id,t.name);const original=store;await withPlanWrite(()=>saveTargetTime(original,{action:p?'add_target':'create_plan',planId:p?.id||null,targetId:t.id,minutes:Number(duration.value)}));paintPlan();paintNotes();report(t.name+' explicitly added to your plan. No telescope command sent.');}catch(e){report(e.message);}}});
+ installTargetDiscovery({scope:root,onFrame:mountPersonalTargets(root),canAdd:()=>!!store?.writable,typeLabel:t=>String(t).replaceAll('_',' '),onAdd:async t=>{try{const p=plan();if(store.state.plans.length&&!p)throw Error('Choose a destination plan in Tonight’s Plan first');targetNames.set(t.id,t.name);const original=store;await withPlanWrite(()=>saveTargetTime(original,{action:p?'add_target':'create_plan',planId:p?.id||null,targetId:t.id,minutes:Number(duration.value)}));paintPlan();paintNotes();report(t.name+' explicitly added to your plan. No telescope command sent.');}catch(e){report(e.message);}}});
  const pictures=installTargetPictures();root.addEventListener('openseestar:target-reviewed',event=>{const host=el('div'),favourite=button('Toggle favourite',async()=>{try{if(!store?.writable)throw Error('Planner storage unavailable');const original=store,next=original.state;next.favourites=next.favourites.includes(event.detail.id)?next.favourites.filter(id=>id!==event.detail.id):[...next.favourites,event.detail.id];await withPlanWrite(()=>original.save(next));report('Favourite preference saved for '+event.detail.name);}catch(e){report(e.message);}});root.querySelector('#identity-review').append(favourite,host);pictures.present(event.detail,host).catch(()=>host.textContent='Reference image unavailable');});
- import('/personal-targets.js').then(({installPersonalTargets})=>installPersonalTargets({host:root,onSaved:async t=>{
-  const updated=validateLibraryManifest(await api('/api/catalogue/v1/manifest'));manifest.splice(0,manifest.length,...updated);targetNames.set(t.id,t.name);
-  const input=root.querySelector('#target-search');input.value=t.name;input.dispatchEvent(new Event('input',{bubbles:true}));report(t.name+' saved locally. Review it in Discover to add it to your plan.');
- }})).catch(()=>report('Personal target tools unavailable; existing catalogue remains usable.'));
  root.append(link('All filters, favourites & visibility tools','/planner'));
 }
 function liveView(){
@@ -742,5 +751,22 @@ export function mount(context){
     else callbacks.setWeather(weatherModel({state:'unavailable',values:{},source:'Weather disabled'}));
    } catch {}
   }
-  if(e.key===STORAGE_KEY&&manifest){store=createStore(localStorage,manifest);paintPlan();if(!contents.get('notes')?.contains(document.activeElement))paintNotes();else report('Planner changed in another tab. Your note draft is retained; save checks for conflicting edits.');}});
+  if(e.key===STORAGE_KEY&&manifest)void reloadPlan();
+ });
+ let planReload=0;
+ async function reloadPlan(){
+  const generation=++planReload;
+  let next=createStore(localStorage,manifest);
+  if(!next.writable){
+   try{
+    const latest=validateLibraryManifest(await api('/api/catalogue/v1/manifest'));
+    if(generation!==planReload)return;
+    manifest=latest;
+    next=createStore(localStorage,manifest);
+   }catch{if(generation!==planReload)return;}
+  }
+  store=next;paintPlan();
+  if(!contents.get('notes')?.contains(document.activeElement))paintNotes();
+  else report('Planner changed in another tab. Your note draft is retained; save checks for conflicting edits.');
+ }
 }

@@ -1,5 +1,7 @@
 # Changelog
 
+- [v0.1.0-alpha.2 · Convergence](docs/convergence-release.md) brings SMART Optimize, Celestial Atlas and Picture Studio into one observing workflow.
+
 - [v0.1.0-alpha.1.2.2](docs/alpha-1.2.2.md) adds Mission Control Planning Desk, SMART Correct and Celestial Trajectory.
 - [v0.1.0-alpha.1.2.1](docs/alpha-1.2.1.md) introduces the Holodeck virtual observatory.
 - [v0.1.0-alpha.1.2](docs/alpha-1.2.md) brings equipment and camera control into a unified Workbench.

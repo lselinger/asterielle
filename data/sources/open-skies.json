@@ -1,0 +1,159 @@
+{
+  "baseline": "7d3c425ac89f40d514b8aef16916be3ad22fa286",
+  "baseline_sha256": "7f18c7bea13ba61be784d4d7e8547993a1b20543dd8543b3e81d2d1dd8ac9530",
+  "counts": {
+    "alias_entries": 3829,
+    "base": 133102,
+    "normalized_search_keys": 419060,
+    "open_skies": 345,
+    "photographic_targets": 145,
+    "total": 133447
+  },
+  "field_sources": {
+    "CDS/SIMBAD": {
+      "credit": "Wenger et al. 2000, doi:10.1051/aas:2000332",
+      "rights": "ODbL-1.0",
+      "url": "https://simbad.cfa.harvard.edu/simbad/"
+    },
+    "ESA/Gaia/DPAC DR2": {
+      "credit": "ESA/Gaia/DPAC DR2, doi:10.1051/0004-6361/201833051",
+      "rights": "Open use with credit",
+      "url": "https://gea.esac.esa.int/archive/documentation/GDR2/Miscellaneous/sec_credit_and_citation_instructions/"
+    },
+    "GT PD Barnard 1875": {
+      "credit": "Barnard 1927, Georgia Tech Library numerical edition and original pages 23 and 25",
+      "rights": "Public domain designation in Georgia Tech repository",
+      "url": "https://repository.gatech.edu/entities/archivalmaterial/5528d48c-aae0-4bd5-932a-73cecc1bca0f"
+    },
+    "HRDS GBT2": {
+      "credit": "NRAO GBT HII Region Discovery Survey and Anderson et al. 2015, doi:10.1088/0067-0049/221/2/26",
+      "rights": "Individual scientific facts",
+      "url": "https://www.cv.nrao.edu/hrds/"
+    },
+    "Sakai et al. 2012": {
+      "credit": "Sakai et al. 2012, Table 1",
+      "rights": "Individual scientific facts",
+      "url": "https://doi.org/10.1088/0067-0049/199/2/36"
+    },
+    "Sharpless 1959 Table 1": {
+      "credit": "Sharpless 1959, ApJS 4, 257, Table 1",
+      "rights": "Individual scientific facts",
+      "url": "https://articles.adsabs.harvard.edu/pdf/1959ApJS....4..257S"
+    }
+  },
+  "research_retrievals": [
+    {
+      "bytes": 551939,
+      "date": "Sun, 13 Dec 2026 22:02:22 GMT",
+      "name": "rcw-paper",
+      "sha256": "397b9772031d33a0fb2411882f9e1471461aabcd150b1445134085ad16193b57",
+      "url": "https://articles.adsabs.harvard.edu/pdf/1960MNRAS.121..103R"
+    },
+    {
+      "bytes": 18593,
+      "date": "Sun, 13 Dec 2026 22:05:17 GMT",
+      "name": "family-rcw",
+      "sha256": "5d3c59cc6f5f7fc1df87f0f2305c83e25de2a43752970befc7458685825ebf65",
+      "url": "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync?request=doQuery&lang=adql&format=csv&maxrec=30000&query=SELECT+b.oid%2Cb.main_id%2Cb.otype%2Cb.otype_txt%2Ci.id%2Cb.ra%2Cb.dec%2Cb.coo_bibcode%2Cb.coo_qual+FROM+ident+i+JOIN+basic+b+ON+b.oid%3Di.oidref+WHERE+i.id+LIKE+%27RCW%25%27"
+    },
+    {
+      "bytes": 34821,
+      "date": "Sun, 13 Dec 2026 22:05:17 GMT",
+      "name": "family-b",
+      "sha256": "77816e77e247fad8abdd6c041e4bb6a9d12c6c57d08b8721fd6528246458acd5",
+      "url": "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync?request=doQuery&lang=adql&format=csv&maxrec=30000&query=SELECT+b.oid%2Cb.main_id%2Cb.otype%2Cb.otype_txt%2Ci.id%2Cb.ra%2Cb.dec%2Cb.coo_bibcode%2Cb.coo_qual+FROM+ident+i+JOIN+basic+b+ON+b.oid%3Di.oidref+WHERE+i.id+LIKE+%27Barnard%25%27"
+    },
+    {
+      "bytes": 1204,
+      "date": "Sun, 13 Dec 2026 22:05:17 GMT",
+      "name": "named",
+      "sha256": "a1f4a5f1144ad72e02f2ef9cad6596999a8d8baab6c4519f4acb67c9c05e0abb",
+      "url": "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync?request=doQuery&lang=adql&format=csv&maxrec=30000&query=SELECT+b.oid%2Cb.main_id%2Cb.otype%2Cb.otype_txt%2Ci.id%2Cb.ra%2Cb.dec%2Cb.coo_bibcode%2Cb.coo_qual+FROM+ident+i+JOIN+basic+b+ON+b.oid%3Di.oidref+WHERE+i.id+IN+%28%27LBN+577%27%2C%27LDN+1622%27%2C%27SH+2-274%27%2C%27SH+2-275%27%2C%27SH+2-108%27%2C%27SH+2-129%27%2C%27Ced+214%27%2C%27ACO+1656%27%2C%27Gum+58%27%2C%27LBN+168%27%2C%27IC+1318%27%2C%27LBN+581%27%2C%27LBN+118.11%2B04.78%27%29"
+    },
+    {
+      "bytes": 37609,
+      "date": "Sun, 13 Dec 2026 22:05:18 GMT",
+      "name": "family-vdb",
+      "sha256": "a6ea3494b28a7c62c26c24293ae9533f691a5659598e6c96a32759ce3c99217d",
+      "url": "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync?request=doQuery&lang=adql&format=csv&maxrec=30000&query=SELECT+b.oid%2Cb.main_id%2Cb.otype%2Cb.otype_txt%2Ci.id%2Cb.ra%2Cb.dec%2Cb.coo_bibcode%2Cb.coo_qual+FROM+ident+i+JOIN+basic+b+ON+b.oid%3Di.oidref+WHERE+i.id+LIKE+%27VDB%25%27"
+    },
+    {
+      "bytes": 173770,
+      "date": "Sun, 13 Dec 2026 22:05:18 GMT",
+      "name": "family-ldn",
+      "sha256": "2598f5a131f246bed0c6a2a1018faa8547fb70b8ab688a76564fdd2a58b89b48",
+      "url": "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync?request=doQuery&lang=adql&format=csv&maxrec=30000&query=SELECT+b.oid%2Cb.main_id%2Cb.otype%2Cb.otype_txt%2Ci.id%2Cb.ra%2Cb.dec%2Cb.coo_bibcode%2Cb.coo_qual+FROM+ident+i+JOIN+basic+b+ON+b.oid%3Di.oidref+WHERE+i.id+LIKE+%27LDN%25%27"
+    },
+    {
+      "bytes": 11269,
+      "date": "Sun, 13 Dec 2026 22:05:39 GMT",
+      "name": "aliases",
+      "sha256": "562bcc3805694393af3ab9ebbebb24f2d1a38b17b6b5b8b31ffd7acd22355cb9",
+      "url": "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync?request=doQuery&lang=adql&format=csv&maxrec=30000&query=SELECT+b.oid%2Cb.main_id%2Cb.otype%2Cb.otype_txt%2Ci.id%2Cb.ra%2Cb.dec%2Cb.coo_bibcode%2Cb.coo_qual+FROM+ident+i+JOIN+basic+b+ON+b.oid%3Di.oidref+WHERE+i.oidref+IN+%282044606%2C203566%2C844600%2C90123%2C52441%2C198302%2C970750%2C892213%2C2344897%2C2904099%29"
+    },
+    {
+      "bytes": 34750,
+      "date": "Sun, 13 Dec 2026 22:05:39 GMT",
+      "name": "family-sh2",
+      "sha256": "990648798b2716b4000cfae3d6c7be7f410d1ef1061ef05bef7cdac028a3d8a7",
+      "url": "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync?request=doQuery&lang=adql&format=csv&maxrec=30000&query=SELECT+b.oid%2Cb.main_id%2Cb.otype%2Cb.otype_txt%2Ci.id%2Cb.ra%2Cb.dec%2Cb.coo_bibcode%2Cb.coo_qual+FROM+ident+i+JOIN+basic+b+ON+b.oid%3Di.oidref+WHERE+i.id+LIKE+%27SH++2-%25%27"
+    },
+    {
+      "bytes": 15390,
+      "date": "Sun, 13 Dec 2026 22:09:38 GMT",
+      "name": "dr2mapping",
+      "sha256": "6ce6c4744859d8e4f2f2df301f0b0de6857e48e5373f2a641d5449cd6d8ab578",
+      "url": "https://simbad.cfa.harvard.edu/simbad/sim-tap/sync?request=doQuery&lang=adql&format=csv&maxrec=30000&query=SELECT+b.oid%2Cb.main_id%2Cb.otype%2Cb.otype_txt%2Ci.id%2Cb.ra%2Cb.dec%2Cb.coo_bibcode%2Cb.coo_qual+FROM+ident+i+JOIN+basic+b+ON+b.oid%3Di.oidref+WHERE+i.id+LIKE+%27Gaia+DR2+%25%27+AND+i.oidref+IN+%28105105%2C11673703%2C119394%2C120308%2C125335%2C132509%2C153871%2C156335%2C1584838%2C1586709%2C159803%2C163298%2C167112%2C198292%2C200357%2C201090%2C203276%2C20770%2C211840%2C222871%2C228020%2C237596%2C238184%2C2400278%2C2401703%2C243229%2C243240%2C2482758%2C2482782%2C2488632%2C2488913%2C250882%2C251078%2C2515668%2C252013%2C252015%2C252402%2C2529641%2C2531774%2C2533996%2C2536281%2C2537263%2C2545622%2C2549160%2C2550599%2C2550608%2C255158%2C255183%2C255226%2C2585805%2C259676%2C2598567%2C2625046%2C2645736%2C2655356%2C2682722%2C2737035%2C2772282%2C2788590%2C2873926%2C2907249%2C293690%2C2956503%2C2956717%2C34261%2C3751855%2C5127078%2C54080%2C5535642%2C638243%2C638328%2C638332%2C639652%2C657445%2C660227%2C661210%2C672100%2C674364%2C675803%2C676410%2C68120%2C698577%2C699961%2C707105%2C708450%2C7132395%2C731938%2C742558%2C768689%2C770933%2C771345%2C777778%2C779819%2C783696%2C783935%2C784404%2C794038%2C795027%2C797815%2C800569%2C811449%2C812746%2C822899%2C824123%2C825631%2C826119%2C826341%2C826802%2C827036%2C827499%2C827502%2C828137%2C829913%2C829964%2C830570%2C830611%2C844084%2C844508%2C844846%2C852171%2C858065%2C858623%2C861160%2C861447%2C861449%2C861455%2C862821%2C863066%2C869663%2C878913%2C888477%2C888479%2C888536%2C888537%2C889054%2C889154%2C91120%2C91122%2C915604%2C915606%2C924129%2C93765%2C94262%2C943555%2C943799%2C944646%2C944805%2C944806%2C945268%2C970750%2C978937%2C993720%2C995946%29"
+    },
+    {
+      "bytes": 6643,
+      "date": "Sun, 13 Dec 2026 22:10:08 GMT",
+      "name": "gaia65",
+      "sha256": "f81d0e6e30f43a47a75e4dbef2f4712c93ba53a11c4e1e95e6c6e9dbda320cd1",
+      "url": "https://gea.esac.esa.int/tap-server/tap/sync?request=doQuery&lang=adql&format=csv&maxrec=30000&query=SELECT+source_id%2Cref_epoch%2Cra%2Cdec%2Cpmra%2Cpmdec+FROM+gaiadr2.gaia_source+WHERE+source_id+IN+%283216556606326986112%2C3217413606922372992%2C3217426388745056896%2C3219148872492984192%2C3219205978378160512%2C3224479171721217280%2C3238030235920738816%2C3300492946034916992%2C3315827216232328832%2C3320212858877814912%2C3324424744330466304%2C3327284677152321024%2C3327287632089206656%2C3327685002463040384%2C3327699708430678528%2C3333790311356491648%2C3337540818534302720%2C3344023436011171200%2C3344448947013700480%2C3377499819869005184%2C3388528230730770816%2C3388645603596932352%2C3396336721794569472%2C3404384322275638016%2C3416253241057383168%2C3447953466959985408%2C4066522181757585536%2C4069845455625999872%2C4094466956957963904%2C4095915391702694400%2C4097384644175641856%2C4097441170250126592%2C4115845448737391232%2C4131941783535773568%2C4152477667146405632%2C4154910272219704960%2C4175425131956163456%2C4224225924756404480%2C422992912164283776%2C426558460877467776%2C4273717554464045184%2C427618149568528384%2C4321559195182094976%2C4393468252064063616%2C448103803535751680%2C450113435913489792%2C462250738616785152%2C463462297350773120%2C48192969034959232%2C482818271843093376%2C511484700343229440%2C528135811813598976%2C530073288740808704%2C541716257882226560%2C5614916681442624768%2C5617731431207979520%2C6046050824364599936%2C6048602103659567488%2C6049140417677195136%2C6235406071206201600%2C6244693748999376128%2C65205373151673344%2C65271996684277504%2C65283232318680704%2C66714384141781760%29"
+    },
+    {
+      "bytes": 6594,
+      "date": "Sun, 13 Dec 2026 22:10:08 GMT",
+      "name": "gaia0",
+      "sha256": "adf3828b34f40cfeca68f4fdb32492523f7ef2f3e702f493f0f14542dffbeab2",
+      "url": "https://gea.esac.esa.int/tap-server/tap/sync?request=doQuery&lang=adql&format=csv&maxrec=30000&query=SELECT+source_id%2Cref_epoch%2Cra%2Cdec%2Cpmra%2Cpmdec+FROM+gaiadr2.gaia_source+WHERE+source_id+IN+%28120606568618290688%2C121406905707934464%2C123999730221048320%2C124109853182380672%2C149763929068330496%2C156917493449670656%2C158401834147095680%2C164551162164119424%2C180904301685140992%2C182071570715713024%2C1824534959598087168%2C1862790405064193152%2C1940332191292438272%2C1955662200880678272%2C1974732783388041216%2C1978155941054195328%2C2012743621926460032%2C2014534314041826560%2C2019212770407221504%2C2031043893478042624%2C205568787036153216%2C2057760376738256384%2C2068912826260341248%2C2068914131930396032%2C2069413378922863872%2C2083947891862120192%2C2166846047768767488%2C2167043105179065600%2C2174385197152449536%2C2178441914022611456%2C2191133748536265216%2C2198011606090275712%2C2205168602139821952%2C2207203626363177088%2C2222370083595582592%2C2223656546560100480%2C222849914367767040%2C2229564527477739264%2C2230823060270073216%2C2231542347034957440%2C223935338503901952%2C2270245431209611776%2C2278980192098276224%2C2919687573478568320%2C3005338837787932544%2C3011858877316948096%2C3012274664510590080%2C3015742421106392192%2C3016923017420354688%2C3018461753879533952%2C3019796694140198656%2C3019798244623612544%2C3019951587838682112%2C3019966946641731072%2C3020930599863999488%2C3045681877915553920%2C3045713939855362944%2C3046088976396771200%2C3046209987096803584%2C3046501465054508544%2C3049412593889035008%2C3163546505053645056%2C3209398648192413440%2C3209813301515219968%2C3213015148094107392%29"
+    },
+    {
+      "bytes": 103204,
+      "date": "Sun, 13 Dec 2026 22:13:25 GMT",
+      "name": "gtprinttoc",
+      "sha256": "0ea21ea195a8bcdd5342abc9a5fa1351a2a84a85ce604c037ab4781b3e34ede9",
+      "url": "https://repository.gatech.edu/server/api/core/bitstreams/0b4463ee-2760-4026-80a1-a3b7f4063159/content"
+    },
+    {
+      "bytes": 45824596,
+      "date": "Sun, 13 Dec 2026 22:14:32 GMT",
+      "name": "gtprint023",
+      "sha256": "bc3b5c3364e7043c6f53e664b6df04f73ef576c5283063ca6dd46868a0cef659",
+      "url": "https://repository.gatech.edu/server/api/core/bitstreams/5811d4f2-baf3-46f4-81c5-d40e32593d85/content"
+    },
+    {
+      "bytes": 27862416,
+      "date": "Sun, 13 Dec 2026 22:15:09 GMT",
+      "name": "gtprint025",
+      "sha256": "bb4e9d2fd1f39f6bf327e27a98201edfb5937720ae89b270d6cff3c7d44b99ff",
+      "url": "https://repository.gatech.edu/server/api/core/bitstreams/2619ed08-2579-4021-91c7-0334dc5c865d/content"
+    },
+    {
+      "bytes": 612805,
+      "date": "Sun, 13 Dec 2026 22:22:01 GMT",
+      "name": "hrds",
+      "sha256": "bf956f852a63437ceb8c2c44e120d9d3f3deb579fa2dbeb3611082a6c70bf802",
+      "url": "https://www.cv.nrao.edu/hrds/"
+    }
+  ],
+  "rights_review": [
+    "Independence, source selection and earlier comparison-assisted selection",
+    "Contributor-specific exceptions and underlying scientific content"
+  ],
+  "selection": "Explicit designation corroboration from CDS/SIMBAD and individual primary references. Stable existing Asterielle IDs reused for compatibility.",
+  "withheld": {
+    "Lynds_1962": 1177
+  }
+}

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {trajectoryPlot, observingMarker, sampleAltitude, planTargetStyles} from '/celestial-trajectory.js';
 import {altitudeShape as shape} from '/night-timeline.js';
-import {formatDuration} from '/planner-model.js';
+import {formatDuration,acquisitionTargetId} from '/planner-model.js';
 
 const element=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
 
@@ -36,7 +36,7 @@ export function createTrajectoryWidget(root, request) {
     const epoch=Math.floor(now/3600000)*3600000;
     const start=savedWindow?Date.parse(candidate.start_utc):epoch-(whole?3:1)*3600000;
     const end=savedWindow?Date.parse(candidate.end_utc):epoch+(whole?5:2)*3600000;
-    const ids=[...new Set([...(whole?(plan?.items||[]).map(item=>item.target_id):[]),active?.target.id].filter(Boolean))];
+    const ids=[...new Set([...(whole?(plan?.items||[]).map(acquisitionTargetId):[]),active?.target.id].filter(Boolean))];
     if(ids.length>20){const current=active?.target.id;const keepActive=current&&ids.indexOf(current)>=20;ids.length=keepActive?19:20;if(keepActive)ids.push(current);}
     const next=JSON.stringify([site,start,end,ids]);
     state.textContent=active?`${active.stage} · ${active.target.name} · ${sim?'Holodeck':'Observatory'}`:'No verified active target';
@@ -59,9 +59,10 @@ export function createTrajectoryWidget(root, request) {
               duration_minutes:(end-start)/60000,minimum_altitude:0,sectors:['N','NE','E','SE','S','SW','W','NW']},target_ids:ids});
           if(ticket!==id)return;
           data=result;
-        } catch {
+        } catch (problem) {
           if(ticket!==id)return;
-          error='Trajectory calculation unavailable. Change the display or target to retry.';
+          error=problem?.message?.includes('Original acquisition centre unavailable')
+            ? problem.message : 'Trajectory calculation unavailable. Change the display or target to retry.';
         }
         return update(...latest);
       }

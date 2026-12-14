@@ -21,11 +21,41 @@ const uniqueIds = rows => rows.every(r => uuid(r.id)) && new Set(rows.map(r => r
 export const newId = () => newBrowserId();
 export const emptyState = () => ({schema_version: 1, revision: 0, sites: [], plans: [], favourites: [], selected_plan_id: null});
 
-export function appendTarget(state,target){
+export function newPlanItem(targetId, minutes, catalogue) {
+ const item={id:newId(),target_id:targetId,duration_minutes:minutes,notes:'',assignment:null};
+ if(catalogue?.previousCentreIds?.has(targetId))item.catalogue_centre='current';
+ return item;
+}
+
+export function acquisitionTargetId(item) {
+ return item?.catalogue_centre==='previous'?'previous:'+item.target_id:item?.target_id;
+}
+
+export const MISSING_PREVIOUS_CENTRE='Original acquisition centre unavailable. Recover it from the previous Asterielle release or choose a new target centre explicitly.';
+
+export function missingPreviousCentre(catalogue,item) {
+ return item.catalogue_centre==='previous'&&!catalogue.preservedCentreIds?.has(item.target_id);
+}
+
+// A legacy item remains readable by the older release. A new item that chose
+// a revised centre must keep its explicit flag across restarts and exports.
+function portablePlanState(state) {
+ const copy=structuredClone(state);
+ for(const plan of copy.plans)for(const item of plan.items){
+   if(item.catalogue_centre==='previous')delete item.catalogue_centre;
+ }
+ return copy;
+}
+
+export function planWithAcquisitionTargets(plan) {
+ return plan && {...plan,items:plan.items.map(item=>({...item,target_id:acquisitionTargetId(item)}))};
+}
+
+export function appendTarget(state,target,catalogue){
  let plan=state.plans.find(p=>p.id===state.selected_plan_id);
  if(!plan&&!state.plans.length){plan={id:newId(),name:'My first night',site_id:null,items:[]};state.plans.push(plan);state.selected_plan_id=plan.id;}
  if(!plan)throw Error('Choose which existing plan should receive this target.');
- plan.items.push({id:newId(),target_id:target.id,duration_minutes:30,notes:'',assignment:null});
+ plan.items.push(newPlanItem(target.id,30,catalogue));
 }
 
 export function validateCatalogue(data) {
@@ -80,7 +110,10 @@ export function validateState(state, catalogue) {
         || !(plan.site_id === null || siteIds.has(plan.site_id)) || !list(plan.items, 100) || !uniqueIds(plan.items)) fail('Invalid plan or site reference.');
     if(Object.hasOwn(plan,'schedule'))validateSchedule(plan.schedule,plan.items);
     for (const item of plan.items) {
-      if (!exact(item, ['id', 'target_id', 'duration_minutes', 'notes', 'assignment']) || !hasTarget(item.target_id)
+      const itemFields=['id','target_id','duration_minutes','notes','assignment'];
+      if (!(exact(item,itemFields) || exact(item,[...itemFields,'catalogue_centre'])
+            && catalogue.previousCentreIds?.has(item.target_id)
+            && ['previous','current'].includes(item.catalogue_centre)) || !hasTarget(item.target_id)
           || !Number.isInteger(item.duration_minutes) || item.duration_minutes < 1 || item.duration_minutes > 720
           || !string(item.notes, 2000)) fail('Plan items need a catalogue target, 1–720 whole minutes and notes up to 2000 characters.');
       validateAssignment(item.assignment);
@@ -90,7 +123,7 @@ export function validateState(state, catalogue) {
   if (new Set(itemIds).size !== itemIds.length || new Set(state.favourites).size !== state.favourites.length
       || !state.favourites.every(hasTarget)
       || !(state.selected_plan_id === null || state.plans.some(p => p.id === state.selected_plan_id))) fail('Invalid or duplicate planner references.');
-  if (new TextEncoder().encode(JSON.stringify(state)).length > 200000) fail('Planner workspace exceeds the 200 kB local limit.');
+  if (new TextEncoder().encode(JSON.stringify(portablePlanState(state))).length > 200000) fail('Planner workspace exceeds the 200 kB local limit.');
   return state;
 }
 
@@ -100,11 +133,15 @@ export function migrateState(input, catalogue) {
     if (!exact(input, ['schema_version', 'sites', 'plans', 'favourites', 'selected_plan_id'])) fail('Unrecognized legacy planner schema.');
     input = {...input, schema_version: 1, revision: 0};
   }
-  return validateState(input, catalogue);
+  validateState(input, catalogue);
+  for(const plan of input.plans)for(const item of plan.items){
+    if(!Object.hasOwn(item,'catalogue_centre')&&catalogue.previousCentreIds?.has(item.target_id))item.catalogue_centre='previous';
+  }
+  return input;
 }
 
 export function exportJSON(state, catalogue, includeSites = false) {
-  const copy = structuredClone(validateState(state, catalogue));
+  const copy = portablePlanState(validateState(state, catalogue));
   if (!includeSites) {
     copy.sites = [];
     copy.plans.forEach(plan => { plan.site_id = null;if(plan.schedule)plan.schedule.context.site=null; });
@@ -118,7 +155,7 @@ export function importJSON(text, catalogue) {
   let parsed;
   try { parsed = JSON.parse(text); } catch { fail('The file is not valid JSON.'); }
   if (!exact(parsed, ['format', 'schema_version', 'data']) || parsed.format !== FORMAT || parsed.schema_version !== 1) fail('This is not a supported Asterielle planner export.');
-  return structuredClone(validateState(parsed.data, catalogue));
+  return structuredClone(migrateState(parsed.data, catalogue));
 }
 
 export function mergeImport(current, imported, catalogue) {
@@ -147,7 +184,7 @@ export function createStore(storage, catalogue) {
     state = raw === null ? emptyState() : migrateState(JSON.parse(raw), catalogue);
     if (raw !== null && JSON.parse(raw).schema_version === 0) {
       storage.setItem(BACKUP_KEY, raw); // Retain original before any migration write.
-      const migrated = JSON.stringify(state);
+      const migrated = JSON.stringify(portablePlanState(state));
       storage.setItem(STORAGE_KEY, migrated);
       raw = migrated;
     }
@@ -158,14 +195,17 @@ export function createStore(storage, catalogue) {
   return {
     get state() { return structuredClone(state); },
     get writable() { return writable; },
+    newItem(targetId, minutes) { return newPlanItem(targetId, minutes, catalogue); },
     get problem() { return problem; },
     original() { return raw; },
     save(next) {
       if (!writable) fail(problem);
-      const candidate = structuredClone(validateState(next, catalogue));
+      const candidate = structuredClone(next);
       if (state.revision >= Number.MAX_SAFE_INTEGER) fail('Planner revision limit reached. Export before continuing.');
+      if (!Number.isSafeInteger(candidate?.revision) || candidate.revision < 0) fail('Invalid planner revision.');
       candidate.revision = state.revision + 1;
-      const encoded = JSON.stringify(candidate);
+      validateState(candidate, catalogue);
+      const encoded = JSON.stringify(portablePlanState(candidate));
       try {
         if (storage.getItem(STORAGE_KEY) !== raw) fail('Planner changed in another tab. Reload before editing; no data was overwritten.');
         // Individual localStorage writes are atomic. Backup failure prevents replacement.
@@ -191,6 +231,12 @@ export function validateLibraryManifest(data) {
       r[0] <= (ranges[i-1]?.[1] ?? 0) || r[1] < r[0])) fail('Invalid stellar identity ranges.');
   const targets = data.target_ids.map(id => ({id}));
   targets.total = Number.isSafeInteger(data.total) ? data.total : targets.length;
+  const previous=data.previous_centre_ids??[];
+  if(!list(previous,1000)||previous.some(id=>!data.target_ids.includes(id)))fail('Invalid previous acquisition references.');
+  targets.previousCentreIds=new Set(previous);
+  const preserved=data.preserved_centre_ids??[];
+  if(!list(preserved,1000)||preserved.some(id=>!targets.previousCentreIds.has(id)))fail('Invalid preserved acquisition references.');
+  targets.preservedCentreIds=new Set(preserved);
   targets.hasPackedTarget = id => {
     const match = typeof id === 'string' && /^HYG:([1-9][0-9]*)$/.exec(id);
     return !!match && ranges.some(([start, end]) => Number(match[1]) >= start && Number(match[1]) <= end);
@@ -221,9 +267,11 @@ export function windowSummary(window,minutes){
  return `${formatDuration(window.duration_minutes*60)} elapsed observing window · ${window.timezone}. ${minutes>window.duration_minutes?'Advisory: target integration exceeds this window. Your goal is unchanged.':'Integration is exposure-only; settling, downloads, darkness and obstruction constraints need separate review.'}`;
 }
 export async function loadPlanContext(api,params){
- const store=createStore(localStorage,validateLibraryManifest(await api('/api/catalogue/v1/manifest')));
+ const catalogue=validateLibraryManifest(await api('/api/catalogue/v1/manifest'));
+ const store=createStore(localStorage,catalogue);
  const state=store.state,plan=state.plans.find(p=>p.id===params.get('plan')),item=plan?.items.find(i=>i.id===params.get('entry'));
  if(!item||params.get('target')&&params.get('target')!==item.target_id)throw Error('The exact plan entry is missing or changed. Return to the plan and choose it again');
+ if(missingPreviousCentre(catalogue,item))throw Error(MISSING_PREVIOUS_CENTRE);
  let site=state.sites.find(s=>s.id===plan.site_id)||null;
  if(!site)try{const data=await api('/api/settings/v1');site=data.config?.sites?.find(s=>s.id===data.config.active_site_id)||null;}catch{}
  const intent=readWindowIntent(plan.id,site);let window=null;
@@ -260,7 +308,7 @@ export function scheduleGaps(schedule){
  if(cursor<end)gaps.push([cursor,end]);return gaps;
 }
 export function intersectIntervals(a,b){const out=[];for(const x of a)for(const y of b){const start=Math.max(x[0],y[0]),end=Math.min(x[1],y[1]);if(end>start)out.push([start,end]);}return out;}
-function continuousIntervals(intervals) {
+export function continuousIntervals(intervals) {
  const merged=[];
  for(const [start,end] of [...intervals].sort((a,b)=>a[0]-b[0])){
   const prior=merged.at(-1);
@@ -268,6 +316,22 @@ function continuousIntervals(intervals) {
   else merged.push([start,end]);
  }
  return merged;
+}
+
+// The calculator emits microseconds, but schedules can store only milliseconds.
+// Merge touching intervals at full precision before rounding either boundary.
+export function scheduleIntervals(rows) {
+ if(!Array.isArray(rows))fail('missing_intervals');
+ function micros(stamp){
+  const millis=Date.parse(stamp);
+  const fraction=stamp?.match(/\.(\d{1,6})(?:Z|\+00:00)$/)?.[1]||'';
+  const value=millis*1000+Number(fraction.padEnd(6,'0').slice(3));
+  if(!Number.isSafeInteger(value)||!/(?:Z|\+00:00)$/.test(stamp))fail('invalid_boundary');
+  return value;
+ }
+ const spans=rows.map(row=>[micros(row.start.utc),micros(row.end.utc)]);
+ if(spans.some(([a,b])=>a>b))fail('reversed_interval');
+ return continuousIntervals(spans).map(([a,b])=>[Math.ceil(a/1000),Math.floor(b/1000)]).filter(([a,b])=>b>a);
 }
 
 // These inputs are the qualified calculator's UTC boundaries in milliseconds.

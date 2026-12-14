@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {altitudeShape as shape, altitudeX, altitudeSolarBands} from '/night-timeline.js';
+import {scheduleIntervals} from '/planner-model.js';
 
 export const instant = Date.parse;
 export const bounds = row => [instant(row.start.utc), instant(row.end.utc)];
@@ -22,12 +23,7 @@ export function planTargetStyles(ids) {
 
 export function coversOpportunity(row, start, end) {
   if (row?.status !== 'calculated' || !row.opportunity) return false;
-  let cursor = start;
-  for (const [a, b] of row.opportunity.intervals.map(bounds).sort((x, y) => x[0] - y[0])) {
-    if (a <= cursor && b > cursor) cursor = b;
-    if (cursor >= end) return true;
-  }
-  return false;
+  return scheduleIntervals(row.opportunity.intervals).some(([a,b])=>a<=start&&end<=b);
 }
 
 export function sampleAltitude(samples, time) {

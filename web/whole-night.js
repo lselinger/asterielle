@@ -2,14 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {altitudeShape as shape,altitudeX,altitudeSolarBands} from '/night-timeline.js';
 import {trajectoryPlot, planTargetStyles, coversOpportunity, obstructionSegments, bounds, sampleAltitude, altitudeProjector, altitudeTicks} from '/celestial-trajectory.js';
-import {formatDuration,SELECTION_KEY,scheduleConflicts,scheduleGaps,reviewAcquisitionWindow,repackSchedule} from '/planner-model.js';
+import {createSmartPreview} from '/smart-preview.js';
+import {formatDuration,SELECTION_KEY,scheduleConflicts,scheduleGaps,reviewAcquisitionWindow,repackSchedule,scheduleIntervals} from '/planner-model.js';
 // Exclusive single-telescope proposed occupancy; astronomy is supplied by visibility.py.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const blockDuration=seconds=>formatDuration(seconds).replaceAll(' min','m').replaceAll(' h','h');
 const utc=ms=>new Date(ms).toISOString(),ms=stamp=>Date.parse(stamp);
 const intervals=rows=>(rows||[]).map(i=>[ms(i.start.utc),ms(i.end.utc)]);
 const seconds=(rows,a,b)=>rows.reduce((n,i)=>n+Math.max(0,Math.min(b,i[1])-Math.max(a,i[0])),0)/1000;
-export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowUI,getConstraints,getGeometry,calculate,openTarget,getCalculationState}){
+export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowUI,getConstraints,getGeometry,calculate,openTarget,getCalculationState,getPlanWriteState,getOptimizationProjection}){
  const host=document.getElementById('whole-night-overview');let planId=null,draft=null,order=[],dirty=false,key='',message='',gesture=null,refreshGraph=()=>{},cursorTime=null,view='compare',zoom=1,adjustmentsOpen=false,selectedEntry=null,fullRange=false,attempt=null;
  try{selectedEntry=localStorage.getItem(SELECTION_KEY);}catch{}
  if(selectedEntry)host.dataset.selectedEntry=selectedEntry;
@@ -19,12 +20,51 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  const name=id=>{const i=getPlan()?.items.find(i=>i.id===id),t=getTarget(i?.target_id);return t?`${t.identifiers?.[0]||t.id} · ${t.name}`:'Target metadata unavailable';};
  function label(instant){return new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||draft?.context.site?.timezone||'UTC',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'shortOffset'}).format(new Date(instant));}
  const inputs=new Map();
+ let optimizationUndo=null;
+ function optimizationSnapshot({saving=false}={}){
+  const write=getPlanWriteState();
+  return {...write,...getOptimizationProjection(),plan:getPlan(),draft,context:context(),
+    draftVersion,gesture:!!gesture,externalPending:write.externalPending||
+      (!saving&&persisting)||!getCalculationState().current};
+ }
+ function markEdited(){
+  draftVersion++;
+  optimizationUndo=null;
+ }
+ const smart=createSmartPreview({
+  snapshot:optimizationSnapshot,inspect:optimizationVisual,targetName:name,exactRange,
+  focusReturn:()=>document.querySelector('[data-smart-optimize]')?.focus({preventScroll:true}),
+  applyDraft(edit){
+   const prior={dirty,order:[...order],inputs:new Map(inputs),attempt,message};
+   draft=edit.draft;
+   inputs.clear();
+   mutate('Optimization applied to the draft. Save schedule to keep it.',{edit,prior});
+  },
+ });
+ function undoOptimization(){
+  const undo=optimizationUndo;
+  if(!undo)return;
+  try{draft=undo.edit.undo(optimizationSnapshot());}
+  catch{
+   optimizationUndo=null;
+   message='The plan or observing limits changed. The newer draft was kept.';
+   render();
+   return;
+  }
+  draftVersion++;
+  optimizationUndo=null;
+  ({dirty,order,attempt,message}=undo.prior);
+  inputs.clear();
+  for(const [id,value] of undo.prior.inputs)inputs.set(id,value);
+  render();
+  document.querySelector('[data-smart-optimize]')?.focus({preventScroll:true});
+ }
  function exactTime(instant){
   return new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||'UTC',month:'short',day:'numeric',
    hour:'2-digit',minute:'2-digit',second:'2-digit',...(instant%1000?{fractionalSecondDigits:3}:{}),
    hourCycle:'h23',timeZoneName:'shortOffset'}).format(instant);
  }
- const exactRange=([a,b])=>exactTime(a)+' → '+exactTime(b);
+ function exactRange([a,b]){return exactTime(a)+' → '+exactTime(b);}
  const issueNames={window:'Observing window',darkness:'Astronomical darkness (Sun ≤ −18°)',
   altitude:'Minimum altitude and selected directions',skyline:'Known skyline clearance',opportunity:'Calculated usable interval'};
  function windowReview(id,a,b){
@@ -33,10 +73,10 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   const item=getPlan()?.items.find(entry=>entry.id===id),row=getGeometry()?.get(item?.target_id);
   const darkness=getCalculationState().darknessIntervals,knownSkyline=row?.opportunity?.clearance&&row.opportunity.clearance!=='unknown';
   const review=reviewAcquisitionWindow(draft,id,a,b,{
-   opportunity:row?.opportunity?intervals(row.opportunity.intervals):null,
-   visibility:row?.status==='calculated'?intervals(row.intervals):null,
-   darkness:darkness?intervals(darkness):null,
-   skyline:knownSkyline?intervals(row.obstruction.intervals.filter(i=>i.state==='clear')):null,
+   opportunity:row?.opportunity?scheduleIntervals(row.opportunity.intervals):null,
+   visibility:row?.status==='calculated'?scheduleIntervals(row.intervals):null,
+   darkness:darkness?scheduleIntervals(darkness):null,
+   skyline:knownSkyline?scheduleIntervals(row.obstruction.intervals.filter(i=>i.state==='clear')):null,
   });
   function describe(issue){
    if(issue.kind==='overlap')return 'Overlaps '+issue.blocks.map(block=>name(block.entry_id)+' ('+exactRange([ms(block.start_utc),ms(block.end_utc)])+')').join(', ')+'.';
@@ -67,13 +107,15 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
    const {start,end}=result.proposal;
    const preview=node('p','Suggested '+exactRange([start,end])+'. '+result.change+result.impact+(result.unknownSkyline?' Skyline clearance unknown.':''));
    preview.dataset.smartSuggestion='';host.append(preview);
-   const accept=node('button','SMART Correct');accept.type='button';accept.dataset.smartCorrect='';
+   const accept=node('button','SMART Correct');accept.type='button';accept.dataset.smartCorrect='';accept.className='primary-action';
    accept.onclick=()=>{if(accept.isConnected)apply(start,end);};host.append(accept);
   }else if(result.noCorrection)host.append(node('p',result.noCorrection));
   const detail=result.details||[];
   if(detail.length){const info=node('details');info.append(node('summary','Calculation details'),...detail.map(value=>node('p',value)));host.append(info);}
  }
- function mutate(notice){attempt=null;dirty=true;message=notice;render();}
+ function mutate(notice,undo=null){
+  markEdited();optimizationUndo=undo;attempt=null;dirty=true;message=notice;render();
+ }
  function block(id){return draft?.blocks.find(b=>b.entry_id===id);}
  function rejectAllocation(reason,proposed=null){
   message=reason;attempt=proposed;
@@ -145,8 +187,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   if(!gesture||event.pointerId!==gesture.id)return;event.preventDefault();
   const g=gesture;if(!g.active&&Math.hypot(event.clientX-g.x,event.clientY-g.y)<g.threshold)return;g.active=true;
   const snap=(event.altKey?1:5)*60000,delta=Math.round((event.clientX-g.x)/g.width*(ms(draft.context.end_utc)-ms(draft.context.start_utc))/snap)*snap;
-  const [start,end]=shifted(g.start,g.end,delta,g.edge),b=block(g.entry);b.start_utc=utc(start);b.end_utc=utc(end);dirty=g.wasDirty||start!==g.start||end!==g.end;refreshGraph();
-  const status=host.querySelector('#whole-status');if(status){status.hidden=false;status.textContent=gestureMessage(g.entry);}
+  const [start,end]=shifted(g.start,g.end,delta,g.edge),b=block(g.entry);b.start_utc=utc(start);b.end_utc=utc(end);dirty=g.wasDirty||start!==g.start||end!==g.end;markEdited();refreshGraph();updateDraftState();
  });
  function finishGesture(type){
   const g=gesture;if(!g)return;gesture=null;
@@ -187,42 +228,88 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  let styleFor=planTargetStyles([]);
  function targetStyle(id){return styleFor(getPlan().items.find(item=>item.id===id)?.target_id||id);}
  function conflictRanges(){return scheduleConflicts(draft).filter(e=>e.kind==='overlap').map(e=>{const [a,b]=e.entries.map(block);return {a:Math.max(ms(a.start_utc),ms(b.start_utc)),b:Math.min(ms(a.end_utc),ms(b.end_utc)),entries:e.entries};});}
- function combinedChart(a,z,solar,button){
+ function combinedChart(a,z,solar,button,preview=null){
+  const editable=!preview, prefix=editable?'whole':'smart-preview';
+  const schedule=()=>preview||draft;
+  const allocationFor=id=>schedule().blocks.find(b=>b.entry_id===id);
+  const bound=()=>!!preview||matches();
   const legend=node('div',undefined,'whole-curve-legend');legend.setAttribute('aria-label','Target curves; select a target to edit');
   const plot=trajectoryPlot({start:a,end:z,timezone:getSite()?.timezone||'UTC',solar,minimum:getConstraints().minimum_altitude,title:'Calculated altitude and proposed acquisition windows',fullRange});
   const {svg,x}=plot;svg.classList.add('whole-altitude-chart');svg.setAttribute('tabindex',0);svg.setAttribute('role','group');
   const windows=shape('g',{'aria-hidden':'true'});svg.append(windows);
   const defs=shape('defs'),conflicts=shape('g',{'aria-label':'Scheduled-time conflicts'}),curves=plot.layer(),highlights=plot.layer();svg.append(defs,conflicts,curves,highlights);
-  const refs=new Map(),geometry=getGeometry(),readout=node('div',undefined,'whole-chart-readout');readout.id='whole-chart-details';svg.setAttribute('aria-describedby',readout.id);
+  const refs=new Map(),geometry=getGeometry(),readout=node('div',undefined,'whole-chart-readout');readout.id=prefix+'-chart-details';svg.setAttribute('aria-describedby',readout.id);
   const crosshair=shape('line',{y1:28,y2:240,class:'whole-crosshair',visibility:'hidden'});svg.append(crosshair);
-  for(const id of order){const item=getPlan().items.find(i=>i.id===id),r=geometry?.get(item?.target_id),style=targetStyle(id),allocation=block(id);
-   const key=button((getTarget(item.target_id)?.name||name(id)),()=>inspect(id));key.className='whole-curve-key';key.dataset.curveLegend=id;key.style.setProperty('--target-color',style.color);key.setAttribute('aria-label',`Open individual altitude editor: ${name(id)}; ${allocation?'scheduled':'unscheduled'}`);
+  for(const id of order){const item=getPlan().items.find(i=>i.id===id),r=geometry?.get(item?.target_id),style=targetStyle(id),allocation=allocationFor(id);
+   const key=editable?button((getTarget(item.target_id)?.name||name(id)),()=>inspect(id)):node('span',name(id));key.className='whole-curve-key';key.dataset.curveLegend=id;key.style.setProperty('--target-color',style.color);key.setAttribute('aria-label',`Open individual altitude editor: ${name(id)}; ${allocation?'scheduled':'unscheduled'}`);
    const swatch=shape('svg',{viewBox:'0 0 32 10','aria-hidden':'true'});swatch.append(shape('line',{x1:1,x2:31,y1:5,y2:5,stroke:style.color,'stroke-width':3,'stroke-dasharray':style.dash}));key.prepend(swatch);legend.append(key);
    if(r?.status!=='calculated'||!r.samples?.length){key.append(node('small',r?' · '+r.status.replaceAll('_',' '):' · calculating'));continue;}
-   const curve=plot.curve(r,item.target_id,{stroke:style.color,'stroke-dasharray':style.dash,tabindex:0,role:'button','data-curve-entry':id,'aria-label':`${name(id)} altitude curve; Enter opens individual editor`});
+   const curve=plot.curve(r,item.target_id,{stroke:style.color,'stroke-dasharray':style.dash,tabindex:editable?0:-1,role:editable?'button':'img','data-curve-entry':id,'aria-label':name(id)+' altitude curve'+(editable?'; Enter opens individual editor':'')});
    const points=curve.getAttribute('points');
    if(r.samples.every(sample=>sample.altitude_degrees<0))key.append(node('small',' · Below horizon'));
    curves.append(obstructionSegments(plot,r,a,z));
-   if(selectedEntry===id)curve.classList.add('trajectory-focus');const title=shape('title');title.textContent=name(id)+' · calculated catalogue position';curve.append(title);curves.append(curve);curve.addEventListener('click',()=>inspect(id));curve.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();inspect(id);}});
-   const clip=shape('clipPath',{id:'whole-allocation-'+id}),rect=shape('rect',{y:28,height:212});clip.append(rect);defs.append(clip);
-   const active=shape('polyline',{points,fill:'none',stroke:style.color,'clip-path':`url(#whole-allocation-${id})`,class:'whole-allocated-curve','data-allocated-curve':id});highlights.append(active);refs.set(id,{curve,rect,active,key});
+   if(selectedEntry===id)curve.classList.add('trajectory-focus');const title=shape('title');title.textContent=name(id)+' · calculated catalogue position';curve.append(title);curves.append(curve);if(editable){curve.addEventListener('click',()=>inspect(id));curve.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();inspect(id);}});}
+   const clip=shape('clipPath',{id:prefix+'-allocation-'+id}),rect=shape('rect',{y:28,height:212});clip.append(rect);defs.append(clip);
+   const active=shape('polyline',{points,fill:'none',stroke:style.color,'clip-path':`url(#${prefix}-allocation-${id})`,class:'whole-allocated-curve','data-allocated-curve':id});highlights.append(active);refs.set(id,{curve,rect,active,key});
   }
   function describe(instant){const valid=[...refs.keys()].map(id=>{const r=geometry.get(getPlan().items.find(i=>i.id===id).target_id),sample=r.samples.reduce((best,s)=>Math.abs(ms(s.utc)-instant)<Math.abs(ms(best.utc)-instant)?s:best);return {id,sample};}).sort((a,b)=>b.sample.altitude_degrees-a.sample.altitude_degrees);
    if(!valid.length){readout.textContent='Altitude curves appear after site/time calculation. No telescope time is allocated automatically.';return;}
-   const time=ms(valid[0].sample.utc);cursorTime=time;crosshair.setAttribute('x1',x(time));crosshair.setAttribute('x2',x(time));crosshair.setAttribute('visibility','visible');readout.replaceChildren(node('strong',`${label(time)} · calculated sample`));
+   const time=ms(valid[0].sample.utc);if(editable)cursorTime=time;crosshair.setAttribute('x1',x(time));crosshair.setAttribute('x2',x(time));crosshair.setAttribute('visibility','visible');readout.replaceChildren(node('strong',`${label(time)} · calculated sample`));
    const values=node('span',valid.map(({id,sample})=>`${name(id)}: ${sample.altitude_degrees.toFixed(1)}°`).join(' · '));readout.append(values);
-   const occupied=matches()?draft.blocks.filter(b=>ms(b.start_utc)<=time&&ms(b.end_utc)>time):[];readout.append(node('span',!matches()?'Schedule context needs review':occupied.length>1?'Scheduled conflict: '+occupied.map(b=>name(b.entry_id)).join(' + '):occupied.length?'Telescope assigned to '+name(occupied[0].entry_id):'Telescope idle · no time assigned at this instant'));
+   const occupied=bound()?schedule().blocks.filter(b=>ms(b.start_utc)<=time&&ms(b.end_utc)>time):[];readout.append(node('span',!bound()?'Schedule context needs review':occupied.length>1?'Scheduled conflict: '+occupied.map(b=>name(b.entry_id)).join(' + '):occupied.length?'Telescope assigned to '+name(occupied[0].entry_id):'Telescope idle · no time assigned at this instant'));
   }
   svg.addEventListener('pointermove',event=>{const r=svg.getBoundingClientRect();describe(a+Math.max(0,Math.min(1,((event.clientX-r.left)/r.width*900-58)/820))*(z-a));});
   svg.addEventListener('pointerdown',event=>{const r=svg.getBoundingClientRect();describe(a+Math.max(0,Math.min(1,((event.clientX-r.left)/r.width*900-58)/820))*(z-a));});
   svg.addEventListener('keydown',event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();const first=refs.keys().next().value;if(!first)return;const samples=geometry.get(getPlan().items.find(i=>i.id===first).target_id).samples;let index=samples.reduce((best,s,i)=>Math.abs(ms(s.utc)-(cursorTime??a))<Math.abs(ms(samples[best].utc)-(cursorTime??a))?i:best,0);index=Math.max(0,Math.min(samples.length-1,index+(event.key==='ArrowRight'?1:-1)*(event.shiftKey?3:1)));describe(ms(samples[index].utc));});
-  const sync=()=>{windows.replaceChildren();if(attempt){
+  const sync=()=>{windows.replaceChildren();if(editable&&attempt){
    const lo=Math.max(a,attempt.start),hi=Math.min(z,attempt.end);
    if(hi>lo){const rejected=shape('rect',{x:x(lo),y:28,width:x(hi)-x(lo),height:212,class:'whole-conflict-band','data-rejected-window':''});const title=shape('title');title.textContent=message;rejected.append(title);windows.append(rejected);}
-  }if(matches())for(const b of draft.blocks){const lo=Math.max(a,ms(b.start_utc)),hi=Math.min(z,ms(b.end_utc));if(hi<=lo)continue;const color=targetStyle(b.entry_id).color;windows.append(shape('rect',{x:x(lo),y:28,width:x(hi)-x(lo),height:212,fill:color,opacity:.13}),...([lo,hi].map(t=>shape('line',{x1:x(t),x2:x(t),y1:28,y2:240,stroke:color,opacity:.7}))));}conflicts.replaceChildren();if(matches())for(const interval of conflictRanges()){const start=Math.max(a,interval.a),end=Math.min(z,interval.b);if(end<=start)continue;const rect=shape('rect',{x:x(start),y:28,width:x(end)-x(start),height:212,class:'whole-conflict-band','data-conflict-start':utc(interval.a),'data-conflict-end':utc(interval.b)});const title=shape('title');title.textContent=`Scheduled conflict ${label(interval.a)} → ${label(interval.b)}: ${interval.entries.map(name).join(' / ')}`;rect.append(title);conflicts.append(rect);}
-   for(const [id,ref]of refs){const b=matches()?block(id):null;ref.curve.classList.toggle('is-scheduled',!!b);ref.active.setAttribute('visibility',b?'visible':'hidden');if(b){const start=Math.max(a,ms(b.start_utc)),end=Math.min(z,ms(b.end_utc));ref.rect.setAttribute('x',x(start));ref.rect.setAttribute('width',Math.max(0,x(end)-x(start)));}ref.key.dataset.scheduled=String(!!b);}
+  }if(bound())for(const b of schedule().blocks){const lo=Math.max(a,ms(b.start_utc)),hi=Math.min(z,ms(b.end_utc));if(hi<=lo)continue;const color=targetStyle(b.entry_id).color;windows.append(shape('rect',{x:x(lo),y:28,width:x(hi)-x(lo),height:212,fill:color,opacity:.13}),...([lo,hi].map(t=>shape('line',{x1:x(t),x2:x(t),y1:28,y2:240,stroke:color,opacity:.7}))));}conflicts.replaceChildren();if(editable&&matches())for(const interval of conflictRanges()){const start=Math.max(a,interval.a),end=Math.min(z,interval.b);if(end<=start)continue;const rect=shape('rect',{x:x(start),y:28,width:x(end)-x(start),height:212,class:'whole-conflict-band','data-conflict-start':utc(interval.a),'data-conflict-end':utc(interval.b)});const title=shape('title');title.textContent=`Scheduled conflict ${label(interval.a)} → ${label(interval.b)}: ${interval.entries.map(name).join(' / ')}`;rect.append(title);conflicts.append(rect);}
+   for(const [id,ref]of refs){const b=bound()?allocationFor(id):null;ref.curve.classList.toggle('is-scheduled',!!b);ref.active.setAttribute('visibility',b?'visible':'hidden');if(b){const start=Math.max(a,ms(b.start_utc)),end=Math.min(z,ms(b.end_utc));ref.rect.setAttribute('x',x(start));ref.rect.setAttribute('width',Math.max(0,x(end)-x(start)));}ref.key.dataset.scheduled=String(!!b);}
    describe(cursorTime!==null&&cursorTime>=a&&cursorTime<=z?cursorTime:a);
   };sync();return {legend,svg,readout,sync};
+ }
+ // Reuse the trajectory plot and lane scale without binding editing gestures.
+ function optimizationVisual(before,after){
+  const [a,z]=[ms(after.context.start_utc),ms(after.context.end_utc)];
+  const chart=combinedChart(a,z,solarForWindow(),null,after);
+  const visual=node('section',undefined,'smart-visual');
+  const strip=node('div',undefined,'smart-visual-rail whole-scroll');
+  strip.tabIndex=0;
+  strip.setAttribute('role','region');
+  strip.setAttribute('aria-label','Optimization trajectory and acquisition timeline');
+  chart.svg.setAttribute('aria-label','Celestial Trajectory with proposed acquisition windows');
+  const canvas=node('div',undefined,'whole-canvas');
+  const lanes=node('div',undefined,'whole-schedule-rows smart-lanes');
+  const left=58/900*100,right=22/900*100;
+  lanes.style.marginLeft=left+'%';lanes.style.marginRight=right+'%';
+  const indexed=schedule=>new Map(schedule.blocks.map(b=>[b.entry_id,b]));
+  const old=indexed(before),next=indexed(after);
+  for(const id of order){
+   const lane=node('div',undefined,'whole-lane smart-lane');
+   lane.style.setProperty('--target-color',targetStyle(id).color);
+   const legend=node('span',getTarget(getPlan().items.find(i=>i.id===id).target_id)?.identifiers?.[0]||name(id),'desk-lane-label');
+   legend.title=name(id);
+   lane.append(legend);
+   const pretty=b=>b?exactRange([ms(b.start_utc),ms(b.end_utc)]):'Unscheduled';
+   lane.setAttribute('role','img');
+   lane.setAttribute('aria-label',name(id)+'. Draft: '+pretty(old.get(id))+'. Proposed: '+pretty(next.get(id)));
+   for(const [index,b] of [old.get(id),next.get(id)].entries()){
+    if(!b)continue;
+    const start=Math.max(a,ms(b.start_utc)),end=Math.min(z,ms(b.end_utc));
+    if(end<=start)continue;
+    const bar=node('span',undefined,index?'smart-lane-next':'smart-lane-prior');
+    bar.style.left=((start-a)/(z-a)*100)+'%';
+    bar.style.width=((end-start)/(z-a)*100)+'%';
+    bar.title=(index?'Proposed: ':'Current draft: ')+pretty(b);
+    lane.append(bar);
+   }
+   lanes.append(lane);
+  }
+  canvas.append(chart.svg,lanes);
+  strip.append(canvas);
+  visual.append(node('h3','Celestial Trajectory'),node('p','Outlined blocks show the current draft. Solid blocks and shaded chart windows show the proposal.','small muted'),strip,chart.readout);
+  return visual;
  }
  // The itinerary is a projection of the same draft blocks and backend samples.
  function itineraryChart(a,z,solar,button){
@@ -263,11 +350,44 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  }
  function allocationIssues(){
   return (draft?.blocks||[]).flatMap(b=>{
-   const item=getPlan()?.items.find(i=>i.id===b.entry_id),row=getGeometry()?.get(item?.target_id);
    const start=ms(b.start_utc),end=ms(b.end_utc);
-   if(!coversOpportunity(row,start,end))return [name(b.entry_id)+': '+windowReview(b.entry_id,start,end).message];
+   const review=windowReview(b.entry_id,start,end);
+   if(!review.valid)return [name(b.entry_id)+': '+review.message];
    return [];
   });
+ }
+ let persisting=false,draftVersion=0;
+ function updateDraftState(){
+  document.dispatchEvent(new CustomEvent('asterielle:schedule-draft',{detail:dirty}));
+ }
+ function discardDraft(){
+  if(gesture)finishGesture('pointercancel');
+  markEdited();inputs.clear();dirty=false;planId=null;key='';sync();updateDraftState();
+ }
+ async function persistDraft(){
+  if(gesture)finishGesture('pointercancel');
+  if(!dirty)return {ok:true};
+  if(persisting)return {ok:false,message:'A schedule save is already in progress.'};
+  const invalid=!draft||!matches()?'Review the observing site and window before saving.':
+    scheduleConflicts(draft).length?'Resolve overlapping windows before saving.':allocationIssues()[0];
+  if(invalid)return {ok:false,message:invalid,review:true};
+  const chronological=[...order].sort((a,b)=>{
+   const x=block(a),y=block(b);
+   return x&&y?ms(x.start_utc)-ms(y.start_utc):x?-1:y?1:0;
+  });
+  const version=draftVersion;
+  const undo=optimizationUndo, expectedPlan=planId;
+  persisting=true;
+  try {
+   if(!await saveSchedule(structuredClone(draft),chronological,expectedPlan,()=>{
+    if(version!==draftVersion||!matches()||allocationIssues().length)
+     throw Error('The draft or observing limits changed while saving. Review it and save again.');
+    if(undo)undo.edit.validateForSave(optimizationSnapshot({saving:true}));
+   }))return {ok:false,message:'The schedule could not be saved. '+(document.getElementById('planner-status')?.firstChild?.textContent||'Review the current plan and try again.')};
+  } finally {persisting=false;}
+  if(draftVersion!==version)return {ok:false,message:'The earlier schedule saved. Review the newer edits before leaving.'};
+  optimizationUndo=null;dirty=false;key='';message='Schedule saved locally.';sync();updateDraftState();
+  return {ok:true};
  }
  function allocationHeadline(errors=scheduleConflicts(draft)){
   const unscheduled=getPlan().items.length-draft.blocks.length;
@@ -316,9 +436,23 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   }else sky.append(node('p','Lunar samples unavailable','small muted'));
   const check=panel('Plan check','✓');
   const readiness=node('strong',calculation.current?'Checking allocations…':'Awaiting visibility calculation');
-  readiness.id='desk-readiness';check.append(readiness,node('small','Planning geometry only · weather and equipment readiness unverified','muted'));
+  readiness.id='desk-readiness';readiness.setAttribute('role','status');
+  const actions=node('div',undefined,'smart-check-actions');
+  const launch=node('button','SMART Optimize','primary-action');
+  launch.type='button';launch.dataset.smartOptimize='';
+  launch.setAttribute('aria-haspopup','dialog');
+  launch.disabled=!plan.items.length||!draft||!matches()||!calculation.current||getPlanWriteState().externalPending;
+  launch.onclick=()=>{if(!gesture&&!persisting)smart.open();};
+  actions.append(launch);
+  if(optimizationUndo){
+   const undo=node('button','Undo Optimization');
+   undo.type='button';undo.dataset.smartUndo='';undo.onclick=undoOptimization;
+   actions.append(undo);
+  }
+  check.append(readiness,actions,node('small','Planning geometry only · weather and equipment readiness unverified','muted'));
  }
  function render(){
+  smart.invalidate();
   const plan=getPlan();host.hidden=!plan;if(!plan)return;styleFor=planTargetStyles(plan.items.map(item=>item.target_id));refreshGraph=()=>{};const focused=document.activeElement?.dataset?.scheduleFocus,focusEntry=document.activeElement?.closest('.whole-entry')?.dataset.wholeEntry;
   const metrics=document.getElementById('desk-metrics'), actionsDock=document.getElementById('desk-schedule-actions');
   const editor=document.getElementById('desk-schedule-editor'), editorBody=editor?.querySelector('.desk-schedule-content');
@@ -328,6 +462,8 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   const summary=node('div',undefined,'whole-summary'),status=node('p',message,'small');
   status.id='whole-status';status.setAttribute('role','status');status.hidden=!message||message.startsWith('Saved proposed schedule')||message.startsWith('Proposed schedule saved');
   (metrics||host).append(summary);
+  const gestureFeedback=node('p','', 'whole-gesture-feedback small');
+  gestureFeedback.setAttribute('role','status');
   const mobileTarget=node('p',undefined,'desk-mobile-target');host.append(mobileTarget);
   const calculation=getCalculationState();
   if(calculation.error||(!calculation.current&&plan.items.length)){
@@ -360,8 +496,12 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   const rangeToggle=button(fullRange?'−90–90°':'0–90°',()=>{fullRange=!fullRange;render();host.querySelector('[data-altitude-range]')?.focus({preventScroll:true});});
   rangeToggle.dataset.altitudeRange='';rangeToggle.setAttribute('aria-label','Full altitude range');rangeToggle.setAttribute('aria-pressed',String(fullRange));views.append(rangeToggle);
   const calculateButton=button(calculation.busy?'Updating observing windows…':'Refresh observing windows',calculate,!ctx||!plan.items.length||!getCalculationState().ready||getCalculationState().busy);calculateButton.dataset.wholeCalculate='';
-  const save=button('Save schedule',async()=>{if(!draft||!matches()||scheduleConflicts(draft).length||allocationIssues().length)return;const chronological=[...order].sort((a,b)=>{const x=block(a),y=block(b);return x&&y?ms(x.start_utc)-ms(y.start_utc):x?-1:y?1:0;});if(await saveSchedule(structuredClone(draft),chronological)){dirty=false;key='';message='Proposed schedule saved locally. No execution.';sync();}},!dirty||!matches()||errors.length>0);save.dataset.scheduleSave='';save.dataset.scheduleFocus='save';
-  const discard=button('Discard schedule edits',()=>{dirty=false;planId=null;key='';message='Draft discarded; saved plan restored.';sync();},!dirty);
+  const save=button('Save schedule',async()=>{
+   save.disabled=true;
+   const outcome=await persistDraft();
+   if(!outcome.ok){message=outcome.message;render();}
+  },!dirty||!matches()||errors.length>0);save.dataset.scheduleSave='';save.dataset.scheduleFocus='save';
+  const discard=button('Discard schedule edits',discardDraft,!dirty);
   const rebase=button(draft?'Review current context & shift blocks':'Use current availability',()=>{if(!ctx)return;if(draft){const shift=ms(ctx.start_utc)-ms(draft.context.start_utc);draft.blocks.forEach(b=>{b.start_utc=utc(ms(b.start_utc)+shift);b.end_utc=utc(ms(b.end_utc)+shift);});draft.context=structuredClone(ctx);}else draft={version:1,context:structuredClone(ctx),blocks:[]};mutate('Current site/availability adopted in the draft. Blocks shifted by start-time difference, durations unchanged; recalculate and review warnings.');},!ctx||matches());rebase.dataset.scheduleContext='';
   actions.append(save,calculateButton);(actionsDock||toolbar).append(actions);const options=node('details',undefined,'whole-options');options.open=!!draft&&!matches();options.append(node('summary','Schedule options · discard / review context'));const optionActions=node('div',undefined,'button-row');optionActions.append(discard,rebase);options.append(optionActions);
   if(bound){const axisContext=ctx||draft.context,a=ms(axisContext.start_utc),z=ms(axisContext.end_utc),range=z-a,rail=node('div',undefined,'whole-scroll'),canvas=node('div',undefined,'whole-canvas'),rows=node('div',undefined,'whole-schedule-rows');
@@ -379,18 +519,17 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
     const paint=()=>{bar.style.left=((ms(b.start_utc)-a)/range*100)+'%';bar.style.width=((ms(b.end_utc)-ms(b.start_utc))/range*100)+'%';const text=bar.querySelector('small');if(text)text.textContent=new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.start_utc))+'–'+new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.end_utc));};paint();bar.title=name(id);const text=node('span',blockDuration((ms(b.end_utc)-ms(b.start_utc))/1000),'desk-block-length'),time=node('small',new Intl.DateTimeFormat('en',{timeZone:draft.context.site?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.start_utc))+'–'+new Intl.DateTimeFormat('en',{timeZone:draft.context.site?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(b.end_utc)));bar.append(text,time);
     for(const edge of ['start','end']){const handle=node('button',edge==='start'?'‹':'›');handle.type='button';handle.className='whole-edge '+edge;handle.dataset.edge=edge;handle.setAttribute('aria-label',`Resize ${edge} of ${name(id)}; arrow keys one minute, Shift fifteen`);bar.append(handle);}
     lane.append(bar);rows.append(lane);
-   }if(view==='schedule'){const adjustments=node('details',undefined,'whole-adjustments');adjustments.open=adjustmentsOpen;adjustments.append(node('summary','Adjust blocks directly · drag / resize'));adjustments.append(rows);adjustments.addEventListener('toggle',()=>{adjustmentsOpen=adjustments.open;});canvas.append(adjustments);}else canvas.append(rows);rail.append(canvas);if(view==='compare')host.append(chart.legend);host.append(rail);host.append(chart.readout);if(view==='schedule')host.append(chart.legend);
+   }if(view==='schedule'){const adjustments=node('details',undefined,'whole-adjustments');adjustments.open=adjustmentsOpen;adjustments.append(node('summary','Adjust blocks directly · drag / resize'));adjustments.append(rows);adjustments.addEventListener('toggle',()=>{adjustmentsOpen=adjustments.open;});canvas.append(adjustments);}else canvas.append(rows);rail.append(canvas);if(view==='compare')host.append(chart.legend);host.append(gestureFeedback,rail);host.append(review,chart.readout);if(view==='schedule')host.append(chart.legend);
    const chartHelp=node('p',(view==='schedule'?'Drag columns to move; drag edge grips to resize. Snap: 5 min, Alt: 1 min. Click for individual details. Gaps are idle. ':'Thin/dashed curves compare every target; thick sections show assigned time. ')+(solar?'Shading: daylight · civil · nautical · astronomical twilight · darkness.':'Solar context unavailable; no day/night assumed.')+' Crossing curves are normal; red time bands mean a scheduling conflict. Dashed horizontal line is minimum altitude. Point or focus for details; tap/Enter opens a target. Swipe horizontally on narrow screens.','small whole-chart-help');const help=node('details');help.className='whole-help';help.append(node('summary','Reading and editing the chart'),chartHelp);host.append(help);
    if(view==='schedule'){
     const unassigned=order.filter(id=>!block(id));const welcome=node('div',undefined,'whole-unscheduled-targets');
     welcome.append(node('strong',allocationHeadline(errors)));
     if(!draft.blocks.length)welcome.append(node('p','No telescope time is assigned. Compare Altitudes to explore the night, or select a target below and apply an observing block.','small'));
     welcome.append(node('p','Drag to move · drag edge grips to resize · click for details. Swipe the time axis or empty sky to scroll. Adjust times provides precise fields, including narrow columns.','small'));
-    for(const id of unassigned){const b=button(name(id)+' · Allocate time',()=>inspect(id));b.dataset.allocateEntry=id;welcome.append(b);}host.insertBefore(welcome,rail);if(errors.length)host.insertBefore(review,rail);
+    for(const id of unassigned){const b=button(name(id)+' · Allocate time',()=>inspect(id));b.dataset.allocateEntry=id;welcome.append(b);}host.insertBefore(welcome,rail);
    }
    refreshGraph=()=>{chart.sync();if(view==='schedule'){const updated=itineraryChart(a,z,solar,button);canvas.querySelector('.whole-itinerary-chart')?.replaceWith(updated.svg);chart.legend.replaceChildren(...updated.legend.childNodes);chart.readout.replaceWith(updated.readout);chart.readout=updated.readout;}const errors=scheduleConflicts(draft),bad=new Set(errors.flatMap(e=>e.entries));host.querySelectorAll('[data-block]').forEach(bar=>bar.classList.toggle('conflict',bad.has(bar.dataset.block)));conflictLayer.replaceChildren();if(matches())for(const interval of conflictRanges()){const band=node('span',undefined,'whole-occupancy-conflict');band.style.left=((interval.a-a)/range*100)+'%';band.style.width=((interval.b-interval.a)/range*100)+'%';band.title=`Conflict ${label(interval.a)} → ${label(interval.b)}`;conflictLayer.append(band);}host.querySelectorAll('[data-occupied-entry]').forEach(part=>{const b=block(part.dataset.occupiedEntry);if(b){part.style.left=((ms(b.start_utc)-a)/range*100)+'%';part.style.width=((ms(b.end_utc)-ms(b.start_utc))/range*100)+'%';}});};
    const draw=refreshGraph;refreshGraph=()=>{draw();const failures=scheduleConflicts(draft);const headline=host.querySelector('.whole-unscheduled-targets>strong');if(headline)headline.textContent=allocationHeadline(failures);review.textContent=scheduleReview(failures);review.classList.toggle('warning',failures.length>0);const issues=allocationIssues();if(issues.length){review.textContent+=' '+issues.join(' ');review.classList.add('warning');}review.hidden=!failures.length&&!issues.length&&!!draft.blocks.length;save.disabled=!dirty||!matches()||failures.length>0||issues.length>0;
-    if(failures.length||issues.length)host.insertBefore(review,rail);
     const readiness=document.getElementById('desk-readiness');
     if(readiness){readiness.textContent=failures.length||issues.length?'Review schedule warnings':!matches()?'Site or window needs review':!calculation.current?'Awaiting visibility calculation':!draft.blocks.length?'No windows allocated':`${draft.blocks.length} ${draft.blocks.length===1?'window':'windows'} within calculated opportunity`;readiness.classList.toggle('warning',!!(failures.length||issues.length));}
     const mobileId=selectedEntry||order[0];
@@ -415,7 +554,11 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
      if(!gesture?.active)continue;
      const offset=editorBody?.querySelector(`[data-block-start="${b.entry_id}"]`),duration=editorBody?.querySelector(`[data-block-duration="${b.entry_id}"]`);if(offset)offset.value=(start-a)/60000;if(duration)duration.value=(end-start)/60000;
     }
-    if(gesture?.active)chart.readout.textContent=gestureMessage(gesture.entry);
+    const warning=failures.length?'Time conflict':issues.length?'Observing opportunity needs review':'';
+    gestureFeedback.textContent=gesture?.active
+      ? (warning ? warning+' · ' : '')+gestureMessage(gesture.entry)
+      : warning ? warning+' · See details below the timeline.' : '';
+    gestureFeedback.classList.toggle('warning',!!warning);
     const gapText=host.querySelector('.whole-gaps');if(gapText)gapText.textContent='Unallocated: '+scheduleGaps(draft).map(([start,end])=>`${label(start)} → ${label(end)} (${formatDuration((end-start)/1000)})`).join(' · ');
    };
    const gaps=scheduleGaps(draft);(editorBody||host).append(node('p',`Unallocated: ${gaps.length?gaps.map(([start,end])=>`${label(start)} → ${label(end)} (${formatDuration((end-start)/1000)})`).join(' · '):'none'}`,'small whole-gaps'));
@@ -482,12 +625,12 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
    const restored=editorBody?.querySelector(`[data-schedule-focus="${focused}"]`)||host.querySelector(`[data-schedule-focus="${focused}"]`);
    (restored&&!restored.disabled?restored:editorBody?.querySelector(`[data-inspect-entry="${focusEntry}"]`))?.focus({preventScroll:true});
   }
-  refreshGraph();
+  refreshGraph();updateDraftState();
 
  }
- function sync(){const plan=getPlan(),ctx=context();if(!plan){host.hidden=true;planId=null;gesture=null;return;}
+ function sync(){const plan=getPlan(),ctx=context();if(!plan){host.hidden=true;planId=null;gesture=null;markEdited();smart.invalidate();return;}
   const next=JSON.stringify([plan,ctx,getCalculationState(),windowUI.snapshot().solar,getGeometry()?[...getGeometry()].map(([id,r])=>[id,r]):null]);if(next===key){refreshGraph();return;}key=next;
-  if(planId!==plan.id){inputs.clear();gesture=null;planId=plan.id;draft=plan.schedule?structuredClone(plan.schedule):ctx?{version:1,context:structuredClone(ctx),blocks:[]}:null;order=plan.items.map(i=>i.id);dirty=false;message=plan.schedule?'Saved proposed schedule.':'Targets stay unscheduled until you allocate them.';}
+  if(planId!==plan.id){markEdited();inputs.clear();gesture=null;planId=plan.id;draft=plan.schedule?structuredClone(plan.schedule):ctx?{version:1,context:structuredClone(ctx),blocks:[]}:null;order=plan.items.map(i=>i.id);dirty=false;message=plan.schedule?'Saved proposed schedule.':'Targets stay unscheduled until you allocate them.';}
   else{if(ctx&&!plan.schedule&&!dirty&&!draft?.blocks.length)draft={version:1,context:structuredClone(ctx),blocks:[]};if(!draft&&ctx&&!plan.schedule)draft={version:1,context:structuredClone(ctx),blocks:[]};const ids=plan.items.map(i=>i.id);order=order.filter(id=>ids.includes(id));for(const id of ids)if(!order.includes(id))order.push(id);if(draft)draft.blocks=draft.blocks.filter(b=>ids.includes(b.entry_id));if(!dirty&&plan.schedule){draft=structuredClone(plan.schedule);order=ids;}}
   // No old allocations remain to reconcile. Adopt current context without losing
   // explicit removals, dirty state, saved-plan identity or integration goals.
@@ -496,6 +639,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  }
  window.addEventListener('beforeunload',event=>{if(dirty){event.preventDefault();event.returnValue='';}});
  return {sync,selectEntry:id=>selectEntry(id,true),syncSelection:id=>selectEntry(id,false,false),focusTarget:id=>selectEntry(id),hasDraft:()=>dirty||!!gesture,
-  reset:()=>{planId=null;key='';dirty=false;attempt=null;gesture=null;},
-  confirmLeave:()=>!dirty||window.confirm('Discard unsaved whole-night schedule edits? Saved targets and goals will be preserved.')};
+  sharedChanged:()=>{smart.invalidate();const b=document.querySelector('[data-smart-optimize]');if(b)b.disabled=true;},
+  reset:()=>{markEdited();planId=null;key='';dirty=false;attempt=null;gesture=null;},
+  persistDraft,discardDraft};
 }

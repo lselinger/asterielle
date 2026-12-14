@@ -4,13 +4,13 @@ const {createWholeNight}=await import('/whole-night.js').catch(()=>({createWhole
 // A running older backend may not register the new optional assets until activation.
 // Preserve the working planner during that interval rather than failing its imports.
 const {createNightTimeline}=await import('/night-timeline.js').catch(()=>({createNightTimeline:()=>({sync(){},open(){const host=document.getElementById('target-night-timeline');host.hidden=false;host.textContent='Night timeline is unavailable in this running application. Reload after application activation; existing planning and capture configuration remain available.';host.scrollIntoView({block:'center'});}})}));
-import {formatDuration,longestClearDarkSeconds} from '/planner-model.js';
+import {formatDuration,longestClearDarkSeconds,MISSING_PREVIOUS_CENTRE} from '/planner-model.js';
 import {createObservingWindow} from '/planner-window.js';
 import {createHorizon,skyDome} from '/planner-horizon.js';
 // Presentation/controller only. Python supplies every astronomical quantity.
-export function createVisibility({getSite, getPlanId, getTargets, redraw, canSaveWindow=()=>true, getPageState=()=>'ready',getRequestedMinutes=()=>null,getPlan=()=>null,getTarget=()=>null,saveSchedule=()=>false}) {
+export function createVisibility({getSite, getPlanId, getTargets, redraw, canSaveWindow=()=>true, getPlanWriteState, getPageState=()=>'ready',getRequestedMinutes=()=>null,getPlan=()=>null,getTarget=()=>null,saveSchedule=()=>false}) {
   const $ = id => document.getElementById(id);
-  let darkness=null, darknessIntervals=null;
+  let darkness=null, darknessIntervals=null, planProjection=null;
   let results = new Map(), resultKey = '', generation = 0, busy = false, contextKey = '';
   let pending = null,autoTimer=null,lastAttempt='',calculationError='',constraintPlan=null;
   // Share the existing bounded astronomy worker; obsolete results are discarded, not raced.
@@ -19,13 +19,34 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
   const windowUI=createObservingWindow({getSite,getPlanId,canSave:canSaveWindow,queueAstronomy,onChange:()=>{redraw();controls();}});
   const getConstraints=()=>({minimum_altitude:$('minimum-altitude').valueAsNumber,sectors:[...document.querySelectorAll('.compass input:checked')].map(n=>n.value)});
   const timeline=createNightTimeline({getSite,getPlanId,windowUI,queueAstronomy,getConstraints:()=>({minimum_altitude:$('minimum-altitude').valueAsNumber,sectors:[...document.querySelectorAll('.compass input:checked')].map(n=>n.value)}),getHorizon:()=>horizonUI.profile()});
-  const whole=createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowUI,getConstraints,getGeometry:()=>current()?results:null,getCalculationState:()=>({ready:getPageState()==='ready'&&!$('refresh-solar').disabled,busy,current:current(),darkness:current()?darkness:null,darknessIntervals:current()?darknessIntervals:null,count:getTargets().length,evaluated:current()?results.size:0,calculated:current()?[...results.values()].filter(r=>r.status==='calculated').length:0,error:lastAttempt===key()?calculationError:''}),calculate:()=>calculate(),openTarget:(...args)=>timeline.open(...args)});
+  const whole=createWholeNight({
+    getPlan,getSite,getTarget,saveSchedule,windowUI,getConstraints,getPlanWriteState,
+    getOptimizationProjection:()=>({projection:planned(),inputs:inputKey(plannedTargets())}),
+    getGeometry:()=>planned()?.results??null,
+    getCalculationState:()=>{
+      const data=planned();
+      return {ready:planScope()&&getPageState()==='ready'&&!$('refresh-solar').disabled,
+        busy:planScope()&&busy,current:!!data,darkness:data?.darkness??null,
+        darknessIntervals:data?.darknessIntervals??null,count:plannedTargets().length,
+        evaluated:data?.results.size??0,calculated:data?[...data.results.values()].filter(row=>row.status==='calculated').length:0,
+        error:planScope()&&lastAttempt===key()?calculationError:''};
+    },
+    calculate:()=>calculate(),openTarget:(...args)=>timeline.open(...args),
+  });
   function session() {
     return {...windowUI.intent(),minimum_altitude:$('minimum-altitude').valueAsNumber,
       sectors:[...document.querySelectorAll('.compass input:checked')].map(n=>n.value)};
   }
-  const key = () => JSON.stringify([getPageState(),getPlanId(),getSite(),session(),horizonUI.profile(),getTargets().map(t=>t.id).sort()]);
-  const current = () => resultKey === key();
+  function geometrySite() {
+    const site=getSite();
+    return site&&[site.latitude,site.longitude,site.timezone,site.elevation_m??0,site.simulation_site??null];
+  }
+  const plannedTargets=()=>[...new Set(getPlan()?.items.map(item=>item.target_id)||[])].map(getTarget).filter(Boolean);
+  const inputKey = targets => JSON.stringify([getPlanId(),geometrySite(),session(),horizonUI.profile(),
+    targets.map(t=>[t.id,t.ra_hours,t.dec_degrees,t.frame]).sort()]);
+  const key = () => JSON.stringify([planScope(),getPageState(),inputKey(getTargets())]);
+  const planned=()=>windowUI.valid()&&planProjection?.inputs===inputKey(plannedTargets())?planProjection:null;
+  const current = () => resultKey === key() || planScope() && !!planned();
   function compassPaint() {
     document.querySelectorAll('.compass input').forEach(input=>{
       const sector=document.querySelector(`.radial-compass [data-direction="${input.value}"]`);
@@ -82,10 +103,15 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
     else if(current())help='No target on this page has a usable calculation. Check coordinate status and offline data limits.';
     else help='Ready to calculate. Choose Calculate visibility for this page beside the ranking controls to unlock ranking/filtering; other pages remain uncalculated.';
     if(planScope())help=busy?'Calculating the observing list locally…':!windowUI.valid()?'Choose a site and resolve the observing window; plan curves then calculate automatically.':available?'Calculated for this observing list. Review each target below; unknown obstruction clearance remains unknown.':'Plan curves calculate automatically. Refresh observing windows retries or updates geometry only; it never assigns telescope time.';
+    if(planScope()&&getPageState()==='historical-unavailable'){
+      help=MISSING_PREVIOUS_CENTRE;
+      $('visibility-status').textContent=help;
+    }
     if($('opportunity-help').textContent!==help)$('opportunity-help').textContent=help;
     if(planScope()&&getPageState()==='ready'&&windowUI.valid()&&!$('refresh-solar').disabled&&getTargets().length&&!busy&&!current()&&lastAttempt!==key()){
       const expected=key();clearTimeout(autoTimer);autoTimer=setTimeout(()=>{if(planScope()&&key()===expected&&!busy&&!current()&&lastAttempt!==expected)calculate();},250);
     }else if(!planScope()||busy||current()){clearTimeout(autoTimer);}
+    document.dispatchEvent(new Event('asterielle:visibility-status'));
 
   }
   function invalidate() {
@@ -98,7 +124,7 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
   const local = value => value.local.slice(0,16).replace('T',' ')+' '+value.local.slice(-6);
   function summary(target,requestedMinutes=null) {
     if (!current()) return null;
-    const r=results.get(target.id); if (!r) return null;
+    const r=(planScope()?planned()?.results:results)?.get(target.id); if (!r) return null;
     const box=node('div',undefined,'target-visibility');
     if (r.status !== 'calculated') {
       const labels={missing_coordinates:'Coordinates missing',uncertain_coordinates:'Coordinates / identification uncertain',frame_unverified:'Coordinate frame unverified',invalid_coordinates:'Coordinates invalid',offline_data_out_of_range:'Offline astronomy data unavailable for this date'};
@@ -170,7 +196,7 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
   async function calculate() {
     const site=getSite();if(getPageState()!=='ready'||busy||!site||!windowUI.valid())return;
     controls();
-    const submitted=key(), token=++generation;lastAttempt=submitted;calculationError='';clearTimeout(autoTimer);busy=true;pending=new AbortController();
+    const submitted=key(), computingPlan=planScope(), inputs=inputKey(getTargets()), token=++generation;lastAttempt=submitted;calculationError='';clearTimeout(autoTimer);busy=true;pending=new AbortController();
     const controller=pending;const timeout=setTimeout(()=>controller.abort(),60000);controls();
     $('visibility-status').textContent='Calculating this page locally…';
     try {
@@ -185,9 +211,10 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
       if(data.source!=='calculated'||data.physical_control!==false)throw new Error('Invalid calculation source');
       all.push(...data.targets);}
       results=new Map(all.map(t=>[t.id,t]));resultKey=submitted;
+      if(computingPlan)planProjection={inputs,results,darkness,darknessIntervals};
       $('visibility-status').textContent=`Calculated geometry · IERS ${data.data_status} · data valid until ${data.data_valid_until_utc.slice(0,10)} UTC (exclusive). Catalogue centres are approximate. ${planScope()?'Results apply to this observing list; no execution.':'Sorting applies only to this catalogue page.'}`;
       redraw();
-    }catch(error){if(token===generation){results=new Map();resultKey='';calculationError=error.message;$('visibility-status').textContent=`Visibility unavailable: ${error.message}`;redraw();}}
+    }catch(error){if(token===generation&&submitted===key()){results=new Map();resultKey='';calculationError=error.message;$('visibility-status').textContent=`Visibility unavailable: ${error.message}`;redraw();}}
     finally{clearTimeout(timeout);if(token===generation){busy=false;pending=null;controls();}}
   }
   function init() {
@@ -205,7 +232,7 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
     ['opportunity-sort','opportunities-only','clear-skyline-only'].forEach(id=>$(id).addEventListener('change',redraw));controls();
   }
   return {selectEntry:id=>whole.selectEntry?.(id),syncSelection:id=>whole.syncSelection?.(id),focusTarget:id=>whole.focusTarget?.(id),
-    hasDraft:()=>whole.hasDraft?.()??false,
-    reloadShared:()=>{constraintPlan=null;whole.reset?.();windowUI.reload();controls();},
-    init,summary,order,controls,confirmPlanChange:()=>whole.confirmLeave?.()??true,openTimeline:(target,minutes,getGoal)=>timeline.open(target,minutes,getGoal),windowMinutes:()=>windowUI.minutes()};
+    hasDraft:()=>whole.hasDraft?.()??false,sharedChanged:()=>whole.sharedChanged?.(),
+    reloadShared:()=>{constraintPlan=null;planProjection=null;whole.reset?.();windowUI.reload();controls();},
+    init,summary,order,controls,calculate,progress:()=>({busy,valid:windowUI.valid(),current:current(),error:lastAttempt===key()?calculationError:''}),saveDraft:()=>whole.persistDraft(),discardDraft:()=>whole.discardDraft(),openTimeline:(target,minutes,getGoal)=>timeline.open(target,minutes,getGoal),windowMinutes:()=>windowUI.minutes()};
 }

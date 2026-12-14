@@ -28,7 +28,7 @@ function install(){
   for(const [name,label,href,icon]of DESTINATIONS){
    const a=node('a','nav-item'),span=node('span','nav-label',label);a.href=href;
    a.dataset.shellView=name;a.dataset.guideId='nav.'+name;a.setAttribute('aria-label',label);a.title=label;a.append(instrumentIcon(icon,{tile:true}),span);
-   if(['setup','settings','diagnostics'].includes(name))tools.append(a);else nav.append(a);
+   if(['capture','setup','settings','diagnostics'].includes(name))tools.append(a);else nav.append(a);
   }nav.append(tools);return nav;
  }
  document.getElementById('main')?.setAttribute('tabindex','-1');

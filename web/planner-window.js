@@ -28,7 +28,15 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
       end_next_day:$('window-next-day').value==='true',...(startFold===''?{}:{fold:Number(startFold)}),...(endFold===''?{}:{end_fold:Number(endFold)})};
   }
   const windowKey=()=>getSite()?.simulation_site&&getPlanId()?getPlanId()+'@holodeck:'+getSite().simulation_site:getPlanId();
-  const key=()=>JSON.stringify([getSite(),intent()]);
+  function siteIdentity() {
+    const site=getSite();
+    if(!site)return null;
+    // Advancing Holodeck's clock does not change an explicitly selected
+    // observing window or the site used to resolve its endpoints.
+    const {simulated_at,...identity}=site;
+    return identity;
+  }
+  const key=()=>JSON.stringify([siteIdentity(),intent()]);
   const valid=()=>resolved!==null&&context===key();
   function windowMessage(text,error=false) {$('window-status').textContent=text;$('window-status').className=`small ${error?'warning':'muted'}`;}
   async function request(action,body,signal) {
@@ -109,7 +117,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
     });
   }
   function sync() {
-    const identity=JSON.stringify([getPlanId(),getSite()]);
+    const identity=JSON.stringify([getPlanId(),siteIdentity()]);
     let initializeIntent=false;
     if(identity!==loadedContext){
       const simulated=Boolean(getSite()?.simulation_site);

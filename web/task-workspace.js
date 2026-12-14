@@ -14,20 +14,21 @@ export function installTaskWorkspace(){
   element.before(box);box.append(summary,element);disclosures.push(box);return box;
  }
  function panel(id){return document.querySelector(`[aria-labelledby="${id}"]`);}
- let routePanels=[],library;
+ let routePanels=[],library,lastHash;
  if(path==='/planner'){
   const catalogue=document.querySelector('.catalogue-panel'),column=document.querySelector('.plan-column');
   const overview=$('whole-night-overview'), desk=node('div','planning-desk mission-desk');
   const hero=node('section','panel desk-identity');
   const pageHeading=main.querySelector('.page-heading');
   const identity=node('p','desk-plan-identity muted');identity.id='desk-plan-identity';
-  pageHeading.querySelector('div').append(identity);hero.append(pageHeading);
+  const saveState=node('span','plan-save-state');saveState.id='plan-save-state';saveState.setAttribute('role','status');
+  pageHeading.querySelector('div').append(identity,saveState);hero.append(pageHeading);
   const standalone=new URLSearchParams(location.search).get('standalone')==='1';
   document.body.classList.toggle('desk-standalone',standalone);
   const workspaceControls=node('div','desk-workspace-controls');
   const fit=node('button','','Fit to viewport');fit.type='button';
   const fitKey='asterielle.planning-desk.fit.v1';
-  let fitted=standalone;try{const pref=localStorage.getItem(fitKey);if(pref!==null)fitted=pref==='1';}catch{}
+  let fitted=true;try{const pref=localStorage.getItem(fitKey);if(pref!==null)fitted=pref==='1';}catch{}
   const applyFit=()=>{document.body.classList.toggle('desk-fitted',fitted);fit.setAttribute('aria-pressed',String(fitted));fit.textContent=fitted?'Standard view':'Fit to viewport';};
   fit.onclick=()=>{fitted=!fitted;try{localStorage.setItem(fitKey,fitted?'1':'0');}catch{}applyFit();};
   workspaceControls.append(fit);applyFit();
@@ -57,7 +58,7 @@ export function installTaskWorkspace(){
   overview.before(desk);desk.append(metrics,column,overview,conditions,controlsDeck);
   function availableHeight(){
    const header=document.querySelector('.shell-header');
-   const top=(header?.getBoundingClientRect().height||0)+hero.getBoundingClientRect().height+36;
+   const top=desk.getBoundingClientRect().top+window.scrollY+12;
    const height=Math.max(260,Math.floor(window.innerHeight-top));
    const next=height+'px';
    if(desk.style.getPropertyValue('--desk-available')!==next)desk.style.setProperty('--desk-available',next);
@@ -117,8 +118,8 @@ export function installTaskWorkspace(){
   document.addEventListener('openseestar:imaging-mode',()=>{
    if(document.body.dataset.task==='plan'){
     if(catalogue.parentElement!==libraryDialog)libraryDialog.append(catalogue);
-   }else if(document.body.dataset.task==='explore'){
-    for(const dialog of document.querySelectorAll('.desk-dialog[open]'))dialog.close();
+   }else if(document.body.dataset.task==='explore'&&catalogue.parentElement===libraryDialog){
+    for(const dialog of document.querySelectorAll('dialog[id^="desk-"][open]'))dialog.close();
     document.querySelector('.planner-grid').prepend(catalogue);
    }
   });
@@ -184,7 +185,8 @@ export function installTaskWorkspace(){
   }
   main.querySelector('.desk-identity')?.classList.toggle('desk-identity-active',view==='plan');
   for(const a of document.querySelectorAll('.task-subnav a')){a.hidden=a.hash==='#'+view;}
-  const hash=location.hash.slice(1),anchor=$(hash);
+  const hash=location.hash.slice(1),anchor=lastHash!==hash?$(hash):null;
+  lastHash=hash;
   if(anchor){const dialog=anchor.closest('.desk-dialog');if(view==='plan'&&dialog&&!dialog.open)dialog.showModal();let p=anchor.parentElement;while(p&&p!==main){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement;}}
   document.dispatchEvent(new Event('openseestar:imaging-mode'));
  }

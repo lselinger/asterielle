@@ -2,11 +2,49 @@
 
 ![Asterielle — Beyond Light & Sky](web/branding/banner.webp)
 
-Asterielle is an open-source observatory experience for Seestar telescopes. Discover, connect, explore and capture the night sky. Runs on Linux or Raspberry Pi, accessible from any modern web browser.
+Asterielle is an open-source observatory for Seestar smart telescopes. Discover a target, plan your night and make the experience your own. It runs locally on Linux and opens in your browser.
 
-From choosing tonight's target to revisiting the photons you collected, Asterielle brings the observing experience together in one place. Make your workspace your own, explore the sky before heading outdoors, or follow your session from your phone. Your observations stay under your control.
+**Your telescope. Your observatory. Your night sky.**
 
-[Illustrated Quick Start](docs/quick-start.md) · [Download Alpha](https://github.com/lselinger/asterielle/releases) · [Explore features](docs/user-guide.md) · [Our story](docs/our-story.md)
+[Downloads](https://github.com/lselinger/asterielle/releases) · [Illustrated Quick Start](docs/quick-start.md) · [Plan Your First Observing Night](docs/plan-your-first-night.md) · [What's new in Convergence](docs/convergence-release.md)
+
+## Meet Asterielle SMART
+
+**SMART** stands for Stellar Management and Acquisition Recommendation Tool. Give it your targets and integration goals, and **SMART Optimize** compares acquisition windows across the whole night. Preview a proposal, apply it to your draft, undo it if you prefer the earlier arrangement, and save when you're ready.
+
+![A conflicted Holodeck plan becomes a valid saved schedule through SMART Optimize](docs/images/convergence-smart-optimize.gif)
+
+*Holodeck planning demonstration. SMART resolves one schedule issue and proposes 6 h 35 min of wall time across all five targets. Integration goals express the exposure time you want to collect. Accepted integration is measured during an observation.* [See the comparison and plan your own night](docs/plan-your-first-night.md#optimize-the-whole-night).
+
+**Automate the tedious. Assist the complex. Preserve the creative.**
+
+## Explore Sky with Celestial Atlas
+
+Search **133,447 actionable astronomical identities** offline by common name, catalogue designation or alias. Browse **145 targets with credited reference photographs**, inspect coordinates or add a target directly to your plan. Search includes targets without photographs, and ambiguous names show separate choices.
+
+![Explore Sky with photographic results, credited imagery and a target inspector](docs/images/convergence-explore-sky.webp)
+
+Save a personal photographic centre for a different composition. Asterielle keeps the scientific catalogue coordinates and your chosen acquisition centre separate. [Explore Sky guide](docs/convergence.md).
+
+## Mission Control — Your Night, Your Observatory
+
+Build a night around the targets you want to observe. Compare colourful altitude trajectories with calculated opportunities and adjust acquisition windows on the shared timeline. Fit Planning Desk to your screen or open a separate window beside Workbench.
+
+![A saved five-target observing plan with colour-coded trajectories and acquisition windows](docs/images/convergence-mission-control-night.webp)
+
+*Holodeck at the Saskatchewan prairie site. The trajectories are calculated and the skyline is modelled. The schedule is a planning proposal.*
+
+**SMART Correct** helps with one window. **SMART Optimize** looks across the plan. In Workbench, **Celestial Trajectory** follows available observing activity. [Planning Desk guide](docs/nightfall.md) · [Cinematic gallery](docs/gallery.md).
+
+## Make the atlas yours with Picture Studio
+
+Crop, position and rotate your own JPEG or PNG photographs. Add details, set a preferred picture and see it alongside the same target in Explore Sky, Mission Control and Workbench. Your gallery stays private to your observatory.
+
+![Picture Studio preparing a crop of the Iris Nebula for the catalogue](docs/images/convergence-picture-studio-crop.webp)
+
+*Iris Nebula by N. Taylor Blanchard (Northrim), cropped for this walkthrough. [Source](https://commons.wikimedia.org/wiki/File:Iris_Nebula_NGC_7023.jpg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).* [Picture Studio guide](docs/picture-studio.md).
+
+**Sophisticated capabilities. Effortless interaction.**
 
 ## Meet Holodeck — Your Virtual Observatory
 
@@ -66,31 +104,6 @@ No two observers are alike. Choose a theme, reveal its cinematic background with
 
 **Pocket** brings the same observing session to your phone through secure, configured browser access. Keep an eye on progress and use available session controls without sitting at the observatory computer.
 
-## Mission Control — Your Night, Your Observatory
-
-Your telescope. Your observatory. Your night sky.
-
-Build an observing plan for your ZWO Seestar from a single Planning Desk. See when each target has a calculated opportunity, arrange acquisition windows on a shared timeline and watch the target paths change with your plan.
-
-![Five-target Mission Control Planning Desk in the Holodeck simulator](docs/images/mission-control-five-2560.webp)
-
-*Holodeck simulation at the Saskatchewan prairie site. The target paths and observing opportunities are calculated for the selected night. The skyline is modelled and the plan does not execute telescope commands.*
-
-Drag a window to explore a different time, or use **SMART Correct** to review a suggested alternative when an allocation conflicts with the calculated limits. Pop the desk onto a second screen and follow an active observation with the **Celestial Trajectory** Workbench instrument.
-
-![Dragging and resizing a proposed acquisition window](docs/images/mission-control-adjust-window.gif)
-
-*Holodeck simulation. The edited windows are saved after the plan check.*
-
-[Plan your first observing night](docs/plan-your-first-night.md) · [Explore the Planning Desk](docs/nightfall.md)
-
-## Discover, plan and observe
-
-- **Explore Sky & Catalogue:** Browse 133,103 plannable astronomical records offline, with credited reference imagery where available.
-- **Planning Desk:** Prepare targets, organize observing plans and refine your schedule. Automatic scheduled execution is a future capability.
-- **Follow That Star:** Explore guided observing workflows that bring planning and observation together.
-- **Observe:** Find and connect your telescope, select a target, acquire exposures and follow session progress.
-
 ## Every photon matters
 
 Asterielle works with measured astronomical pixels. It registers and integrates exposures while keeping source frames separate from the displayed image. Revisit your observations in **Sessions & Images**, arrange independent **Picture Frames**, and export scientific FITS data or presentation JPEG and PNG products where available.
@@ -103,17 +116,19 @@ Choose **Find my telescope**, then **Connect**, or choose **Try Simulator** to e
 
 ## An early release, an open invitation
 
+**Convergence** introduces the photographic atlas, whole-night SMART optimization and personal target galleries. [Convergence release notes](docs/convergence-release.md).
+
 **v0.1.0-alpha.1.2.2** brings Mission Control to Planning Desk. Compare target paths, allocate acquisition windows and keep the plan on a second display. [What’s new](docs/alpha-1.2.2.md) · [Planning Desk guide](docs/nightfall.md)
 
 **v0.1.0-alpha.1.2.1** introduces Holodeck. Start with **Try Simulator**, then open **First Virtual Night** to choose a virtual observatory and take your first simulated exposures. [What’s new](docs/alpha-1.2.1.md) · [Changelog](CHANGELOG.md)
 
-The current credential-free workflow has been exercised indoors with the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Mechanical pointing, tracking initiation, acquisition, Abort and stow are distinct from optical verification. Earlier development builds recorded real-sky observations of the Cat’s Eye Nebula. The gallery shows completed Recorded Sky products from archived exposures.
+Alpha.1.2.2 qualification exercised the credential-free workflow indoors with the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Convergence was exercised in Holodeck. Mechanical pointing, tracking initiation, acquisition, Abort and stow are distinct from optical verification. Earlier development builds recorded real-sky observations of the Cat’s Eye Nebula. The gallery shows completed Recorded Sky products from archived exposures.
 
-Full real-sky qualification of the current release remains ongoing, including optical GoTo accuracy, stellar centring, stellar autofocus and sustained astronomical tracking. Independent EQ imaging is unqualified; existing EQ alignment is preserved and guided polar alignment is deferred.
+Real-sky qualification for Convergence remains pending, including optical GoTo accuracy, stellar centring, stellar autofocus and sustained astronomical tracking. Independent EQ imaging is unqualified; existing EQ alignment is preserved and guided polar alignment is deferred.
 
 Attend outdoor Alpha sessions and verify equipment clearance and closure.
 
-See [release notes and limitations](docs/alpha-1.2.1.md) before observing. Other telescope models are not qualified by this release.
+See the [Convergence release notes](docs/convergence-release.md) and the [Alpha.1.2.2 equipment limits](docs/alpha-1.2.2.md) before observing.
 
 Asterielle is independent and not affiliated with the telescope manufacturer. If you enjoy exploring new possibilities with your telescope, feedback, reproducible issue reports and contributions are welcome.
 Asterielle began development under the original working name OpenSeestar. The `openseestar` package retained within the source code is Asterielle's own original backend, not a separate upstream project.

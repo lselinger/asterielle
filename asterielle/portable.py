@@ -96,8 +96,8 @@ def preflight(root, release, args):
     from contextlib import closing
     with closing(sqlite3.connect(':memory:')) as connection:
         connection.execute("CREATE VIRTUAL TABLE probe USING fts5(name, tokenize='trigram')")
-    from .catalogue import DATABASE
-    if not DATABASE.is_file() or not os.access(DATABASE, os.R_OK):
+    from .catalogue import DATABASE, OPEN_SKIES
+    if any(not path.is_file() or not os.access(path, os.R_OK) for path in (DATABASE, OPEN_SKIES)):
         raise ValueError('Offline catalogue missing. Extract a complete copy of the bundle')
     from .settings import SettingsStore
     from .storage import Paths
@@ -129,6 +129,8 @@ def main():
     )
     parser.add_argument('-h', '--help', action='store_true', help='Show launcher and server options')
     action = parser.add_mutually_exclusive_group()
+    action.add_argument('--preserve-catalogue-centres',type=Path,metavar='PREVIOUS_RELEASE',
+                        help='Retain exact affected coordinates from an installed previous release and exit')
     action.add_argument('--check', action='store_true', help='Check the bundle and profile without starting Asterielle')
     action.add_argument('--print-service', action='store_true',
                         help='Print an optional systemd user unit without installing or starting it')
@@ -146,6 +148,15 @@ def main():
         release = manifest(ROOT)
         config = preflight(ROOT, release, args)
         version = release.get('version') or release['release']
+        if args.preserve_catalogue_centres is not None:
+            if remaining:
+                raise ValueError('Catalogue preservation is an offline upgrade step and takes no server arguments')
+            from .previous_centres import affected_ids, preserve
+
+            edition, count = preserve(config, args.preserve_catalogue_centres)
+            print(f'Preserved {count} of {len(affected_ids())} affected centres from {edition}. '
+                  'Other centres were absent from that edition. Keep the previous release for rollback.')
+            return 0
         if args.check:
             print(f"Asterielle {version} · offline preflight passed · profile {config}")
             return 0

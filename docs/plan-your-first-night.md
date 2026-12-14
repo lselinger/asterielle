@@ -1,8 +1,8 @@
 # Asterielle in Minutes · Plan Your First Observing Night
 
-Open Asterielle and choose **Plan**. You can follow along in Holodeck without a telescope. The example below uses a simulated Saskatchewan prairie site and calculated positions for an October night.
+Open Asterielle and choose **Plan**. You can follow along in Holodeck without a telescope. The example below uses a simulated Saskatchewan prairie site and calculated positions for a December night.
 
-![A five-target plan in the Mission Control Planning Desk](images/mission-control-five-2560.webp)
+![A five-target plan in the Mission Control Planning Desk](images/convergence-mission-control-night.webp)
 
 *Holodeck simulation. The coloured curves show calculated target altitude. The blocks are proposed observing windows.*
 
@@ -24,9 +24,9 @@ Choose **Add target**, search the offline catalogue and add a target to the obse
 
 Select **Edit windows** or choose an unscheduled target’s **Allocate** action. Use **Find suitable slot**, enter a start and duration, or drag a block and its edges on the acquisition timeline. Each target keeps its own colour across the card, curve and timeline.
 
-![Moving and resizing a proposed acquisition window](images/mission-control-adjust-window.gif)
+![Resizing the end of a proposed acquisition window and saving the schedule](images/convergence-adjust-window.gif)
 
-*Holodeck simulation. Moving and resizing updates the trajectory overlay. The edited schedule is saved after the plan check.*
+*Holodeck simulation. Resizing updates the trajectory overlay before the edited schedule is saved.*
 
 The thin rails show calculated opportunities. Solid blocks show proposed telescope occupancy. The integration goal is requested exposure time, so allow time for overhead and possible rejected frames.
 
@@ -41,6 +41,18 @@ The thin rails show calculated opportunities. Solid blocks show proposed telesco
 *Holodeck simulation. The suggested shorter window is applied to the draft, then the schedule is saved.*
 
 If a window conflicts with another allocation or a calculated limit, read the message beside the editor. **SMART Correct** can apply the suggested alternative to your draft. You can also enter different times yourself. Review the plan check and choose **Save schedule** to keep the plan in this browser.
+
+## Optimize the whole night
+
+In **Plan check**, choose **SMART Optimize** once target geometry has been calculated. Compare the proposed blocks with the earlier draft and review remaining idle time, constraints and any goals without enough allocated time. Choose **Apply Optimization** to update the draft or **Cancel** to close the preview. **Undo Optimization** restores the prior draft. Choose **Save schedule** once the plan is ready.
+
+![SMART Optimize compares the invalid draft with a valid five-target proposal](images/convergence-smart-comparison.webp)
+
+*Holodeck on a calculated December night. Outlines show the earlier blocks and solid blocks show the proposed schedule. The comparison measures allocation and goal coverage by wall time.*
+
+The illustrated proposal resolves one overlap and allocates 6 h 35 min across all five targets, enough wall time to cover all five requested goals before overhead and frame losses. The initial draft was invalid. The 5 h 25 min shown as newly allocated compares proposed occupancy with the earlier draft’s occupied time.
+
+[Watch the full conflict, preview, apply, undo and save sequence](images/convergence-smart-optimize.gif) · [How SMART Optimize chooses windows](smart-optimize.md).
 
 ## 5. Keep the night in view
 
@@ -64,6 +76,6 @@ In Workbench, add **Celestial Trajectory** from the instrument drawer. Choose th
 
 *Use the acquisition editor on a phone to enter the start and duration.*
 
-Planning Desk saves a proposed plan. Automatic execution of scheduled targets is a future capability. See the [Planning Desk guide](nightfall.md), [Holodeck guide](holodeck.md) and [release notes](alpha-1.2.2.md).
+Planning Desk saves a proposed plan. Automatic execution of scheduled targets is a future capability. See the [Planning Desk guide](nightfall.md), [Holodeck guide](holodeck.md) and [release notes](convergence-release.md).
 
 [Back to Asterielle](../README.md)

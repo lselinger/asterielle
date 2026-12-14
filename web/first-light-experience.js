@@ -36,7 +36,7 @@ export function saveTargetTime(store,{action,planId=null,itemId=null,targetId,mi
   // so Review my plan returns to the plan the user just chose.
   next.selected_plan_id=plan.id;
  }
- plan.items.push({id:newId(),target_id:targetId,duration_minutes:minutes,notes:'',assignment:null});
+ plan.items.push(store.newItem(targetId,minutes));
  return store.save(next);
 }
 
@@ -93,8 +93,11 @@ export function installFirstLight(){
   const change=node('button','','Choose a target');change.type='button';change.id='capture-change-target';
   const imageChoice=node('button','','Change image');imageChoice.type='button';imageChoice.hidden=true;
   copy.append(source,name,designation,change,imageChoice);context.append(art,copy);form.before(context);
-  const choose=disclose(targetPanel,'Find a target or use my plan','beginner');
+  const choose=disclose(targetPanel,'Choose a different target','beginner');
+  const params=new URLSearchParams(location.search);
+  if(params.has('target')||params.has('entry'))choose.open=false;
   change.onclick=()=>{choose.open=true;$('imaging-target-search').focus();};
+  choose.append(anchor('Browse Explore Sky','/planner#explore'));
   const intent=$('imaging-duration-intent');form.prepend(intent);
   const timePresets=node('div','time-presets');timePresets.setAttribute('role','group');timePresets.setAttribute('aria-label','Requested imaging time');
   for(const [label,minutes]of [['30 min',30],['1 hour',60],['2 hours',120]]){const b=node('button','',label);b.type='button';b.dataset.minutes=minutes;b.setAttribute('aria-pressed','false');b.onclick=()=>{$('imaging-total-minutes').value=minutes;$('imaging-total-minutes').dispatchEvent(new Event('input',{bubbles:true}));};timePresets.append(b);}
@@ -128,7 +131,7 @@ export function installFirstLight(){
    const minutes=Number($('imaging-total-minutes').value);$('imaging-total-minutes').closest('label').title='Target exposure integration goal; not the observing window';
    const valid=Number.isInteger(minutes)&&minutes>=1&&minutes<=720;
    for(const b of timePresets.children)b.setAttribute('aria-pressed',String(minutes===Number(b.dataset.minutes)));
-   const plans=store?.state.plans||[],item=currentPlan?.items.find(i=>i.id===entry.value),matches=currentPlan?.items.filter(i=>i.target_id===target?.id)||[];
+   const plans=store?.state.plans||[],item=currentPlan?.items.find(i=>i.id===entry.value),matches=currentPlan?.items.filter(i=>i.target_id===(target?.canonical_id??target?.id))||[];
    const create=!plans.length,add=!!currentPlan&&!matches.length;
    save.textContent=create?'Create my plan':add?'Add target to my plan':'Save planned time';
    save.disabled=!target||!store?.writable||!valid||!deep||(!create&&!currentPlan)||(matches.length>0&&!item)||(!!item&&item.duration_minutes===minutes);
@@ -146,7 +149,7 @@ export function installFirstLight(){
    planDetails.hidden=(plans.length<2&&!!destinationId)||!plans.length;
    if(plans.length&&!destinationId)planDetails.open=true;
    currentPlan=plans.find(p=>p.id===destinationId);entry.replaceChildren();
-   const matches=currentPlan?.items.filter(i=>i.target_id===target?.id)||[];
+   const matches=currentPlan?.items.filter(i=>i.target_id===(target?.canonical_id??target?.id))||[];
    if(matches.length>1)entry.append(new Option('Choose the occurrence to update',''));
    matches.forEach(item=>entry.append(new Option(`${currentPlan.name} · position ${currentPlan.items.indexOf(item)+1} · ${item.duration_minutes} min${item.notes?' · '+item.notes.slice(0,60):''}`,item.id)));
    if(originEntry&&matches.some(i=>i.id===originEntry))entry.value=originEntry;
@@ -154,16 +157,16 @@ export function installFirstLight(){
   }
   const ready=localJSON('/api/catalogue/v1/manifest').then(data=>{try{store=createStore(localStorage,validateLibraryManifest(data));if(!store.writable)storeError=store.problem;}catch(e){storeError=e.message;}entries();}).catch(e=>{storeError=e.message;entries();});
   async function showTarget(next){context.dataset.guideTarget=next.id;target=next;const id=next.id;name.textContent=next.name;designation.textContent=(next.identifiers?.slice(0,2)||[id]).join(' · ')+` · RA ${next.ra_hours.toFixed(6)} h · Dec ${next.dec_degrees.toFixed(6)}° · ${next.frame}`;change.textContent='Change target';imageChoice.hidden=false;choose.open=false;
-   selectionTarget=id;await pictures.present(next,art);if(selectionTarget!==id)return;
+   selectionTarget=id;await pictures.present({...next,id:next.canonical_id??next.id},art);if(selectionTarget!==id)return;
    await ready;entries();
   }
   document.addEventListener('openseestar:capture-target',e=>showTarget(e.detail));
   document.addEventListener('openseestar:picture-changed',e=>{if(target?.id===e.detail)pictures.present(target,art);});
-  imageChoice.onclick=()=>{if(target)pictures.choose(target);};
+  imageChoice.onclick=()=>{if(target)pictures.choose({...target,id:target.canonical_id??target.id});};
   entry.onchange=()=>{prefillTime();update();};planSelect.onchange=()=>{destinationId=planSelect.value;entries();};$('imaging-total-minutes').addEventListener('input',()=>{if(!prefilling)timeTouched=true;});for(const id of ['imaging-total-minutes','imaging-mode'])$(id).addEventListener('input',update);$('imaging-mode').addEventListener('change',update);
   save.onclick=async()=>{try{
    const action=!store.state.plans.length?'create_plan':entry.value?'update_time':'add_target';
-   const original=store;const saved=await withPlanWrite(()=>saveTargetTime(original,{action,planId:action==='create_plan'?null:currentPlan?.id,itemId:entry.value||null,targetId:target.id,minutes:Number($('imaging-total-minutes').value)}));
+   const original=store;const saved=await withPlanWrite(()=>saveTargetTime(original,{action,planId:action==='create_plan'?null:currentPlan?.id,itemId:entry.value||null,targetId:target.canonical_id??target.id,minutes:Number($('imaging-total-minutes').value)}));
    destinationId=saved.selected_plan_id;entries();status.textContent=`Saved ${$('imaging-total-minutes').value} minutes for ${target.name} in “${currentPlan.name}”. Planning only; no acquisition started.`;
   }catch(e){storeError=e.message;store=null;update();}};
   $('imaging-total-minutes').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&$('imaging-mode').value==='deep_sky'){e.preventDefault();if(!e.repeat&&!save.disabled)save.click();}});

@@ -716,7 +716,7 @@ async function addToPlan() {
   try {
     planManifest ||= validateLibraryManifest(await get('/api/catalogue/v1/manifest'));
     const store = createStore(localStorage,planManifest), plan = store.state;
-    appendTarget(plan,state.target);
+    appendTarget(plan,state.target,planManifest);
     await withPlanWrite(()=>store.save(plan));
     $('search-note').textContent = state.target.name+' added to your plan.';
   } catch (error) {
@@ -813,6 +813,11 @@ async function start() {
     if(replayIntent && !state.source){
       $('source').value='recorded';paint();
       if(!$('start-recorded').disabled)$('start-recorded').focus();
+    }
+    if(params.get('from')==='explore'){
+      const back=node('a','Return to Explore Sky');
+      back.href='/planner#explore';back.className='button';
+      $('target-name').after(back);
     }
     const target = params.get('target');
     if (target && !state.busy && target !== state.target?.id) await send('target',{target_id:target});

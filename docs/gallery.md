@@ -2,6 +2,32 @@
 
 The five Workbench environments below were captured in Asterielle Alpha.1.2 with **45% panel transparency** (55% in the **Panel opacity** control). Picture Frame shows completed **Recorded Sky** integrations from Lonny Selinger’s original astrophotography. The **Rosette Nebula** uses 346 accepted 30-second exposures (2 h 53 min). The **Cat’s Eye** field uses 11 accepted 10-second exposures (1 min 50 s). These are archived observations.
 
+## Discover and plan with Convergence
+
+![Photographic Explore Sky catalogue with the target inspector](images/convergence-explore-sky.webp)
+
+*Explore Sky in Deep Space. Reference credits appear with the images.*
+
+![Planning Desk after saving the proposed SMART Optimize schedule](images/convergence-mission-control-night.webp)
+
+*Holodeck at the Saskatchewan prairie site. Five calculated target trajectories share a timeline with the saved acquisition blocks.*
+
+![The same plan shown in Red Night Vision](images/convergence-mission-control-red.webp)
+
+*Red Night Vision preserves target distinctions in a dim red palette.*
+
+![Phone-width Explore Sky target inspector](images/convergence-explore-phone-inspector.webp)
+
+*Explore Sky on a phone. Inspect a result or add it to a plan. Andromeda Galaxy reference by T. Rector and B. Wolpa (NOAO/AURA/NSF). [Source](https://esahubble.org/images/opo1204c/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).*
+
+![Workbench and a detached Planning Desk showing the same observing plan](images/convergence-detached.webp)
+
+*Two browser captures from the same Holodeck session show the saved plan in Workbench and in the detached Planning Desk.*
+
+[See the phone-width trajectory and acquisition timeline](images/convergence-mission-control-phone.webp).
+
+[Watch SMART Optimize in Mission Control](images/convergence-smart-optimize.gif) · [See Picture Studio prepare a catalogue crop](picture-studio.md).
+
 ## Deep Space
 
 ![Deep Space Workbench with a landscape view of the Rosette Nebula](images/gallery-deep-space.webp)

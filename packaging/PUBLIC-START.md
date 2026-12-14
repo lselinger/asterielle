@@ -1,6 +1,6 @@
 # Quick Start
 
-Asterielle v0.1.0-alpha.1.2.2 runs locally on Linux. The current indoor qualification covers the Seestar S30 Pro in Alt/Az on firmware 9.75 (2975) and onboard Alpaca driver 1.3.4. Read the [Alpha.1.2 limits](docs/alpha-1.2.md) before moving equipment.
+Asterielle runs locally on Linux. See [Convergence release notes](docs/convergence-release.md). Alpha.1.2.2 indoor qualification covered the Seestar S30 Pro in Alt/Az on firmware 9.75 (2975) and onboard Alpaca driver 1.3.4. Read the [Alpha.1.2 limits](docs/alpha-1.2.md) before moving equipment.
 
 ## Start Asterielle
 
@@ -62,10 +62,14 @@ Open **Equipment** to check the mount, tracking and storage. Add **Live Camera**
 - **Package does not start.** Verify the architecture and extract the entire archive. Asterielle requires glibc 2.34 or newer and a current browser. The portable bundle supplies its own runtime.
 - **Client cannot open HTTPS.** Compare the public CA fingerprint, verify the selected address and follow [Private network access](docs/lan-access.md). Treat certificate and address warnings as reasons to fix trust or renew the certificate.
 
+## Plan and personalize
+
+Search **Explore Sky** to discover an offline target, then choose **Add to Plan**. Open **Mission Control** to arrange the acquisition windows or preview a **SMART Optimize** proposal. [Plan Your First Observing Night](docs/plan-your-first-night.md) · [Picture Studio](docs/picture-studio.md)
+
 ## Update, roll back, or remove
 
 1. Finish observing, stow and disconnect, then stop Asterielle. Keep the prior version and a backup of your profile.
-2. Extract the new archive to a separate directory and run its **launch**. Keep the same profile and browser address so your saved settings and browser-local workspace remain available. To roll back, stop the idle application and launch the previous version.
+2. [Back up the exact browser workspace](docs/open-skies.md#back-up-and-restore-the-planner-workspace). Before launching the new release, preserve previous plan centres using the [Open Skies upgrade instructions](docs/open-skies.md#acquisition-centres-and-upgrade-behavior). Extract the new archive to a separate directory and run its **launch**. Keep the same profile and browser address so your saved settings and browser-local workspace remain available. Follow the [rollback procedure](docs/open-skies.md#back-up-and-restore-the-planner-workspace) if the older planner opens read-only.
 3. To remove Asterielle, stop it and remove its extracted folder. Settings and observations stay in the user profile or the storage you chose unless you separately remove them.
 
 See [LICENSE](LICENSE) and [notices and attribution](NOTICE.md).

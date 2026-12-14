@@ -31,11 +31,11 @@ body:not([data-task=plan]) #whole-night-overview{display:none}.whole-night{scrol
 #whole-night-overview:focus{outline:none}
 
 /* Shared trajectory instrument and compact Planning Desk. */
-.whole-night,.trajectory-widget,.planning-desk {
+.whole-night,.trajectory-widget,.planning-desk,.smart-visual {
  --night-curve-0:#69dfcf;--night-curve-1:#fac477;--night-curve-2:#bda9ff;--night-curve-3:#f28eab;
  --night-curve-4:#9bd077;--night-curve-5:#77bdff;--night-curve-6:#ef9c78;--night-curve-7:#a7d5cd;
 }
-:root[data-theme=red-night-vision] :is(.whole-night,.trajectory-widget,.planning-desk) {
+:root[data-theme=red-night-vision] :is(.whole-night,.trajectory-widget,.planning-desk,.smart-visual) {
  --night-curve-0:#ff9186;--night-curve-1:#ff634e;--night-curve-2:#ffc0b5;--night-curve-3:#df644f;
  --night-curve-4:#fda78f;--night-curve-5:#ff8265;--night-curve-6:#f3c3b2;--night-curve-7:#dd9c87;
 }
@@ -234,7 +234,7 @@ body.planner-app[data-task=plan] .desk-identity .page-heading .tag{display:none}
 .mission-desk .desk-timeline-title{
  margin:4px 0 2px;padding:2px 0;border-bottom:1px solid var(--desk-line);font-size:12px;color:var(--text);
 }
-.mission-desk .desk-lane-label{
+:is(.mission-desk,.smart-visual) .desk-lane-label{
  position:absolute;inset-inline-end:100%;width:6.8%;padding-inline-end:3px;top:13px;color:var(--target-color);
  overflow:hidden;text-overflow:ellipsis;text-align:end;white-space:nowrap;font-size:9px;
 }
@@ -342,3 +342,67 @@ body.desk-standalone .workspace main{padding-inline:clamp(8px,2vw,24px)}
 .schedule-row-feedback p{margin:0 0 6px}
 .schedule-row-feedback details{margin-top:6px;font-size:12px}
 body.planner-app .whole-lane .whole-unscheduled{top:50%;transform:translateY(-50%);min-height:0;padding:1px 7px;line-height:1.5}
+
+/* Keep live warnings outside the plotting geometry, including when text wraps. */
+.whole-night{overflow-anchor:none}
+.whole-gesture-feedback{height:1.35em;line-height:1.35;margin:2px 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.whole-gesture-feedback.warning{color:var(--warn)}
+.whole-night .whole-block.conflict{border-width:1px}
+
+@media(min-width:1000px){
+ body.planner-app[data-task=plan] .desk-identity.desk-identity-active{padding:5px 10px!important;margin-bottom:6px}
+ body.planner-app[data-task=plan] .desk-identity .page-heading h1{font-size:clamp(20px,2vw,29px);line-height:1.1;margin:0}
+ .desk-identity-active .page-heading>div:first-child{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+ .desk-identity-active .desk-plan-identity{margin:0;font-size:12px}
+ body.planner-app[data-task=plan] .desk-identity #planner-status:not(.warning){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+ body.desk-fitted .mission-desk :is(.plan-column,.desk-conditions,#whole-night-overview,.whole-scroll){
+  scrollbar-width:thin;scrollbar-color:var(--control) transparent;scrollbar-gutter:stable;
+ }
+ body.desk-fitted .mission-desk .whole-chart-readout,
+ body.desk-fitted .mission-desk .desk-target-art small{max-height:none;overflow:visible}
+}
+
+@media(min-width:1000px) and (max-height:820px){
+ body.app-shell.desk-fitted .mission-desk :is(.desk-controls,.whole-toolbar) button{
+  min-height:32px;padding-block:4px;
+ }
+ body.desk-fitted .mission-desk .desk-controls{gap:4px 9px}
+}
+
+.smart-check-actions{display:flex;flex-wrap:wrap;gap:5px;margin-block:7px}
+.smart-check-actions button{font-size:.85rem;min-height:36px;padding:4px 8px}
+.smart-preview{width:min(1120px,calc(100vw - 24px));background:var(--bg)}
+.smart-preview .desk-dialog-bar,.smart-preview-actions{background:var(--elevated)}
+.smart-preview-status{margin:6px 0;font-weight:600}
+.smart-comparison{width:100%;border-collapse:collapse;font-size:.9rem}
+.smart-comparison :is(th,td){text-align:start;padding:4px 8px;border-bottom:1px solid var(--border)}
+.smart-comparison tbody th{font-weight:500}
+.smart-idle{display:flex;flex-wrap:wrap;gap:5px 14px;color:var(--muted);font-size:.86rem}
+.smart-preview p{margin-block:6px}
+.smart-constraint{color:var(--warn)}
+.smart-overview{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.smart-overview:has(.smart-visual) .smart-visual{min-width:0}
+.smart-visual{margin-block:6px}
+.smart-visual h3{margin:0}
+.smart-visual-rail .whole-canvas{min-width:496px}
+.smart-visual-rail .whole-altitude-chart{display:block;width:100%;height:auto;max-height:none}
+.smart-visual-rail .smart-lane{height:26px;min-height:26px;margin:4px 0}
+.smart-lane :is(.smart-lane-next,.smart-lane-prior){position:absolute;height:7px;border-radius:2px}
+.smart-lane-next{top:15px;background:var(--target-color)}
+.smart-lane .desk-lane-label{top:6px}
+.smart-lane-prior{top:4px;border:1px dashed var(--target-color)}
+.smart-changes{margin-block:8px}
+.smart-changes ul{padding-inline-start:1.25rem;font-size:.9rem}
+.smart-changes li+li{margin-top:6px}
+.smart-preview-actions{position:sticky;bottom:-14px;border-top:1px solid var(--border);
+ padding-block:8px;justify-content:flex-end;margin-top:8px}
+.smart-preview .smart-preview-actions .primary-action{width:auto;min-width:0}
+@media(min-width:1050px){
+ .smart-overview:has(.smart-visual){grid-template-columns:minmax(0,4fr) minmax(0,6fr)}
+ .smart-visual-rail .whole-altitude-chart{height:clamp(150px,26dvh,240px)}
+}
+@media(max-width:740px){
+ .smart-preview :is(.smart-preview-actions,.desk-dialog-bar) button,.smart-check-actions button{min-height:44px}
+ .smart-comparison :is(td,th){padding-inline:4px;font-size:.83rem}
+ .smart-visual-rail{overflow-x:auto;overflow-y:hidden}
+}
