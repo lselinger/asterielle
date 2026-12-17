@@ -147,6 +147,7 @@ ASSETS = {
     "/observatory-horizon.svg": ("observatory-horizon.svg", "image/svg+xml"),
     "/observatory.css": ("observatory.css", "text/css; charset=utf-8"),
     "/observatory.js": ("observatory.js", "text/javascript; charset=utf-8"),
+    "/pulse-telemetry.js": ("pulse-telemetry.js", "text/javascript; charset=utf-8"),
     "/sample-age.js": ("sample-age.js", "text/javascript; charset=utf-8"),
     "/telescope-setup": ("onboarding.html", "text/html; charset=utf-8"),
     "/onboarding.js": ("onboarding.js", "text/javascript; charset=utf-8"),
@@ -168,6 +169,18 @@ ASSETS = {
     "/synthetic.svg": ("synthetic.svg", "image/svg+xml"),
     "/planner": ("planner.html", "text/html; charset=utf-8"),
     "/plan-navigation.js": ("plan-navigation.js", "text/javascript; charset=utf-8"),
+    "/framing": ("framing.html", "text/html; charset=utf-8"),
+    "/photographic-projects.js": ("photographic-projects.js", "text/javascript; charset=utf-8"),
+    "/photographic-projects.css": ("photographic-projects.css", "text/css; charset=utf-8"),
+    "/framing.js": ("framing.js", "text/javascript; charset=utf-8"),
+    "/framing-geometry.js": ("framing-geometry.js", "text/javascript; charset=utf-8"),
+    "/framing-state.js": ("framing-state.js", "text/javascript; charset=utf-8"),
+    "/framing-canvas.js": ("framing-canvas.js", "text/javascript; charset=utf-8"),
+    "/framing-hips.js": ("framing-hips.js", "text/javascript; charset=utf-8"),
+    "/framing-objects.js": ("framing-objects.js", "text/javascript; charset=utf-8"),
+    "/framing-mosaic.js": ("framing-mosaic.js", "text/javascript; charset=utf-8"),
+    "/framing-sky-worker.js": ("framing-sky-worker.js", "text/javascript; charset=utf-8"),
+    "/framing.css": ("framing.css", "text/css; charset=utf-8"),
     "/sky-atlas.js": ("sky-atlas.js", "text/javascript; charset=utf-8"),
     "/sky-atlas.css": ("sky-atlas.css", "text/css; charset=utf-8"),
     "/planner.js": ("planner.js", "text/javascript; charset=utf-8"),
@@ -549,6 +562,22 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == '/api/target-gallery/v1' or url.path.startswith('/api/target-gallery/v1/'):
             from .gallery_http import get
             get(self,url)
+            return
+        if url.path == '/api/projects/v1':
+            from .projects_http import get
+            get(self,url)
+            return
+        if url.path == '/api/framing/v1/personal' or url.path.startswith('/api/framing/v1/personal/'):
+            from .personal_sky import get
+            get(self,url)
+            return
+        if url.path == '/api/framing/v1/sky' or url.path.startswith('/api/framing/v1/sky/'):
+            from .sky_canvas import get
+            get(self, url)
+            return
+        if url.path in ('/api/framing/v1', '/api/framing/v1/stars', '/api/framing/v1/objects', '/api/framing/v1/mosaic'):
+            from .framing_http import get
+            get(self, url)
             return
         if url.path == '/api/application/v1' and not url.query:
             self.reply(200, application_identity())
@@ -1000,6 +1029,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self.guard():return
+        if self.path == '/api/projects/v1':
+            from .projects_http import post
+            post(self)
+            return
+        if self.path == '/api/framing/v1/personal':
+            from .personal_sky import post
+            post(self)
+            return
+        if self.path == '/api/framing/v1/sky':
+            from .sky_canvas import post
+            post(self)
+            return
+        if self.path == '/api/framing/v1':
+            from .framing_http import post
+            post(self)
+            return
         if self.path == '/api/target-gallery/v1':
             from .gallery_http import post
             post(self)
@@ -1310,7 +1355,7 @@ class Handler(BaseHTTPRequestHandler):
             # Timezone arithmetic is cheap; only astronomy jobs consume slots.
             acquired = action!='window' and CALCULATIONS.acquire(blocking=False)
             if action!='window' and not acquired:
-                self.reply(503, {'error':'Calculation service busy; retry later'}); return
+                self.reply(503, {'error':'Calculation service busy. Use Refresh observing windows to retry.','code':'calculation_busy'}); return
             encoded=json.dumps(request,sort_keys=True,allow_nan=False)
             self.reply(200, visibility_response(encoded, json.dumps(self.library().lookup(request['target_ids']), allow_nan=False)) if action=='calculate' else observing_response(action,encoded))
         except (ValueError, UnicodeError) as error:

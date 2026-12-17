@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {openPictureFrame,pictureFrame,observingFrame,imageIdentity} from '/picture-frame.js';
-import {acquisitionField,acquisitionTargetId,appendTarget,createStore,formatDuration,loadPlanContext,observingObjectives,validateLibraryManifest,withPlanWrite} from '/planner-model.js';
+import {acquisitionField,acquisitionTargetId,appendTarget,createStore,formatDuration,loadPlanContext,observingDesignation,observingObjectives,validateLibraryManifest,withPlanWrite} from '/planner-model.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {installTargetPictures} from '/target-pictures.js';
 import {paintStorage} from '/observatory-storage.js';
@@ -486,7 +486,11 @@ function paint() {
       targetPictures.present(s.target,view).catch(()=>view.remove());
     }
   }
-  $('target-name').textContent = s.target ? s.target.name+' · '+s.target.id : '';
+  const designation=observingDesignation(s.target);
+  $('target-name').textContent=[s.target?.name,designation].filter(Boolean).join(' · ');
+  const fieldId=$('field-diagnostic');
+  fieldId.hidden=!s.target?.id?.startsWith('FIELD:');
+  fieldId.textContent=fieldId.hidden?'':'Saved field identifier · '+s.target.id;
   $('visibility').hidden = !s.visibility;
   if (s.visibility) {
     $('visibility').textContent = 'Calculated at target selection · Alt '+s.visibility.altitude_degrees.toFixed(1)+'° · Az '+s.visibility.azimuth_degrees.toFixed(1)+'°'+(s.visibility.horizon_degrees==null?'':' · Virtual horizon '+s.visibility.horizon_degrees.toFixed(1)+'°');

@@ -21,9 +21,9 @@ export function createLiveDashboard(modeChanged) {
   const active=()=>mode==='live';
   let userConfig=window.OpenSeestarConfig,availabilityStarted=false;
   function paintConsumer(p){
-    const beginner=userConfig?.welcome_mode==='live'&&userConfig.experience_level==='beginner';
-    $('consumer-ready').hidden=!beginner||!active();$('consumer-help').hidden=true;
-    if(!beginner||!active())return;
+    const guidedLive=userConfig?.welcome_mode==='live';
+    $('consumer-ready').hidden=!guidedLive||!active();$('consumer-help').hidden=true;
+    if(!guidedLive||!active())return;
     const s=p?.observatory;renderReady($('consumer-ready'),p,(performance.now()-fetchedAt)/1000);
     if(s?.owned_interfaces?.length&&s.error&&!s.safety_stop&&s.polling==='paused'){
       let resume=$('consumer-resume');if(!resume){resume=document.createElement('button');resume.type='button';resume.id='consumer-resume';resume.textContent='Resume equipment updates';resume.addEventListener('click',()=>sendAction({action:'session_auto',id:p.id,enabled:true}));$('consumer-ready').append(resume);}resume.disabled=busy();

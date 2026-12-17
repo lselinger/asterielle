@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {pulseRows} from '/pulse-telemetry.js';
 import {pictureFrame,libraryFrame} from '/picture-frame.js';
 import {installImageView} from '/image-view.js';
 import {boundPicture,parsePictureSource,imageProvenance} from '/picture-sources.js';
@@ -23,7 +24,7 @@ import {savedPreviewBlob} from '/image-library.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {paintStorage} from '/observatory-storage.js';
 
-export const templates=Object.fromEntries(['weather','targets','preview','plan','notes','remote','catalogue','equipment','live-camera'].map(id=>[id,'<div class="wb-content"></div>']));
+export const templates=Object.fromEntries(['weather','targets','preview','plan','notes','remote','catalogue','equipment','live-camera','photographic-project'].map(id=>[id,'<div class="wb-content"></div>']));
 const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const link=(text,href)=>{const a=el('a',text,'wb-link');a.href=href;return a;};
 const button=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;return b;};
@@ -31,6 +32,7 @@ let initialized=false,config=null,csrf=null,tel=null,snapshotAt=0,store=null,man
 let inventoryAt=0;
 let captures=[],sessions=[],notesId=null;
 let updateTrajectory=null, tonightPlan=null, tonightReadback=null, tonightReadAt=0;
+let projectWidget;
 let recordedObservation=null,observingLibrary=null;
 let weatherPrefs={schema_version:1,enabled:false,bortle:{}};
 try{const saved=JSON.parse(localStorage.getItem('openseestar.environment'));if(saved?.schema_version===1&&typeof saved.enabled==='boolean'&&saved.bortle&&typeof saved.bortle==='object')weatherPrefs=saved;}catch{}
@@ -42,6 +44,7 @@ let liveControls;
 let previewQueue=Promise.resolve();
 function readSavedPreview(path,native){const read=previewQueue.then(()=>savedPreviewBlob(path,{native}));previewQueue=read.catch(()=>{});return read;}
 const operating=()=>tel?.operating_context;
+const projectMode=()=>operating()?.mode?(operating().mode==='simulator'?'simulator':'physical'):null;
 const profile=()=>{
  const context=operating();
  if(context?.mode==='simulator')return {id:'simulator',source:'simulated',model_key:context.simulator_model,
@@ -74,7 +77,7 @@ function navigation(){
  installTransientMenus();
  const header=document.querySelector('header.topbar');
  const destinations=[...DESTINATIONS,['pocket','Pocket Observatory','/pocket','camera']];
- const groups=[['Observe & plan',['observatory','observe','explore','plan']],
+ const groups=[['Observe & plan',['observatory','observe','explore','framing','projects','plan']],
   ['Instruments',['equipment','storage','terrestrial','capture','control','images','pulse','pocket']],
   ['Setup & tools',['setup','settings','diagnostics']]];
  const query=new URLSearchParams(location.search);
@@ -117,16 +120,19 @@ function paintEquipment(){
  const root=contents.get('equipment');
  if(!root)return;
  const state=root.querySelector('[data-device-state]'),facts=root.querySelector('.equipment-summary'),
-  readingsTable=root.querySelector('.equipment-readings'),detail=root.querySelector('.equipment-detail');
+  readingsTable=root.querySelector('.equipment-readings'),detail=root.querySelector('.equipment-detail'),
+  sensors=root.querySelector('.equipment-sensors'),resources=root.querySelector('.equipment-resources');
  root.querySelector('[data-device-name]').textContent=p?.name||'No telescope selected';
  state.textContent=stateLabel;
  state.dataset.connected=String(stateLabel==='Connected');
- facts.replaceChildren();readingsTable.replaceChildren();
+ for(const group of [facts,sensors,resources,readingsTable])group.replaceChildren();
  const add=(label,value,title,table=facts)=>{
   if(value===null||value===undefined)return;
   const cell=el('dd',value);
   if(title)cell.title=title;
-  table.append(el('dt',label),cell);
+  const row=el('div',undefined,'equipment-fact');
+  row.append(el('dt',label),cell);
+  table.append(row);
  };
  if(p?.source==='simulated'){
   const readings=operating()?.simulator_telemetry;
@@ -136,12 +142,11 @@ function paintEquipment(){
    add('Mount',(readings.encoder.alignmentmode===0?'Alt/Az':'EQ')+' · Tracking '+(readings.tracking?'on':'off'));
    add('Arm',readings.arm);
    add('Camera state',readings.camera_state);
-   add('Dew heater',readings.dew_heater?'On · simulated':'Off · simulated');
   }
-  if(Number.isFinite(readings?.battery_percent))add('Battery',readings.battery_percent+'% simulated');
-  if(Number.isFinite(readings?.temperature_c))add('Temperature',readings.temperature_c+' °C simulated');
-  if(Number.isFinite(readings?.storage_free_gb))add('Telescope storage',readings.storage_free_gb+' GB simulated');
+  if(Number.isFinite(readings?.battery_percent))add('Battery',readings.battery_percent+'% simulated',null,resources);
+  if(Number.isFinite(readings?.storage_free_gb))add('Telescope storage',readings.storage_free_gb+' GB simulated',null,resources);
  }
+ if(p)for(const [label,value] of pulseRows(p.id,fields,operating()))add(label,value,null,sensors);
  const encoder=owner?.encoder;
  if(Date.now()-Date.parse(encoder?.read_at)<30000){
   const geometry={0:'Alt/Az',1:'Polar',2:'Equatorial'};
@@ -158,7 +163,6 @@ function paintEquipment(){
   'telescope:0/altitude':['Altitude'],
   'telescope:0/azimuth':['Azimuth'],
   'camera:0/camerastate':['Camera',['Idle','Waiting','Exposing','Reading','Downloading','Needs attention']],
-  'camera:0/ccdtemperature':['Sensor temperature'],
   'camera:1/camerastate':['Wide Angle camera',['Idle','Waiting','Exposing','Reading','Downloading','Needs attention']],
   'filter':['Filter'],
   'focuser:0/position':['Focus position']
@@ -186,11 +190,13 @@ function equipment(root){
  const name=el('h3','Loading telescope…');name.dataset.deviceName='';
  const state=el('p',undefined,'equipment-state');state.dataset.deviceState='';
  const image=el('img',undefined,'operational-media wb-telescope-art');image.hidden=true;
- const facts=el('dl',undefined,'wb-facts equipment-summary');
+ const facts=el('dl',undefined,'equipment-facts equipment-summary');
+ const sensors=el('dl',undefined,'equipment-facts equipment-sensors');
+ const resources=el('dl',undefined,'equipment-facts equipment-resources');
  const detail=el('details',undefined,'equipment-detail');
- detail.append(el('summary','Equipment readings'),el('dl',undefined,'wb-facts equipment-readings'));
+ detail.append(el('summary','Equipment readings'),el('dl',undefined,'equipment-facts equipment-readings'));
  const identity=el('div',undefined,'wb-equipment-identity'), summary=el('div');
- summary.append(name,state,facts);identity.append(image,summary);
+ summary.append(name,state);identity.append(image,summary);
  const storage=el('div',undefined,'wb-equipment-storage');storage.dataset.observatoryStorage='';storage.id='observatory-storage';
  const actions=el('div',undefined,'wb-equipment-actions');
  liveControls??=liveView();
@@ -198,7 +204,7 @@ function equipment(root){
  const feedback=el('p',undefined,'small');feedback.setAttribute('role','status');
  feedback.dataset.equipmentConnectionStatus='';
  root.classList.add('wb-equipment');
- root.append(identity,storage,actions,detail,feedback);
+ root.append(identity,sensors,facts,resources,storage,actions,detail,feedback);
  paintEquipment();
 }
 function plan(){return store?.state.plans.find(p=>p.id===store.state.selected_plan_id)||null;}
@@ -695,11 +701,12 @@ async function refresh(){
  try{
   const watchRecorded=document.querySelector('[data-recorded-stack]');
   const [deviceState,observe]=await Promise.all([
-   api('/api/telescopes/v1'),(watchRecorded||contents.has('equipment')||contents.get('trajectory')?.isConnected||contents.get('plan')?.isConnected)?api('/api/observe/v1').catch(()=>null):null,
+   api('/api/telescopes/v1'),(watchRecorded||contents.has('equipment')||contents.get('trajectory')?.isConnected||contents.get('plan')?.isConnected||contents.get('photographic-project')?.isConnected)?api('/api/observe/v1').catch(()=>null):null,
   ]);
   accept(deviceState);
   tonightReadback=observe;tonightReadAt=Date.now();
   tonightPlan?.update(observe,plan(),config,tonightReadAt);
+  projectWidget?.update(observe,projectMode());
   if(!observe&&recordedObservation)recordedObservation={...recordedObservation,storage:null};
   if(observe){
    if(recordedObservation?.recorded_outcome!==observe.recorded_outcome)inventoryAt=0;
@@ -721,6 +728,7 @@ async function refresh(){
  }catch(e){
 
   tonightReadback=null;tonightPlan?.update(null,plan(),config);
+  projectWidget?.update(null,null);
   void updateTrajectory?.(null,plan(),config);snapshotAt=0;window.OpenSeestarWorkbenchStatus={title:'Backend state unavailable',detail:'No command replayed · refresh or sign in again'};report(e.message);liveControls?.paint();callbacks?.refreshHeader();}
  finally{refreshing=false;}
 }
@@ -730,13 +738,19 @@ export function mount(context){
  for(const host of document.querySelectorAll('[data-kind]')){const id=host.dataset.kind,type=id.startsWith('preview-')?'preview':id;
   if(id==='pulse')continue;
   if(id==='weather'){if(!host.parentElement.querySelector('.wb-actions'))weatherControls(host);continue;}
-  if(contents.has(id)){host.replaceChildren(contents.get(id));continue;}
+  if(contents.has(id)){host.replaceChildren(contents.get(id));if(id==='photographic-project')projectWidget?.update(tonightReadback,projectMode());continue;}
   const root=el('div',undefined,'wb-content');contents.set(id,root);host.replaceChildren(root);
   if(id==='remote'||id==='live-camera'){
    liveControls??=liveView();
    root.append(id==='remote'?liveControls.remotePanel:liveControls.cameraPanel);
   }
   if(id==='trajectory'){updateTrajectory=createTrajectoryWidget(root,api);if(initialized)void refresh();}
+  if(id==='photographic-project'){
+   void import('./photographic-project.js').then(({createPhotographicProject})=>{
+    projectWidget=createPhotographicProject(root,api);
+    projectWidget.update(tonightReadback,projectMode());
+   }).catch(()=>{root.textContent='Photographic Project widget unavailable. Reload Workbench to retry.';});
+  }
   if(id==='equipment')equipment(root);if(id==='targets')discovery(root);if(id==='catalogue')catalogue(root);if(type==='preview')preview(root,id);if(id==='plan'){
    const tools=el('footer',undefined,'tonight-tools');
    tonightPlan={tools,update:createTonightPlan(root,api,installTargetPictures(),targetNames)};root.append(tools);paintPlan();

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {installOperatingContext} from '/observatory-mode.js';
+import {pulseRows} from '/pulse-telemetry.js';
 import {paintStorage} from '/observatory-storage.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {pictureFrame,temporaryImageColour} from '/picture-frame.js';
@@ -36,7 +37,7 @@ observatory.hidden=demo;
 const {paint:paintMode}=installOperatingContext(observatory,{
   stayOnPage:true,
   onMode(simulated){
-    observatoryCaption.textContent=simulated?'Simulator active · Observatory Mode':'Observatory Mode';
+    observatoryCaption.textContent=simulated?'Holodeck active · Observatory Mode':'Observatory Mode';
     observatoryCaption.classList.toggle('simulator-indicator',simulated);
   },
   onError(){observatory.open=true;}
@@ -90,7 +91,7 @@ function render(){
   const sharedPicture=recorded||Boolean(current?.picture?.independent_stack);
   text('preview-title',sharedPicture&&current.picture?.recorded_outcome?'Saved stack':'Live stack');
   const source=recorded?'Recorded Sky · replayed acquisition':current?.source==='indoor'?'Indoor Hybrid · emulated sky':
-    current?.source==='alpaca'?'Independent onboard camera':current?.source==='telescope'?'Astronomical imaging':hud?.connection==='Simulator'?'Simulator':'';
+    current?.source==='alpaca'?'Independent onboard camera':current?.source==='telescope'?'Astronomical imaging':hud?.connection==='Simulator'?'Holodeck':'';
   byId('source').hidden=!source||demo;text('source',source);
   const warning=hud?.warning||(phase==='reconnecting'&&!current?'Connection interrupted. Check the private network or VPN.':'');
   byId('notice').hidden=!warning;text('warning',warning);
@@ -123,6 +124,10 @@ function render(){
         number(elapsed)?pair('Replay elapsed',time(elapsed)):null].filter(Boolean));
   else byId('context').replaceChildren(pair('Tracking',hud?.tracking===true?'On':hud?.tracking===false?'Off':'—'),
     pair('Session elapsed',time(elapsed)));
+  const equipment=byId('equipment-readings');
+  const equipmentRows=!demo&&hud ? pulseRows(hud.telemetry_profile_id,hud.device_telemetry,hud.operating_context) : [];
+  equipment.hidden=!equipmentRows.length;
+  equipment.querySelector('dl').replaceChildren(...equipmentRows.map(([label,value])=>pair(label,value)));
   byId('idle-links').hidden=phase==='imaging'||phase==='stopping'||phase==='preparing';
   byId('demo-link').hidden=demo;
   byId('stop-bar').hidden=!current?.can_stop&&phase!=='stopping'&&!stopMessage;

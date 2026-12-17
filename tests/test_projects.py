@@ -1,0 +1,231 @@
+# SPDX-FileCopyrightText: 2026 Lonny Selinger
+# SPDX-License-Identifier: GPL-3.0-or-later
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from uuid import uuid4
+
+from asterielle.compositions import Compositions, Conflict, as_target
+from asterielle.projects import Projects
+from asterielle import visit_revisions
+
+
+class ProjectTests(TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.compositions = Compositions(self.root)
+        self.projects = Projects(self.compositions,self.root/'holodeck')
+        self.source = dict(id='NGC7000',type='nebula',ra_hours=20.99,dec_degrees=44.53,frame='J2000')
+        self.definition = dict(action='create',base_field=None,subject_id='NGC7000',name='Coastline',
+                               centre=dict(ra_hours=20.99678912345679,dec_degrees=44.5289123456789),pa_deg=27.5)
+        self.record = self.compositions.save(dict(self.definition,mosaic=dict(width_deg=3.5,height_deg=5.2,overlap=.2)),
+                                             self.source)
+        self.goals = [dict(field=p['field_id'],filter=band,seconds=10,minutes=2)
+                      for p in self.record['mosaic']['panels'] for band in ('lp','ircut')]
+        self.project = self.create()
+        self.plan = str(uuid4())
+
+    def create(self, mode='simulator', field=None, goals=None):
+        result = self.write('create',dict(name='Coast test',mode=mode,reference=None,
+                            field=field or self.record['field_id'],goals=goals or self.goals))
+        return result['id']
+
+    def write(self, action, body, key=None):
+        return self.projects.mutate(action,key or uuid4().hex,body)
+
+    def detail(self, project=None):
+        return self.projects.detail(project or self.project)
+
+    def prepare(self, positions=(0,), project=None, confirm=True, minutes=1, excess=False):
+        detail = self.detail(project)
+        payload = dict(project=detail['id'],mode=detail['mode'],plan=self.plan,
+                       version=detail['version'],generation=detail['generation'],
+                       rows=[dict(goal=detail['goals'][i]['id'],minutes=minutes,excess=excess) for i in positions])
+        key = uuid4().hex
+        batch = self.write('prepare',payload,key)
+        self.assertEqual(batch,self.write('prepare',payload,key))
+        if confirm:
+            self.confirm(batch,detail)
+        return batch, detail
+
+    def confirm(self, batch, detail):
+        return self.write('confirm',dict(batch=batch['batch'],plan=self.plan,visits=batch['visits'],
+                            version=detail['version'],generation=detail['generation']))
+
+    def pin(self, visit):
+        [field] = self.compositions.fields([visit['target_id']])
+        target = as_target(field)
+        key = visit_revisions.visit_key(self.plan,visit['id'],visit.get('visit_revision'))
+        visit_revisions.admit_start(self.projects.virtual_root,key)
+        link = dict(plan=self.plan,entry=visit['id'],revision=visit.get('visit_revision'),
+                    field=[target[k] for k in ('id','ra_hours','dec_degrees','frame')],
+                    mode='simulator',session=uuid4().hex,**visit['capture'])
+        self.projects.pin_session(key,link,target)
+        return link,target
+
+    def report(self, session, target, accepted, rejected=0, **override):
+        folder = self.projects.virtual_root/'recorded-sky'/session['session']
+        folder.mkdir(parents=True,exist_ok=True)
+        report = dict(source='synthetic_fixture',dataset=target,id=session['session'],
+                      plan_visit=session,outcome='stopped',ended_at='2026-09-15T04:42:00+00:00',
+                      stats=dict(accepted=accepted,rejected=rejected,integration_seconds=accepted*session['seconds']))
+        (folder/'session.json').write_text(json.dumps(report|override))
+
+    def test_two_nights_surplus_integrity_and_restart(self):
+        batch, _ = self.prepare((0,1,2))
+        session,target = self.pin(batch['visits'][0])
+        self.report(session,target,8,2)
+        self.projects.index(session['session'])
+        self.projects.index(session['session'])
+        # Subsequent night and partial finalization use separate session/visit keys.
+        self.plan = str(uuid4())
+        after, _ = self.prepare((0,2),excess=True)
+        late,target = self.pin(after['visits'][0])
+        restarted = Projects(self.compositions,self.projects.virtual_root)
+        restarted.recover(self.project)
+        self.report(late,target,7)
+        restarted.recover(self.project)
+        restarted.recover(self.project)
+        detail = restarted.detail(self.project)
+        self.assertEqual([(g['simulated'],g['remaining'],g['surplus']) for g in detail['goals'][:3]],
+                         [(150,0,30),(0,120,0),(0,120,0)])
+        self.assertEqual(detail['generation'],2)
+        self.assertEqual(detail['sessions'][-1]['captured'],100)
+        self.assertEqual(detail['sessions'][-1]['simulated'],80)
+        # A changed receipt invalidates that receipt instead of replacing credit.
+        self.report(late,target,3)
+        with ThreadPoolExecutor(2) as workers:
+            list(workers.map(lambda _:restarted.recover(self.project),range(2)))
+        self.assertEqual(restarted.detail(self.project)['goals'][0]['simulated'],80)
+        self.assertEqual(restarted.detail(self.project)['generation'],3)
+        self.assertEqual(restarted.detail(self.project)['sessions'][0]['status'],'review')
+
+    def test_inert_receipts_mode_isolation_and_invalid_report(self):
+        batch, detail = self.prepare(confirm=False)
+        lease, target = self.pin(batch['visits'][0])
+        self.report(lease,target,6)
+        self.projects.index(lease['session'])
+        self.assertEqual(self.detail()['sessions'],[])
+        bad = deepcopy(batch)
+        bad['visits'][0]['duration_minutes'] = 2
+        with self.assertRaises(ValueError):
+            self.confirm(bad,detail)
+        self.assertEqual(self.projects.handoff(self.project,self.plan),[batch])
+        self.confirm(batch,detail)
+        link,target=self.pin(batch['visits'][0])
+        self.report(link,target,6,source='alpaca')
+        self.projects.index(link['session'])
+        self.assertEqual(self.detail()['sessions'][0]['status'],'review')
+        self.assertEqual(self.detail()['goals'][0]['simulated'],0)
+        physical=self.create(mode='physical')
+        other,_=self.prepare(project=physical)
+        link,target=self.pin(other['visits'][0])
+        self.report(link,target,6)
+        self.projects.index(link['session'])
+        self.assertEqual(self.detail(physical)['sessions'],[])
+
+    def test_compare_and_swap_edit_adopt_and_exact_geometry(self):
+        detail=self.detail()
+        payload=dict(project=self.project,version=1,name='Renamed goals',goals=self.goals)
+        def edit(_):
+            try:
+                return self.write('edit',payload)['version']
+            except Conflict:
+                return 'stale'
+        with ThreadPoolExecutor(2) as workers:
+            self.assertCountEqual(list(workers.map(edit,range(2))),[2,'stale'])
+        old=self.detail()
+        self.assertEqual([g['id'] for g in old['goals']],[g['id'] for g in detail['goals']])
+        updated=self.compositions.save(dict(self.definition,action='revise',base_field=self.record['field_id'],pa_deg=36,
+                                       mosaic=dict(width_deg=3.5,height_deg=5.2,overlap=.2)),self.source)
+        self.assertEqual(self.detail()['root'],self.record['field_id'])
+        self.write('adopt',dict(project=self.project,version=2,name='Coast II',field=updated['field_id'],
+                   goals=[dict(g,field=p['field_id']) for g,p in zip(self.goals,updated['mosaic']['panels'])]))
+        now=self.detail()
+        self.assertEqual(now['root'],updated['field_id'])
+        self.assertTrue({g['id'] for g in now['goals']}.isdisjoint(g['id'] for g in detail['goals']))
+        self.assertEqual(self.projects.detail(self.project,version=1)['root'],self.record['field_id'])
+        self.assertEqual(self.compositions.resolve([self.record['field_id']])[self.record['field_id']][0],self.record)
+
+    def test_split_start_guard_and_reviewed_child_bindings(self):
+        batch,_=self.prepare(minutes=2)
+        visit=batch['visits'][0]
+        key=visit_revisions.visit_key(self.plan,visit['id'])
+        split=visit_revisions.commit_split(self.projects.virtual_root,key,2,1,lambda:False)
+        new=split['revision']
+        with self.assertRaises(RuntimeError):
+            self.pin(visit)
+        first=dict(visit,duration_minutes=1,visit_revision=new)
+        child=dict(visit,id=new,duration_minutes=1)
+        with self.assertRaises(ValueError):
+            self.write('split',dict(plan=self.plan,entry=visit['id'],revision=new,
+                                    visits=[first,dict(child,capture=dict(filter='lp',seconds=60))]))
+        request=dict(plan=self.plan,entry=visit['id'],revision=new,visits=[first,child])
+        self.assertTrue(self.write('split',request)['linked'])
+        self.assertTrue(self.write('split',request)['linked'])
+        for candidate in (first,child):
+            link,target=self.pin(candidate)
+            self.report(link,target,3)
+            self.projects.index(link['session'])
+        self.assertEqual(self.detail()['goals'][0]['simulated'],60)
+        with self.assertRaises(RuntimeError):
+            visit_revisions.commit_split(self.projects.virtual_root,
+                                         visit_revisions.visit_key(self.plan,first['id'],new),2,1,lambda:False)
+
+    def test_deferred_split_review_verifies_full_lineage(self):
+        self.write('edit',dict(project=self.project,version=1,name='Repeated',
+                               goals=[dict(goal,minutes=60) for goal in self.goals]))
+        visit=self.prepare(minutes=60)[0]['visits'][0]
+
+        def split(item, first):
+            key=visit_revisions.visit_key(self.plan,item['id'],item.get('visit_revision'))
+            proof=visit_revisions.commit_split(self.projects.virtual_root,key,item['duration_minutes'],first,lambda:False)
+            child=proof['revision']
+            rest=dict(item,id=child,duration_minutes=proof['total']-first)
+            rest.pop('visit_revision',None)
+            return dict(item,visit_revision=child,duration_minutes=first),rest
+
+        retained,other=split(visit,40)
+        first,second=split(retained,15)
+        third,fourth=split(other,8)
+        current=[first,second,third,fourth]
+        reopened=Projects(self.compositions,self.projects.virtual_root)
+        links=reopened.links(self.plan,[dict(id=v['id'],revision=v.get('visit_revision')) for v in current])
+        self.assertEqual(len(links),4)
+        self.assertTrue(all(row['split_pending'] for row in links.values()))
+        request=dict(plan=self.plan,entry=second['id'],revision=None,visits=current)
+        with self.assertRaisesRegex(ValueError,'split tree'):
+            self.write('split',dict(request,visits=[retained,second,third,fourth]))
+        with self.assertRaisesRegex(ValueError,'settings'):
+            self.write('split',dict(request,visits=[dict(first,capture={'filter':'lp','seconds':60}),*current[1:]]))
+        request_id=uuid4().hex
+        with ThreadPoolExecutor(2) as workers:
+            self.assertEqual(list(workers.map(lambda _:reopened.mutate('split',request_id,request),range(2))),
+                             [{'linked':True}]*2)
+        self.assertEqual(sum(v['duration_minutes'] for v in current),60)
+        for item in current:
+            link,target=self.pin(item)
+            self.report(link,target,1)
+            self.projects.index(link['session'])
+            self.projects.recover(self.project)
+        self.assertEqual(self.detail()['goals'][0]['simulated'],40)
+
+    def test_single_field_request_recovery_and_payload_conflict(self):
+        field=self.compositions.save(self.definition,self.source)
+        key=uuid4().hex
+        payload=dict(field=field['field_id'],mode='simulator',reference=None,name='Single',
+                     goals=[dict(self.goals[0],field=field['field_id'])])
+        result=self.write('create',payload,key)
+        self.assertEqual(self.write('create',payload,key),result)
+        with self.assertRaises(Conflict):
+            self.write('create',dict(payload,name='Another name'),key)
+        batch,detail=self.prepare(project=result['id'],confirm=False)
+        body=dict(batch=batch['batch'],plan=self.plan,version=1,generation=0,mode='simulator',excess=False)
+        self.assertEqual(self.write('resume',body),batch)
+        self.confirm(batch,detail)
+        self.assertEqual(self.projects.handoff(result['id'],self.plan),[])

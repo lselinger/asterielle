@@ -18,9 +18,15 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  function solarForWindow(){const solar=windowUI.snapshot().solar,ctx=context();return solar&&ctx&&ms(ctx.start_utc)>=ms(solar.range_start.utc)&&ms(ctx.end_utc)<=ms(solar.range_end.utc)?solar:null;}
  const matches=()=>JSON.stringify(draft?.context)===JSON.stringify(context());
  let renderObjectives=[],visitNames=new Map();
+ const targetLabel=t=>{
+  if(!t)return 'Target metadata unavailable';
+  const designation=t.identifiers?.[0];
+  return designation&&designation.trim().toLowerCase()!==t.name.trim().toLowerCase()
+   ?designation+' · '+t.name:t.name;
+ };
  const name=id=>{
   const i=getPlan()?.items.find(i=>i.id===id),t=getTarget(i?.target_id),number=visitNames.get(id);
-  const identity=t?`${t.identifiers?.[0]||t.id} · ${t.name}`:'Target metadata unavailable';
+  const identity=targetLabel(t);
   return number?identity+' · Visit '+number:identity;
  };
  function label(instant){return new Intl.DateTimeFormat('en',{timeZone:getSite()?.timezone||draft?.context.site?.timezone||'UTC',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'shortOffset'}).format(new Date(instant));}
@@ -238,19 +244,59 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   const schedule=()=>preview||draft;
   const allocationFor=id=>schedule().blocks.find(b=>b.entry_id===id);
   const bound=()=>!!preview||matches();
-  const legend=node('div',undefined,'whole-curve-legend');legend.setAttribute('aria-label','Target curves; select a target to edit');
+  const legend=node('div',undefined,'whole-curve-legend');legend.setAttribute('aria-label','Trajectory and allocation controls');
   const plot=trajectoryPlot({start:a,end:z,timezone:getSite()?.timezone||'UTC',solar,minimum:getConstraints().minimum_altitude,title:'Calculated altitude and proposed acquisition windows',fullRange});
   const {svg,x}=plot;svg.classList.add('whole-altitude-chart');svg.setAttribute('tabindex',0);svg.setAttribute('role','group');
   const windows=shape('g',{'aria-hidden':'true'});svg.append(windows);
   const defs=shape('defs'),conflicts=shape('g',{'aria-label':'Scheduled-time conflicts'}),curves=plot.layer(),highlights=plot.layer();svg.append(defs,conflicts,curves,highlights);
-  const refs=new Map(),geometry=getGeometry(),readout=node('div',undefined,'whole-chart-readout');readout.id=prefix+'-chart-details';svg.setAttribute('aria-describedby',readout.id);
+  const refs=new Map(),quickLabels=[],geometry=getGeometry(),readout=node('div',undefined,'whole-chart-readout');readout.id=prefix+'-chart-details';svg.setAttribute('aria-describedby',readout.id);
   const crosshair=shape('line',{y1:28,y2:240,class:'whole-crosshair',visibility:'hidden'});svg.append(crosshair);
   for(const group of renderObjectives){
    const ids=group.visits.map(visit=>visit.id),item=group.visits[0];
    const pick=()=>ids.includes(selectedEntry)?selectedEntry:item.id;
    const id=item.id,r=geometry?.get(item.target_id),style=targetStyle(id),allocation=ids.some(allocationFor);
-   const key=editable?button((getTarget(item.target_id)?.name||name(id)),()=>inspect(pick())):node('span',getTarget(item.target_id)?.name||item.target_id);key.className='whole-curve-key';key.dataset.curveLegend=id;key.style.setProperty('--target-color',style.color);key.setAttribute('aria-label',`Open individual altitude editor: ${name(id)}; ${allocation?'scheduled':'unscheduled'}`);
-   const swatch=shape('svg',{viewBox:'0 0 32 10','aria-hidden':'true'});swatch.append(shape('line',{x1:1,x2:31,y1:5,y2:5,stroke:style.color,'stroke-width':3,'stroke-dasharray':style.dash}));key.prepend(swatch);legend.append(key);
+   const target=getTarget(item.target_id);
+   const captionName=target?.mosaic_root?'Panel '+target.panel_number+' · '+target.mosaic_name:target?.name;
+   const key=editable?button(captionName||name(id),()=>inspect(pick())):node('span',captionName||item.target_id);
+   if(target?.mosaic_root)key.title=target.name;
+   key.className='whole-curve-key';
+   key.style.setProperty('--target-color',style.color);
+   const swatch=shape('svg',{viewBox:'0 0 32 10','aria-hidden':'true'});
+   swatch.append(shape('line',{x1:1,x2:31,y1:5,y2:5,stroke:style.color,'stroke-width':3,'stroke-dasharray':style.dash}));
+   key.prepend(swatch);
+   if(editable){
+    const groupControls=node('div',undefined,'whole-objective-controls');
+    groupControls.style.setProperty('--target-color',style.color);
+    key.dataset.curveLegend=pick();
+    key.dataset.scheduleFocus='curve-'+id;
+    const action=()=>bound()&&allocationFor(pick())?'Edit window':'Allocate';
+    const caption=node('small',action(),'whole-curve-action');
+    key.append(caption);
+    const updateKey=()=>{
+     const selected=ids.includes(selectedEntry);
+     key.dataset.selected=String(selected);
+     key.dataset.scheduled=String(bound()&&!!allocationFor(pick()));
+     key.setAttribute('aria-label',action()+' for '+name(pick()));
+     caption.textContent=action();
+    };
+    updateKey();
+    quickLabels.push(updateKey);
+    groupControls.append(key);
+    if(ids.length>1){
+     const visits=node('select');
+     visits.setAttribute('aria-label','Choose acquisition visit for '+targetLabel(target));
+     visits.dataset.scheduleFocus='curve-visits-'+id;
+     for(const visitId of ids){
+      const option=node('option','Visit '+visitNames.get(visitId));
+      option.value=visitId;
+      visits.append(option);
+     }
+     visits.value=pick();
+     visits.onchange=()=>selectEntry(visits.value);
+     groupControls.append(visits);
+    }
+    legend.append(groupControls);
+   }else legend.append(key);
    if(r?.status!=='calculated'||!r.samples?.length){key.append(node('small',r?' · '+r.status.replaceAll('_',' '):' · calculating'));continue;}
    const curve=plot.curve(r,item.target_id,{stroke:style.color,'stroke-dasharray':style.dash,tabindex:editable?0:-1,role:editable?'button':'img','data-curve-entry':id,'aria-label':name(id)+' altitude curve'+(editable?'; Enter opens individual editor':'')});
    const points=curve.getAttribute('points');
@@ -261,14 +307,14 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
     const clip=shape('clipPath',{id:prefix+'-allocation-'+visitId}),rect=shape('rect',{y:28,height:212});clip.append(rect);defs.append(clip);
     const active=shape('polyline',{points,fill:'none',stroke:style.color,'clip-path':`url(#${prefix}-allocation-${visitId})`,class:'whole-allocated-curve','data-allocated-curve':visitId});highlights.append(active);
     rect.setAttribute('width',0);
-    if(!refs.has(id))refs.set(id,{curve,key,ids,blocks:new Map()});
+    if(!refs.has(id))refs.set(id,{curve,blocks:new Map()});
     refs.get(id).blocks.set(visitId,{rect,active});
    }
   }
   function describe(instant){const valid=[...refs.keys()].map(id=>{const r=geometry.get(getPlan().items.find(i=>i.id===id).target_id),sample=r.samples.reduce((best,s)=>Math.abs(ms(s.utc)-instant)<Math.abs(ms(best.utc)-instant)?s:best);return {id,sample};}).sort((a,b)=>b.sample.altitude_degrees-a.sample.altitude_degrees);
    if(!valid.length){readout.textContent='Altitude curves appear after site/time calculation. No telescope time is allocated automatically.';return;}
    const time=ms(valid[0].sample.utc);if(editable)cursorTime=time;crosshair.setAttribute('x1',x(time));crosshair.setAttribute('x2',x(time));crosshair.setAttribute('visibility','visible');readout.replaceChildren(node('strong',`${label(time)} · calculated sample`));
-   const values=node('span',valid.map(({id,sample})=>`${name(id)}: ${sample.altitude_degrees.toFixed(1)}°`).join(' · '));readout.append(values);
+   const values=node('span',valid.map(({id,sample})=>`${targetLabel(getTarget(getPlan().items.find(item=>item.id===id)?.target_id))}: ${sample.altitude_degrees.toFixed(1)}°`).join(' · '));readout.append(values);
    const occupied=bound()?schedule().blocks.filter(b=>ms(b.start_utc)<=time&&ms(b.end_utc)>time):[];readout.append(node('span',!bound()?'Schedule context needs review':occupied.length>1?'Scheduled conflict: '+occupied.map(b=>name(b.entry_id)).join(' + '):occupied.length?'Telescope assigned to '+name(occupied[0].entry_id):'Telescope idle · no time assigned at this instant'));
   }
   svg.addEventListener('pointermove',event=>{const r=svg.getBoundingClientRect();describe(a+Math.max(0,Math.min(1,((event.clientX-r.left)/r.width*900-58)/820))*(z-a));});
@@ -290,8 +336,8 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
      }
     }
     ref.curve.classList.toggle('is-scheduled',scheduled);
-    ref.key.dataset.scheduled=String(scheduled);
    }
+   quickLabels.forEach(update=>update());
    describe(cursorTime!==null&&cursorTime>=a&&cursorTime<=z?cursorTime:a);
   };sync();return {legend,svg,readout,sync};
  }
@@ -484,6 +530,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   styleFor=planTargetStyles(renderObjectives.map(group=>group.id));refreshGraph=()=>{};const focused=document.activeElement?.dataset?.scheduleFocus,focusEntry=document.activeElement?.closest('.whole-entry')?.dataset.wholeEntry;
   const metrics=document.getElementById('desk-metrics'), actionsDock=document.getElementById('desk-schedule-actions');
   const editor=document.getElementById('desk-schedule-editor'), editorBody=editor?.querySelector('.desk-schedule-content');
+  const legendScroll=host.querySelector('.whole-curve-legend')?.scrollLeft??0;
   host.replaceChildren();const feedback=editor?.querySelector('.desk-dialog-feedback');if(feedback)feedback.hidden=true;metrics?.replaceChildren();actionsDock?.replaceChildren();editorBody?.replaceChildren();
   const heading=node('div',undefined,'panel-heading'),title=node('div');title.append(node('h2','Celestial Trajectory'));heading.append(title);host.append(heading);
   const info=document.getElementById('desk-plan-identity')||node('p',undefined,'small muted');if(!info.isConnected)title.append(info);
@@ -558,7 +605,8 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
     const item=group.visits[0],target=getTarget(item.target_id);
     const lane=node('div',undefined,'whole-lane');lane.dataset.entry=item.id;backdrop(lane);
     lane.style.setProperty('--target-color',targetStyle(item.id).color);
-    const laneLabel=node('span',target?.framing_for?target.name:target?.identifiers?.[0]||item.target_id,'desk-lane-label');
+    const laneText=target?.mosaic_root?'P'+target.panel_number:target?.framing_for?target.name:target?.identifiers?.[0]||item.target_id;
+    const laneLabel=node('span',laneText,'desk-lane-label');
     laneLabel.title=target?.name||item.target_id;lane.append(laneLabel);
     laneLabel.addEventListener('click',()=>editFields(group.visits.find(visit=>!block(visit.id))?.id||item.id));
     for(const interval of getGeometry()?.get(item.target_id)?.opportunity?.intervals||[]){
@@ -581,7 +629,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
     lane.append(bar);
     }
     rows.append(lane);
-   }if(view==='schedule'){const adjustments=node('details',undefined,'whole-adjustments');adjustments.open=adjustmentsOpen;adjustments.append(node('summary','Adjust blocks directly · drag / resize'));adjustments.append(rows);adjustments.addEventListener('toggle',()=>{adjustmentsOpen=adjustments.open;});canvas.append(adjustments);}else canvas.append(rows);rail.append(canvas);if(view==='compare')host.append(chart.legend);host.append(gestureFeedback,rail);host.append(review,chart.readout);if(view==='schedule')host.append(chart.legend);
+   }if(view==='schedule'){const adjustments=node('details',undefined,'whole-adjustments');adjustments.open=adjustmentsOpen;adjustments.append(node('summary','Adjust blocks directly · drag / resize'));adjustments.append(rows);adjustments.addEventListener('toggle',()=>{adjustmentsOpen=adjustments.open;});canvas.append(adjustments);}else canvas.append(rows);rail.append(canvas);if(view==='compare'){host.append(chart.legend);chart.legend.scrollLeft=legendScroll;}host.append(gestureFeedback,rail);host.append(review,chart.readout);if(view==='schedule')host.append(chart.legend);
    const chartHelp=node('p',(view==='schedule'?'Drag columns to move; drag edge grips to resize. Snap: 5 min, Alt: 1 min. Click for individual details. Gaps are idle. ':'Thin/dashed curves compare every target; thick sections show assigned time. ')+(solar?'Shading: daylight · civil · nautical · astronomical twilight · darkness.':'Solar context unavailable; no day/night assumed.')+' Crossing curves are normal; red time bands mean a scheduling conflict. Dashed horizontal line is minimum altitude. Point or focus for details; tap/Enter opens a target. Swipe horizontally on narrow screens.','small whole-chart-help');const help=node('details');help.className='whole-help';help.append(node('summary','Reading and editing the chart'),chartHelp);host.append(help);
    if(view==='schedule'){
     const unassigned=order.filter(id=>!block(id));const welcome=node('div',undefined,'whole-unscheduled-targets');

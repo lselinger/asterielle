@@ -4,6 +4,14 @@ const by=id=>document.getElementById('native-'+id);
 const endpoint='/api/preservation/v1';
 let token, timer, inventory='', current, actionError;
 const fields=['policy','destination','mount','source'];
+const values=()=>Object.fromEntries(fields.map(field=>[field,by(field).value.trim()]));
+function trackDraft(){
+  if(!current)return;
+  const draft=values();
+  const dirty=fields.some(field=>draft[field]!==current.settings[field]);
+  if(by('storage-draft'))by('storage-draft').hidden=!dirty;
+  document.dispatchEvent(new CustomEvent('asterielle:settings-draft',{detail:{name:'Capture storage',dirty}}));
+}
 const size=bytes=>new Intl.NumberFormat(undefined,{maximumFractionDigits:1}).format(bytes/1048576)+' MiB';
 function selected(){
   return current?.sessions.find(row=>row.id===by('sync-session').value);
@@ -17,6 +25,7 @@ function details(){
 function paint(value,load=false){
   current=value;
   if(load)for(const field of fields)by(field).value=value.settings[field];
+  trackDraft();
   const cap=value.capacity;
   by('capacity').textContent=cap?.available?'Destination available · '+size(cap.available_bytes)+' free of '+size(cap.total_bytes):
     cap?'Destination unavailable. Check the selected filesystem.':'';
@@ -53,14 +62,19 @@ function refresh(){
 async function act(body){
   clearTimeout(timer);
   actionError=null;
-  try{paint(await api(body),body.action==='save');}
+  try{
+    const result=await api(body);
+    const draft=values();
+    paint(result,body.action==='save'&&fields.every(field=>draft[field]===body[field]));
+  }
   catch(error){actionError=error.message;by('sync-status').textContent=actionError;}
   refresh();
 }
 by('storage-form').onsubmit=event=>{
   event.preventDefault();
-  void act({action:'save',...Object.fromEntries(fields.map(field=>[field,by(field).value.trim()]))});
+  void act({action:'save',...values()});
 };
+by('storage-form').addEventListener('input',trackDraft);
 for(const action of ['check','discover','pause'])by(action).onclick=()=>act({action});
 by('sync').onclick=()=>{if(selected())void act({action:'sync',id:selected().id});};
 by('sync-session').onchange=details;

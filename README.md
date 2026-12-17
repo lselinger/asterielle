@@ -2,179 +2,79 @@
 
 ![Asterielle — Beyond Light & Sky](web/branding/banner.webp)
 
-Asterielle is an open-source observatory for Seestar smart telescopes. Discover a target, plan your night and make the experience your own. It runs locally on Linux and opens in your browser.
+Asterielle is a local, open-source observatory for Seestar smart telescopes. Explore the sky, compose a photograph, plan an observing session and follow it from a computer or phone. It runs on Linux and opens in your browser.
 
-**Your telescope. Your observatory. Your night sky.**
+[Get started](docs/getting-started/first-night.md) · [Knowledge Base](docs/index.md) · [Asterielle in Pictures](docs/gallery.md) · [Downloads](https://github.com/lselinger/asterielle/releases)
 
-[Downloads](https://github.com/lselinger/asterielle/releases) · [Illustrated Quick Start](docs/quick-start.md) · [Plan Your First Observing Night](docs/plan-your-first-night.md) · [What's new in Cohesion](docs/cohesion-release.md)
+> This page introduces the Alpha.3 development candidate. The Downloads page offers published releases, which may have a different feature set. Alpha.3 packaged and outdoor qualification are still to come.
 
-## Meet Asterielle SMART
+## Compose your photograph
 
-**SMART** stands for Stellar Management and Acquisition Recommendation Tool. Give it your targets and integration goals, and **SMART Optimize** compares acquisition windows across the whole night. Preview a proposal, apply it to your draft, undo it if you prefer the earlier arrangement, and save when you're ready.
+Picture Perfect puts a movable camera field on a navigable sky. Explore neighbouring objects, position and rotate a composition, then save its exact intended centre and orientation. The catalogue chart works offline. Eligible survey imagery and registered personal FITS images can provide photographic context.
 
-![A conflicted Holodeck plan becomes a valid saved schedule through SMART Optimize](docs/images/convergence-smart-optimize.gif)
+![Picture Perfect field moving and rotating on the catalogue sky chart](docs/images/showcase/picture-perfect-framing.gif)
 
-*Holodeck planning demonstration. SMART resolves one schedule issue and proposes 6 h 35 min of wall time across all five targets. Integration goals express the exposure time you want to collect. Accepted integration is measured during an observation.* [See the comparison and plan your own night](docs/plan-your-first-night.md#optimize-the-whole-night).
+*An authenticated Alpha.3 browser session using the offline catalogue chart. The requested angle describes the composition and does not command physical camera rotation. [Still image](docs/images/showcase/picture-perfect-field.webp) · [Picture Perfect guide](docs/user-guide/picture-perfect.md).*
 
-**Automate the tedious. Assist the complex. Preserve the creative.**
+Expand the region into a mosaic to review calculated panels and overlap. Add selected panels to Mission Control as individually manageable visits. A photographic project can retain a pinned composition, panel and filter goals, and reviewed history across nights.
 
-## Explore Sky with Celestial Atlas
+![A calculated mosaic in Picture Perfect with panel controls](docs/images/knowledge-base/mosaic.png)
 
-Search **133,447 actionable astronomical identities** offline by common name, catalogue designation or alias. Browse **145 targets with credited reference photographs**, inspect coordinates or add a target directly to your plan. Search includes targets without photographs, and ambiguous names show separate choices.
+*Calculated panel geometry. Physical optical coverage and real-sky continuation remain subject to qualification. [Larger regions](docs/workflows/larger-regions.md) · [Photographic Projects](docs/user-guide/projects.md).*
 
-![Explore Sky with photographic results, credited imagery and a target inspector](docs/images/convergence-explore-sky.webp)
+## Plan the night with Asterielle SMART
 
-Save a personal photographic centre for a different composition. Asterielle keeps the scientific catalogue coordinates and your chosen acquisition centre separate. [Explore Sky guide](docs/convergence.md).
+**SMART — Stellar Management and Acquisition Recommendation Tool** helps arrange the targets you want to observe. In Mission Control, compare trajectories and acquisition windows, then use **SMART Optimize** to review a whole-night proposal. Preview, apply, undo and save your plan when it suits you.
 
-## Mission Control — Your Night, Your Observatory
+![SMART Optimize reviewing and saving a five-target observing plan](docs/images/convergence-smart-optimize.gif)
 
-Build a night around the targets you want to observe. Compare colourful altitude trajectories with calculated opportunities and adjust acquisition windows on the shared timeline. Fit Planning Desk to your screen or open a separate window beside Workbench.
+*Holodeck planning demonstration. The proposal resolves one scheduling issue and allocates 6 h 35 min of observing time across five targets. Allocated wall time is separate from accepted photographic integration. [Still comparison](docs/images/convergence-smart-comparison.webp) · [Mission Control guide](docs/user-guide/mission-control.md).*
 
-![A saved five-target observing plan with colour-coded trajectories and acquisition windows](docs/images/convergence-mission-control-night.webp)
+## Discover, observe and follow along
 
-*Holodeck at the Saskatchewan prairie site. The trajectories are calculated and the skyline is modelled. The schedule is a planning proposal.*
+Explore Sky searches **133,447 actionable astronomical identities** offline by common name, designation and alias. **145 targets** have credited reference photographs. Inspect a target, explore its surrounding sky or add it to a plan.
 
-**SMART Correct** helps with one window. **SMART Optimize** looks across the plan. In Workbench, **Celestial Trajectory** follows available observing activity. [Planning Desk guide](docs/nightfall.md) · [Cinematic gallery](docs/gallery.md).
+![Explore Sky with photographic results and a target inspector](docs/images/convergence-explore-sky.webp)
 
-## Your night at a glance
+*Reference photographs retain their credits. [Explore Sky guide](docs/user-guide/explore.md) · [Image provenance](docs/images/README.md).*
 
-In Workbench, **Tonight’s Plan** brings the observing schedule alongside your active session. Follow the current target, verified accepted frames and integration, then see what comes next. A glowing marker and the Now line place verified activity on the calculated trajectory.
+In Workbench, arrange instruments around your observing session. Tonight's Plan places verified session progress alongside the schedule and calculated trajectories. Pocket provides a phone-sized view of the shared session after private network access is configured.
 
-![Tonight’s Plan during an active simulated Iris observation](docs/images/cohesion-plan-active.webp)
+![Tonight’s Plan during a simulated Iris observation](docs/images/cohesion-plan-active.webp)
 
-*Holodeck acquisition with synthetic exposures. Accepted integration reflects simulated session readbacks.*
+*Holodeck acquisition with synthetic exposures. The marker and accepted integration reflect simulated session readbacks. [Workbench guide](docs/user-guide/workbench.md).*
 
-Group repeat visits to the same composition under one observing objective. Split a request, inspect both resulting goals and allocate each visit independently. SMART can propose windows for visits that still need time.
+## Explore before going outdoors
 
-![Five-target Holodeck plan shown as trajectories and allocated sky](docs/images/cohesion-trajectory-views.gif)
+Holodeck provides simulated equipment and observing conditions for practicing workflows without a telescope. Its landscapes are generated environment artwork and its simulated exposures are synthetic. Recorded Sky separately replays archived telescope data.
 
-*Five calculated target paths and six proposed visit windows at the simulated Saskatchewan prairie site.*
+![The five-target plan switching between trajectories and allocated sky](docs/images/cohesion-trajectory-views.gif)
 
-[Explore the new views in Asterielle in Pictures](docs/gallery.md#cohesion) · [Plan your observing night](docs/nightfall.md#one-composition-multiple-visits)
+*Holodeck plan with calculated target paths and proposed windows. [Still view](docs/images/cohesion-grouped.webp) · [Holodeck guide](docs/user-guide/holodeck.md).*
 
-## Make the atlas yours with Picture Studio
+![Deep Space Workbench displaying the Rosette Nebula](docs/images/gallery-deep-space.webp)
 
-Crop, position and rotate your own JPEG or PNG photographs. Add details, set a preferred picture and see it alongside the same target in Explore Sky, Mission Control and Workbench. Your gallery stays private to your observatory.
+*Workbench displaying a Recorded Sky integration from Lonny Selinger's archived Rosette exposures. The application scene is illustrated. See the [image provenance](docs/images/README.md) for capture and processing context.*
 
-![Picture Studio preparing a crop of the Iris Nebula for the catalogue](docs/images/convergence-picture-studio-crop.webp)
-
-*Iris Nebula by N. Taylor Blanchard (Northrim), cropped for this walkthrough. [Source](https://commons.wikimedia.org/wiki/File:Iris_Nebula_NGC_7023.jpg) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).* [Picture Studio guide](docs/picture-studio.md).
-
-**Sophisticated capabilities. Effortless interaction.**
-
-## Meet Holodeck — Your Virtual Observatory
-
-**No telescope? No clear skies? No problem.**
-
-Take a smart telescope for a spin from your browser. Open **Try Simulator** to explore Asterielle before your first night out, or while you wait for the clouds to clear.
-
-### Choose your ZWO Seestar smart telescope.
-
-Choose a virtual model and observing site, then connect and open the arm. **First Virtual Night** guides you from setup to your first simulated observation.
-
-![Holodeck equipment menu with five virtual Seestar models and the First Virtual Night link](docs/images/holodeck-equipment.webp)
-
-*Choose a virtual Seestar. Equipment and telemetry in Holodeck are simulated.*
-
-### Explore your surroundings
-
-Start **Wide Angle** and steer through the Saskatchewan prairie, along the coast or across desert ridges. The view follows the telescope as you move.
-
-![The joystick lowers the virtual telescope and trees come into the Wide Angle view](docs/images/holodeck-steering.gif)
-
-*Simulated Wide Angle view. See all three landscapes in [Asterielle in Pictures](docs/gallery.md#holodeck-virtual-observatory).*
-
-### Discover the night sky
-
-Find a target in **Observe** and follow the virtual telescope as it slews, centres and focuses. Try Iris with the [illustrated First Virtual Night guide](docs/holodeck.md#try-an-observation).
-
-### Watch the universe emerge
-
-Watch the first frames build into an integration, then open the finished image in **Sessions & Images** or [see it in Pocket](docs/gallery.md#holodeck-in-pocket).
-
-![A simulated Iris session progresses from acquisition to a developing nebula image](docs/images/holodeck-iris-progress.gif)
-
-*Simulated Iris observation. Integration time is shown separately from elapsed time.*
-
-### Ready for the real thing?
-
-Connect a supported Seestar to collect your own exposures. **Recorded Sky** lets you revisit genuine archived observations, including this Rosette Nebula integration.
-
-![Asterielle Workbench displaying the genuine archived Rosette Nebula integration](docs/images/gallery-deep-space.webp)
-
-*Rosette Nebula from Lonny Selinger’s archived telescope exposures, replayed in Recorded Sky. The integration uses 346 accepted 30-second exposures (2 h 53 min).*
-
-**Your telescope. Your observatory. Your night sky.**
-
-[Download Alpha](https://github.com/lselinger/asterielle/releases) · [Illustrated Quick Start](docs/quick-start.md) · [What’s new and supported hardware](docs/alpha-1.2.1.md)
-
-## Your observatory. Your style.
-
-No two observers are alike. Choose a theme, reveal its cinematic background with translucent panels, and arrange Workbench's instruments around the way you like to observe. The image can take centre stage, or you can keep a plan or live telemetry alongside it. Your browser remembers your layout.
-
-![Workbench with the consolidated Equipment and integrated Remote Control instruments](docs/images/cohesion-workbench.webp)
-
-*Recorded bench telemetry and an archived Rosette integration. Connect, check storage and steer directly from Workbench. Remote Control includes the camera viewfinder. Live Camera can display the same image in its own panel or window.*
-
-[See all five themes in Asterielle in Pictures](docs/gallery.md) · [Make Workbench your own](docs/workbench.md)
-
-**Pocket** brings the same observing session to your phone through secure, configured browser access. Keep an eye on progress and use available session controls without sitting at the observatory computer.
-
-## Every photon matters
-
-Asterielle works with measured astronomical pixels. It registers and integrates exposures while keeping source frames separate from the displayed image. Revisit your observations in **Sessions & Images**, arrange independent **Picture Frames**, and export scientific FITS data or presentation JPEG and PNG products where available.
+[See the five cinematic environments and more application views](docs/gallery.md).
 
 ## Unpack. Launch. Observe.
 
-Download the archive for Linux x86-64 or Linux ARM64 (64-bit Raspberry Pi OS), extract it and open **launch** as your normal user. Open the local address it displays in your browser. The bundle supplies Python. Standard local observing uses the telescope’s onboard Alpaca service and works without an Asterielle cloud account.
+Download the Linux x86-64 or Linux ARM64 archive for your machine, verify its checksum, extract it and run **launch**. The portable bundle supplies its runtime. Open the displayed address in a browser and follow the first-night guide to configure your observatory or enter Holodeck.
 
-Choose **Find my telescope**, then **Connect**, or choose **Try Simulator** to explore without hardware. Follow the [illustrated Quick Start](docs/quick-start.md) for first-time telescope preparation and your first session.
-
-## An early release, an open invitation
-
-**Cohesion** brings Tonight’s Plan, photograph navigation and grouped acquisition visits together. [Alpha.2.1 release notes](docs/cohesion-release.md).
-
-**Convergence** introduces the photographic atlas, whole-night SMART optimization and personal target galleries. [Convergence release notes](docs/convergence-release.md).
-
-**v0.1.0-alpha.1.2.2** brings Mission Control to Planning Desk. Compare target paths, allocate acquisition windows and keep the plan on a second display. [What’s new](docs/alpha-1.2.2.md) · [Planning Desk guide](docs/nightfall.md)
-
-**v0.1.0-alpha.1.2.1** introduces Holodeck. Start with **Try Simulator**, then open **First Virtual Night** to choose a virtual observatory and take your first simulated exposures. [What’s new](docs/alpha-1.2.1.md) · [Changelog](CHANGELOG.md)
-
-Alpha.1.2.2 qualification exercised the credential-free workflow indoors with the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Convergence was exercised in Holodeck. Mechanical pointing, tracking initiation, acquisition, Abort and stow are distinct from optical verification. Earlier development builds recorded real-sky observations of the Cat’s Eye Nebula. The gallery shows completed Recorded Sky products from archived exposures.
-
-Real-sky qualification for Convergence remains pending, including optical GoTo accuracy, stellar centring, stellar autofocus and sustained astronomical tracking. Independent EQ imaging is unqualified; existing EQ alignment is preserved and guided polar alignment is deferred.
-
-Attend outdoor Alpha sessions and verify equipment clearance and closure.
-
-See the [Convergence release notes](docs/convergence-release.md) and the [Alpha.1.2.2 equipment limits](docs/alpha-1.2.2.md) before observing.
-
-Asterielle is independent and not affiliated with the telescope manufacturer. If you enjoy exploring new possibilities with your telescope, feedback, reproducible issue reports and contributions are welcome.
-Asterielle began development under the original working name OpenSeestar. The `openseestar` package retained within the source code is Asterielle's own original backend, not a separate upstream project.
-
-## Learn more
-
-- [Asterielle in Pictures](docs/gallery.md)
-- [Plan your first observing night](docs/plan-your-first-night.md)
-- [User guide and feature showcase](docs/user-guide.md)
-- [Make Workbench your own](docs/workbench.md)
-- [Quick Start, troubleshooting and updates](docs/quick-start.md)
+- [Downloads and published releases](https://github.com/lselinger/asterielle/releases)
+- [Installation and your first night](docs/getting-started/first-night.md)
 - [Private network access](docs/lan-access.md)
-- [Independent telescope operation](docs/independent-observing.md)
-- [Catalogue reference](docs/catalogue.md)
-- [Build from source](docs/portable-release-build.md)
-- [The story behind Asterielle](docs/our-story.md)
+- [Upgrade and rollback](docs/open-skies.md#back-up-and-restore-the-planner-workspace)
 
-Created and maintained by Lonny Selinger.
+The supported telescope path uses the owner-enabled onboard Alpaca service. Alpha.1.2.2 indoor qualification covered the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Alpha.3 real-sky operation, physical continuation and independent EQ target imaging remain unqualified. Follow the [equipment limits](docs/alpha-1.2.2.md) and [outdoor preparation guide](docs/field-guides/prepare-observe.md).
 
-## Supporting Asterielle
+## Learn and contribute
 
-Asterielle is a passion project, freely available to everyone.
+The [Knowledge Base](docs/index.md) is the authoritative collection of observer guides, photographic workflows and field preparation. It is available with the source documentation for offline reading. A GitHub Wiki is planned as a controlled derivative of the versioned guides.
 
-If you enjoy using Asterielle and would like to support its continued development, testing and maintenance, you're welcome to [buy me a coffee](https://buymeacoffee.com/asterielle).
-Support is entirely optional and always appreciated. Simply using Asterielle and sharing your experiences is a wonderful contribution in itself.
+Asterielle began under the working name OpenSeestar and is independent of the telescope manufacturer. Created and maintained by **Lonny Selinger**. Asterielle is pronounced approximately “uh-STAIR-ee-ul.”
 
-Clear skies!
+[Build from source](docs/portable-release-build.md) · [Project story](docs/our-story.md) · [Changelog](CHANGELOG.md) · [Support Asterielle](https://buymeacoffee.com/asterielle)
 
-Asterielle is licensed under [GPL-3.0-or-later](LICENSE). Third-party software, catalogue data and reference imagery retain their own terms; see [notices and attribution](NOTICE.md) and the [branding policy](docs/branding.md).
-
-Clear skies, and welcome to Asterielle.
+Asterielle is licensed under [GPL-3.0-or-later](LICENSE). Third-party software, catalogue data and reference imagery retain their own terms. See [notices and attribution](NOTICE.md) and the [branding policy](docs/branding.md).

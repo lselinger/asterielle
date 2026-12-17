@@ -331,9 +331,7 @@ body.desk-standalone .workspace main{padding-inline:clamp(8px,2vw,24px)}
  body.desk-fitted .mission-desk .whole-altitude-chart{height:clamp(112px,calc(100cqh - 230px),350px)}
 }
 @media(min-width:1000px) and (max-height:820px){
- /* The adjacent target cards provide the same colour key on short displays. */
- body.desk-fitted .mission-desk .whole-curve-legend{display:none}
- body.desk-fitted .mission-desk .whole-altitude-chart{height:clamp(125px,calc(100cqh - 212px),300px)}
+ body.desk-fitted .mission-desk .whole-altitude-chart{height:clamp(125px,calc(100cqh - 248px),300px)}
 }
 @media(min-width:1000px) and (max-height:820px){
  body.desk-fitted .mission-desk .whole-altitude-chart text{font-size:19px}
@@ -437,3 +435,29 @@ body.planner-app .whole-lane .whole-unscheduled{top:50%;transform:translateY(-50
  .mission-desk .whole-scroll { container-type: inline-size; }
  .timeline-heading { position: sticky; left: 0; max-width: calc(100cqw - 42px); }
 }
+
+/* Keep the quick allocation row visible and bounded even for large plans. */
+.mission-desk .whole-curve-legend {
+ display:flex; flex-wrap:nowrap; overflow-x:auto; max-width:100%;
+ padding:3px 3px 5px; scrollbar-width:thin;
+}
+.whole-objective-controls { display:flex; align-items:stretch; gap:4px; flex:none; }
+.whole-objective-controls .whole-curve-key { width:auto; max-width:min(70vw, 22rem); }
+.whole-objective-controls select {
+ width:auto; min-width:0; margin:0; border-color:var(--target-color);
+ padding:4px 6px; font-size:12px;
+}
+.whole-curve-key .whole-curve-action { flex:none; }
+.whole-curve-key[data-selected="true"] { background:color-mix(in srgb,var(--target-color) 20%,var(--surface))!important; }
+@media(max-width:740px) {
+ .mission-desk .whole-objective-controls :is(button,select) { min-height:44px; }
+}
+
+.mission-desk .mosaic-plan-card {
+  list-style:none; padding:.55rem; margin:.45rem 0; border:1px solid var(--border);
+  border-radius:.6rem; background:var(--surface);
+}
+.mosaic-plan-card summary { font-weight:650; cursor:pointer; }
+.mosaic-plan-card p,.mosaic-plan-card a { font-size:.81rem; }
+.mosaic-plan-card p { margin:.25rem 0; }
+.mosaic-plan-card .mosaic-plan-panels { padding-top:.2rem; }

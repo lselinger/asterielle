@@ -6,7 +6,7 @@ import {formatDuration} from '/planner-model.js';
 
 const node=(tag,text)=>{const element=document.createElement(tag);element.textContent=text??'';return element;};
 const button=(label,onclick)=>{const element=node('button',label);element.type='button';element.onclick=onclick;return element;};
-const link=(label,href)=>{const element=node('a',label);element.href=href;return element;};
+const link=(label,href)=>{const element=node('a',label);element.href=href;element.className='app-action';return element;};
 const date=stamp=>stamp?new Date(stamp).toLocaleDateString():null;
 
 function sessionLabel(row) {
@@ -57,6 +57,9 @@ export async function installObservingLibrary(host) {
     host.replaceChildren(node('p','Observation library unavailable. Reload to try again.'));
     return;
   }
+  const archivesRequest=fetch('/api/projects/v1?history=archives',{signal:AbortSignal.timeout(5000)})
+    .then(response=>response.ok?response.json():null)
+    .then(data=>new Set((data?.archives??[]).map(item=>item.id))).catch(()=>new Set());
   const groups=new Map();
   for(const dataset of state.recorded_datasets||[])groups.set(dataset.id,{id:dataset.id,name:dataset.name,dataset,sessions:[]});
   for(const row of state.recorded_history||[]){
@@ -141,6 +144,18 @@ export async function installObservingLibrary(host) {
       const replay=link('Replay Acquisition','/observe?'+new URLSearchParams({dataset:next.id}));
       replay.className='button primary-button';controls.append(replay);
     }else if(next.dataset)controls.append(node('p',next.dataset.available===false?'Reconnect the original storage to replay this collection.':'Replay is unavailable because a complete original set could not be associated with this stack.'));
+    if(next.dataset?.available!==false&&next.dataset){
+      void archivesRequest.then(archives=>{
+        if(group!==next||!archives.has(next.id))return;
+        const options=new URLSearchParams({view:'projects',archive:next.id,from:'images'});
+        if(next.dataset.original_count!==0)
+          controls.append(link('Review exposures for a project','/framing?'+options));
+        if(native.includes('fits')){
+          controls.append(link('Use FITS as a framing reference','/framing?'+
+            new URLSearchParams({photoArchive:next.id,from:'images'})));
+        }
+      });
+    }
     const paint=()=>{
       exposures.replaceChildren();
       if(next.dataset?.available!==false&&next.dataset&&next.dataset.original_count!==0){

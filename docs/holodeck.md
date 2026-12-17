@@ -1,5 +1,7 @@
 # Holodeck · virtual observatory
 
+> For the Alpha.3 candidate, start with the [Knowledge Base](index.md). This page includes earlier release context and may describe older controls.
+
 Open **Observatory tools → Observatory Mode**, then choose **Enter Simulator**. Choose a model and site, then select **Connect Simulator** in Observe or Workbench. The global **Simulator active** badge follows you across the application. Finish or stop the current operation before exiting. Exit restores your live site and equipment selections without connecting to or moving a telescope.
 
 ![Virtual Wide Angle view, orientation readouts and steering controls over the prairie](images/holodeck-prairie.png)

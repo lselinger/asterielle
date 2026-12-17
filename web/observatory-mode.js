@@ -40,7 +40,7 @@ export function installOperatingContext(host,{onMode=()=>{},onError=()=>{},stayO
   context=value;
   const synthetic=value.mode==='simulator';
   mode.hidden=false;
-  mode.textContent=synthetic?'Exit Simulator':'Enter Simulator';
+  mode.textContent=synthetic?'Switch to Real observatory':'Enter Holodeck';
   onMode(synthetic,pending);
   mode.disabled=pending;
   simulator.hidden=!synthetic;

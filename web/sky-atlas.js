@@ -436,8 +436,8 @@ export function installSkyAtlas({pictures, request, onFilter, getPage, setPage, 
     const goto = new URLSearchParams({target:current.id,intent:'goto',from:'explore'});
     actions.append(add,link('Observe now','/observe?'+observe),link('GoTo','/observe?'+goto));
     const options = node('div', '', 'atlas-actions');
-    options.append(link('Capture settings','/imaging?'+new URLSearchParams({target:current.id,from:'explore'})+'#capture'),
-      button('Adjust framing',()=>showEditor(current)),button('Picture options',()=>pictures.choose(current)));
+    options.append(link('Frame this field','/framing?'+new URLSearchParams({target:current.id,from:'explore'})),link('Capture settings','/imaging?'+new URLSearchParams({target:current.id,from:'explore'})+'#capture'),
+      button('Personal centre',()=>showEditor(current)),button('Picture options',()=>pictures.choose(current)));
     const field = node('section','','atlas-opportunity');
     field.setAttribute('aria-live', 'polite');
     const identity = node('div', '', 'atlas-inspector-identity');

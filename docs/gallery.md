@@ -2,6 +2,22 @@
 
 The five Workbench environments below were captured in Asterielle Alpha.1.2 with **45% panel transparency** (55% in the **Panel opacity** control). Picture Frame shows completed **Recorded Sky** integrations from Lonny Selinger’s original astrophotography. The **Rosette Nebula** uses 346 accepted 30-second exposures (2 h 53 min). The **Cat’s Eye** field uses 11 accepted 10-second exposures (1 min 50 s). These are archived observations.
 
+## Picture Perfect and photographic projects
+
+![A photographic field moved and rotated on the catalogue sky chart](images/showcase/picture-perfect-framing.gif)
+
+*Alpha.3 authenticated browser capture using the offline catalogue chart. The field and requested angle are changed through the framing controls. The requested angle does not command physical camera rotation. [Still image](images/showcase/picture-perfect-field.webp) · [Picture Perfect guide](user-guide/picture-perfect.md).*
+
+![Calculated mosaic panels in the framing workspace](images/knowledge-base/mosaic.png)
+
+*An Alpha.3 mosaic example. The region and panels show calculated planning geometry. Physical coverage remains to be qualified. [Photographing larger regions](workflows/larger-regions.md).*
+
+![Reviewing photographic project objectives before adding visits](images/knowledge-base/continue.png)
+
+*Holodeck project continuation. Panel and filter goals are simulated. [Photographic Projects](user-guide/projects.md).*
+
+[Showcase asset inventory](images/showcase/README.md)
+
 ## Discover and plan with Convergence
 
 ![Photographic Explore Sky catalogue with the target inspector](images/convergence-explore-sky.webp)

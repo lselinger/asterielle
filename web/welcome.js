@@ -20,9 +20,9 @@ async function api(value){
 function show(index){
  step=index;document.querySelectorAll('[data-welcome-step]').forEach(n=>{n.hidden=Number(n.dataset.welcomeStep)!==index;});
  $('welcome-progress').parentElement.hidden=!detailed;
- $('welcome-step').textContent=`${index+1} of 4`;$('welcome-progress').value=index+1;$('welcome-back').hidden=!detailed||index===0;
- $('welcome-next').textContent=!detailed||index===3?'Connect':'Continue';
- if(index===3)$('welcome-review').textContent=`${candidate?.name||profile()?.model_name||'Your telescope'} · ${$('welcome-name').value.trim()||'Asterielle Observatory'}`;
+ $('welcome-step').textContent=`${index+1} of 3`;$('welcome-progress').value=index+1;$('welcome-back').hidden=!detailed||index===0;
+ $('welcome-next').textContent=!detailed||index===2?'Connect':'Continue';
+ if(index===2)$('welcome-review').textContent=`${candidate?.name||profile()?.model_name||'Your telescope'} · ${$('welcome-name').value.trim()||'Asterielle Observatory'}`;
  document.querySelector(`[data-welcome-step="${index}"] h1`).focus();
  if(index===1&&!detailed&&!searchStarted&&!profile()){
   $('welcome-find').hidden=false;$('welcome-next').hidden=true;return;
@@ -49,11 +49,11 @@ async function save(mode){
  const next=structuredClone(config),site=detailed?siteChoice():config.sites.find(s=>s.id===config.active_site_id);
  next.observatory_name=$('welcome-name').value.trim()||'Asterielle Observatory';
  if(site){const index=next.sites.findIndex(s=>s.id===site.id);if(index<0)next.sites.push(site);else if(site.id===draftSiteId)next.sites[index]=site;}
- next.active_site_id=site?.id||null;next.experience_level=radio('experience');next.welcome_mode=mode;next.completed=true;
+ next.active_site_id=site?.id||null;next.welcome_mode=mode;next.completed=true;
  if(detailed)next.check_availability=mode==='live'&&$('welcome-availability').checked;
  const response=await fetch('/api/settings/v1',{method:'POST',headers:{'Content-Type':'application/json','X-OpenSeestar-CSRF':token},body:JSON.stringify(next),signal:AbortSignal.timeout(10000)});
  const result=await response.json();if(!response.ok)throw new Error('Your settings could not be saved. Reload before trying again; existing data is preserved.');
- config=result.config;rememberMode(mode);document.body.dataset.experience=config.experience_level;
+ config=result.config;rememberMode(mode);
 }
 function paintSearch(){
  const journey=data?.connection_journey;
@@ -151,7 +151,7 @@ async function prepare(){
 $('welcome-form').addEventListener('submit',event=>{
  event.preventDefault();if(busy)return;
  if(!detailed){connectFromWelcome();return;}
- try{if(step===0)siteChoice();if(step===1&&!candidate)return;if(step===3){prepare();return;}message('');show(step+1);$('welcome-next').disabled=false;}
+ try{if(step===0)siteChoice();if(step===1&&!candidate)return;if(step===2){prepare();return;}message('');show(step+1);$('welcome-next').disabled=false;}
  catch(error){message(error.message);}
 });
 $('welcome-back').addEventListener('click',async()=>{
@@ -209,6 +209,6 @@ try{
  if(!response.ok||!settings.config)throw new Error('Your settings need recovery. Existing files are preserved; open Settings for help.');
  config=settings.config;token=settings.csrf_token;await api();$('welcome-name').value=config.observatory_name;$('welcome-timezone').value=settings.suggested_timezone||Intl.DateTimeFormat().resolvedOptions().timeZone||'';
  if(config.sites.length){$('welcome-saved-option').hidden=false;$('welcome-saved-site').replaceChildren(...config.sites.map(s=>new Option(s.name,s.id)));if(config.active_site_id){document.querySelector('input[name=location][value=saved]').checked=true;$('welcome-saved-site').value=config.active_site_id;locationFields();}}
- document.querySelector(`input[name=experience][value=${config.experience_level}]`).checked=true;message('');
+ message('');
  if(config.completed&&!detailed&&!new URLSearchParams(location.search).has('connect')){await register(!document.hidden);await api();showResult();}else{$('welcome-form').hidden=false;$('welcome-simulator').disabled=false;show(detailed?0:1);}
 }catch(error){message(error.message);const link=document.createElement('a');link.href='/settings';link.textContent='Open Settings';$('welcome-status').append(' ',link);}

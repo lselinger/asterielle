@@ -1332,8 +1332,12 @@ class ImmediateObserving:
             raise ValueError('The acquisition centre or plan visit changed. Reopen it from Mission Control.')
         key = visit_revisions.visit_key(value['plan'], value['entry'], value.get('revision'))
         visit_revisions.admit_start(self.virtual_root, key)
-        return dict(value, session=session, mode='simulator',
+        link = dict(value, session=session, mode='simulator',
                     filter=settings['filter'], seconds=settings['seconds'])
+        if target['id'].startswith('FIELD:'):
+            from .projects import observing_projects
+            observing_projects(self).pin_session(key, link, target)
+        return link
 
     def split_plan_visit(self, value):
         if set(value) != {'plan', 'entry', 'revision', 'total', 'first'}:
@@ -1401,7 +1405,11 @@ class ImmediateObserving:
         rows = LocalLibrary(self.telescope.directory).lookup([identifier])
         if len(rows) != 1 or rows[0].get('frame') != 'J2000':
             raise ValueError('This target does not have a supported fixed sky position.')
-        return {key: rows[0][key] for key in ('id', 'name', 'frame', 'ra_hours', 'dec_degrees')}
+        row = rows[0]
+        target = {key: row[key] for key in ('id', 'name', 'frame', 'ra_hours', 'dec_degrees')}
+        if 'composition_revision' in row:
+            target['composition_revision'] = row['composition_revision']
+        return target
 
     def visibility(self, target):
         from .pointing_parameters import outdoor_geometry

@@ -1,0 +1,369 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Lonny Selinger -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Picture Perfect · Asterielle</title>
+  <script src="/theme-boot.js"></script>
+  <link rel="icon" href="/branding/favicon.png">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/themes.css">
+  <link rel="stylesheet" href="/visual-system.css">
+  <link rel="stylesheet" href="/framing.css">
+  <link rel="stylesheet" href="/photographic-projects.css">
+  <script type="module" src="/preferences.js"></script>
+  <script type="module" src="/framing.js"></script>
+</head>
+<body class="instrument-app framing-app">
+  <header class="framing-header">
+    <a class="framing-brand" href="/" aria-label="Asterielle Workbench"><img src="/branding/wordmark.webp" width="780" height="208" alt=""></a>
+    <a class="app-action app-quiet" id="workspace-return" href="/" hidden>Return to Workbench</a>
+    <a class="app-action app-quiet" id="framing-workbench" href="/">Workbench</a>
+    <nav aria-label="Workspaces">
+      <details class="framing-navigation" data-transient-menu>
+        <summary class="app-action app-quiet">Navigate</summary>
+        <div class="framing-destinations">
+          <a class="app-action app-quiet" href="/planner#explore">Explore Sky</a>
+          <a class="app-action app-quiet" href="/planner#plan">Mission Control</a>
+          <button class="app-action app-quiet" id="photographic-projects" type="button">Projects</button>
+        </div>
+      </details>
+    </nav>
+    <div class="framing-window-actions">
+      <label class="visually-hidden" for="theme-select">Theme</label>
+      <select id="theme-select"></select>
+      <button id="expand-workspace" type="button" aria-pressed="false">Expand</button>
+      <button id="pop-workspace" type="button" disabled hidden>Pop out</button>
+      <span id="theme-status" class="visually-hidden" role="status"></span>
+    </div>
+  </header>
+  <main class="framing-main">
+    <div class="framing-heading">
+      <div class="framing-identity">
+        <p class="framing-eyebrow">Picture Perfect</p>
+        <h1 id="composition-title">Photographic framing</h1>
+        <p class="framing-reference"><span id="subject-name"></span> <span id="subject-designation"></span></p>
+      </div>
+      <div class="framing-revision">
+        <span id="framing-project" hidden></span>
+        <span id="draft-state" role="status"></span>
+        <span id="revision-update" role="status" hidden>Newer revision available</span>
+        <label class="framing-recall" hidden><span class="visually-hidden">Saved compositions</span>
+          <select id="recall"></select>
+        </label>
+      </div>
+    </div>
+    <p id="notice" role="status" aria-live="polite">Opening the local sky catalogue…</p>
+    <section id="framing-start" class="framing-start" hidden>
+      <h2>Saved compositions</h2>
+      <ul id="framing-library"></ul>
+      <a class="app-action" href="/planner#explore">Choose a target in Explore Sky</a>
+      <p><button id="browse-projects" type="button">Browse projects</button></p>
+    </section>
+    <dialog id="leave-framing" aria-labelledby="leave-framing-title">
+      <h2 id="leave-framing-title">Leave this composition?</h2>
+      <p>Save your changes to continue, discard them, or keep working here.</p>
+      <p id="leave-framing-error" role="alert"></p>
+      <div class="project-actions">
+        <button type="button" id="leave-save">Save and continue</button>
+        <button type="button" id="leave-discard">Discard and continue</button>
+        <button type="button" id="leave-stay" autofocus>Stay here</button>
+      </div>
+    </dialog>
+    <div id="workspace" class="framing-desk" hidden>
+      <section class="framing-chart" aria-label="Framing chart">
+        <div class="framing-toolbar">
+          <div class="framing-segment" role="group" aria-label="Chart interaction">
+            <button type="button" id="field-tool" aria-pressed="true">Move field</button>
+            <button type="button" id="pan-tool" aria-pressed="false">Pan sky</button>
+            <button type="button" id="show-inspector" aria-controls="framing-inspector" aria-expanded="false" hidden>Composition</button>
+          </div>
+          <div class="framing-chart-actions">
+            <label id="coverage-toggle" hidden><input type="checkbox" id="show-coverage"> Coverage</label>
+            <button type="button" id="zoom-out" aria-label="Zoom sky out">−</button>
+            <span id="zoom-value" aria-label="Sky zoom">1×</span>
+            <button type="button" id="zoom-in" aria-label="Zoom sky in">+</button>
+            <button type="button" id="fit">Find field</button>
+            <button type="button" id="find-personal-sky" hidden>Find photo</button>
+            <button type="button" id="match-photo-framing" hidden aria-describedby="sky-credit photo-pose">Match photo framing</button>
+            <button type="button" id="undo" disabled>Undo</button>
+          </div>
+        </div>
+        <div class="framing-surface">
+          <canvas id="sky-photo" aria-hidden="true" hidden></canvas>
+          <img id="personal-sky-photo" alt="" aria-hidden="true" hidden>
+          <canvas id="stars" aria-hidden="true"></canvas>
+          <svg id="sky" tabindex="0" role="group" aria-label="Sky chart" aria-describedby="chart-help">
+            <defs>
+            <filter id="sky-photo-red" color-interpolation-filters="sRGB">
+              <feColorMatrix type="matrix" values=".160 .537 .054 0 0
+                                                   .022 .073 .007 0 0
+                                                   .016 .053 .005 0 0
+                                                   0 0 0 1 0"/>
+            </filter>
+            <pattern id="coverage-dots" width="6" height="6" patternUnits="userSpaceOnUse">
+              <circle cx="2" cy="2" r=".8" class="coverage-dot"/>
+            </pattern>
+            <pattern id="coverage-hatch" width="8" height="8" patternUnits="userSpaceOnUse">
+              <path d="M -2 2 L 2 -2 M 0 8 L 8 0 M 6 10 L 10 6" class="coverage-hatch-lines"/>
+            </pattern>
+            <pattern id="framing-grid" width="40" height="40" patternUnits="userSpaceOnUse">
+              <path d="M 40 0 H 0 V 40" fill="none" class="framing-grid-lines"/>
+            </pattern></defs>
+            <rect width="100%" height="100%" fill="url(#framing-grid)"/>
+            <g id="coverage-layer" aria-hidden="true" pointer-events="none" hidden>
+              <path class="coverage-covered"></path>
+              <path class="coverage-gap"></path>
+              <path class="coverage-uncertain"></path>
+            </g>
+            <g id="nearby-outlines" aria-hidden="true"></g>
+            <path id="outline" class="target-outline"/>
+            <circle id="catalogue-pin" class="catalogue-pin" r="5"/>
+            <polygon id="footprint" class="footprint"/>
+            <g id="mosaic-panels" hidden aria-hidden="true"></g>
+            <path id="field-cross" class="field-line"/>
+            <line id="rotation-stem" class="field-line"/>
+            <circle id="rotation-handle" class="rotation-handle" r="7"><title>Drag to set the desired camera angle</title></circle>
+            <circle id="rotation-hit" class="rotation-hit" r="22" aria-hidden="true"/>
+            <g id="mosaic-handles" hidden></g>
+            <path id="angular-scale" class="scale-line"/>
+            <text id="scale-label" class="chart-label">1° at chart centre</text>
+          </svg>
+          <div id="nearby-labels" aria-label="Objects on the sky chart"></div>
+          <div class="framing-axes" id="framing-axes">N ↑   E ←</div>
+        </div>
+        <div class="sky-controls">
+          <label>Background
+            <select id="sky-source">
+              <option value="">Catalogue chart</option>
+              <option value="dss">DSS2 Colour · Optical</option>
+              <option value="wise">AllWISE · Infrared</option>
+              <optgroup id="sky-personal-options" label="Personal FITS"></optgroup>
+              <option value="manage-personal">Personal FITS…</option>
+            </select>
+          </label>
+          <label>View
+            <select id="canvas-orientation" aria-label="Canvas orientation">
+              <option value="north">Celestial north</option>
+              <option value="photo" disabled>Match photograph</option>
+              <option value="composition">Match composition</option>
+            </select>
+          </label>
+          <details class="sky-disclosure" id="sky-layers">
+            <summary>Layers</summary>
+            <div class="sky-layer-options" role="group" aria-label="Catalogue layers">
+              <label><input type="checkbox" id="show-objects" checked> Objects</label>
+              <label><input type="checkbox" id="show-labels" checked> Labels</label>
+              <label><input type="checkbox" id="show-stars" checked> Stars</label>
+              <button type="button" id="sky-settings">Sky settings</button>
+              <button type="button" id="sky-personal">Personal FITS</button>
+              <small id="photo-pose" hidden></small>
+            </div>
+          </details>
+          <details class="sky-disclosure">
+            <summary>Help</summary>
+            <p id="chart-help" class="framing-help">Drag the region to frame. Use the top handle to rotate or the edge and corner handles to resize a mosaic. Arrow keys move the field or sky in the selected mode. Scroll over the sky or use + and − to zoom. View rotates the chart independently of your composition.</p>
+          </details>
+          <small id="project-reference-note" hidden>This project has no registered reference. Choose a background for this view.</small>
+          <span id="sky-status" role="status">Offline catalogue chart</span>
+          <div id="coverage-options" class="coverage-options" hidden>
+            <label>Evidence <select id="coverage-evidence"></select></label>
+            <label>View <select id="coverage-method"><option value="acquired">Assessed footprints</option><option value="common">Common overlap</option></select></label>
+          </div>
+          <div id="coverage-feedback" role="status" hidden></div>
+          <a class="app-action" id="coverage-return" hidden>Open assessed revision</a>
+          <button type="button" id="coverage-assess" hidden>Assess coverage</button>
+          <span id="coverage-legend" role="status" hidden></span>
+          <span id="photo-match-status" class="visually-hidden" role="status"></span>
+        </div>
+        <div class="framing-legend">
+          <span><i class="legend-field"></i> <span id="framing-region-label">Intended field</span></span>
+          <span id="mosaic-panel-legend" hidden>┄ Estimated camera panels</span>
+          <span><i class="legend-pin"></i> Catalogue centre</span>
+          <span id="outline-legend" hidden>┄ Catalogue size estimate</span>
+          <span id="star-state">Loading offline catalogue…</span>
+          <span id="sky-credit"></span>
+          <a id="sky-info" href="#survey-credits" hidden>Survey credits</a>
+        </div>
+      </section>
+      <div id="inspector-dock">
+        <aside class="framing-inspector" id="framing-inspector" aria-labelledby="inspector-heading">
+          <div class="framing-inspector-title">
+            <h2 id="inspector-heading">Composition</h2>
+            <button id="hide-inspector" type="button">Hide</button>
+          </div>
+          <div class="framing-inspector-controls">
+          <p id="sheet-save-state" role="status"></p>
+          <p id="sheet-notice" role="status"></p>
+        <label class="framing-label-row">Composition mode
+          <select id="framing-mode"><option value="single">Single Field</option><option value="mosaic">Mosaic</option></select>
+        </label>
+        <label for="composition-name">Name</label>
+        <input id="composition-name" maxlength="100" autocomplete="off">
+        <div class="framing-label-row">
+          <label for="angle">Desired angle</label>
+          <div><input type="number" id="angle" step="any" min="0" max="359.99999999999994" inputmode="decimal" aria-describedby="angle-help"> °</div>
+        </div>
+        <p class="framing-help" id="angle-help">Top edge, east of celestial north. A requested angle does not command a camera rotation.</p>
+        <section id="mosaic-options" hidden aria-label="Mosaic geometry">
+          <div class="mosaic-dimensions">
+            <label>Width (°)<input id="mosaic-width_deg" type="number" min=".1" max="29.999999999999996" step="any" inputmode="decimal"></label>
+            <label>Height (°)<input id="mosaic-height_deg" type="number" min=".1" max="29.999999999999996" step="any" inputmode="decimal"></label>
+            <label>Overlap (%)<input id="mosaic-overlap" type="number" min="0" max="90" step="any" inputmode="decimal"></label>
+          </div>
+          <div class="mosaic-edit-actions">
+            <label><input id="mosaic-aspect" type="checkbox"> Lock aspect ratio</label>
+            <button id="mosaic-reset" type="button">Reset size</button>
+          </div>
+          <p id="mosaic-summary" role="status"></p>
+          <p id="mosaic-seams" class="framing-help"></p>
+          <label class="framing-label-row">Inspect panel <select id="mosaic-panel-select"></select></label>
+          <p id="mosaic-panel-facts" class="framing-help"></p>
+          <p class="framing-help">Estimated optics and transported panel angles. Actual camera roll and usable coverage are unqualified. Either can leave gaps between exposures.</p>
+        </section>
+        <details id="exact-centre-controls">
+          <summary>Exact centre &amp; field dimensions</summary>
+        <dl class="framing-facts" id="framing-facts">
+          <div><dt>Estimated field</dt><dd id="field-size"></dd></div>
+          <div><dt>Intended centre</dt><dd id="centre-readout"></dd></div>
+        </dl>
+          <form id="precise-centre">
+            <label>Right ascension (hours) <input name="ra_hours" type="number" required min="0" max="23.999999999999996" step="any"></label>
+            <label>Declination (degrees) <input name="dec_degrees" type="number" required min="-90" max="90" step="any"></label>
+            <button type="submit">Set centre</button>
+          </form>
+        </details>
+        <button id="reset-centre" type="button">Reset to catalogue centre</button>
+        <details id="objects-detail">
+          <summary>Objects in field · <span id="objects-count">Checking…</span></summary>
+          <p id="canvas-object-info" class="framing-help" aria-live="polite"></p>
+          <div id="field-objects" aria-label="Catalogue objects in the field"></div>
+          <p class="framing-help" id="objects-note"></p>
+        </details>
+        <details id="coverage">
+          <summary>Camera, orientation &amp; coverage</summary>
+          <p id="camera"></p>
+          <dl>
+            <dt>Predicted coverage</dt><dd>Unavailable without a qualified setup and orientation reference.</dd>
+            <dt>Actual camera roll</dt><dd>Requires a solved exposure from the observing session. The S30 Pro has no qualified camera rotation control.</dd>
+          </dl>
+          <p>With Alt/Az tracking the field can rotate during a visit. EQ tracking can hold the angle with a stable, aligned setup. Visibility in Mission Control evaluates the field centre.</p>
+          <p id="optics-source"></p>
+        </details>
+        </div>
+        <div class="framing-save" id="framing-actions">
+          <button id="save" type="button" class="framing-primary">Save composition</button>
+          <button id="duplicate" type="button" hidden>Save as copy</button>
+          <button id="add-plan" type="button" aria-describedby="plan-availability" disabled>Add to Mission Control</button>
+          <small id="plan-availability"></small>
+        </div>
+        </aside>
+      </div>
+      <div id="framing-action-dock" hidden></div>
+    </div>
+    <dialog id="inspector-sheet" aria-labelledby="inspector-heading"></dialog>
+  </main>
+  <footer class="framing-footer"></footer>
+  <dialog id="personal-sky-dialog" aria-labelledby="personal-sky-heading">
+    <h2 id="personal-sky-heading">Personal FITS</h2>
+    <p class="framing-help">Use a registered photograph as your background. The catalogue remains visible beyond the image.</p>
+    <label>Saved image <select id="personal-sky-picker"></select></label>
+    <label>Display stretch
+      <select id="personal-sky-stretch"><option value="balanced">Balanced</option>
+        <option value="faint">Faint detail</option><option value="linear">Linear</option></select>
+    </label>
+    <div class="framing-chart-actions">
+      <button id="personal-sky-use" type="button" disabled>Use image</button>
+      <a id="personal-sky-original" hidden>Download original FITS</a>
+    </div>
+    <details id="personal-sky-import">
+      <summary>Import or link a FITS</summary>
+      <p class="framing-help">Uploads keep the original bytes. Linking a registered archive uses its existing file.</p>
+      <form id="personal-sky-form">
+        <label>Upload FITS <input id="personal-sky-file" type="file" accept=".fit,.fits,.fts,application/fits"></label>
+        <fieldset id="personal-sky-archive" hidden>
+          <legend>Or link from Recorded Sky</legend>
+          <label>Archive <select id="personal-sky-dataset"></select></label>
+          <label>Image <select id="personal-sky-archive-file" disabled></select></label>
+        </fieldset>
+        <label><input id="personal-sky-solve" type="checkbox"> Try the local S30 Pro solver if WCS is missing</label>
+        <button id="personal-sky-add" type="submit">Register image</button>
+      </form>
+    </details>
+    <p id="personal-sky-status" role="status"></p>
+    <form method="dialog"><button type="submit">Done</button></form>
+  </dialog>
+  <dialog id="survey-consent" aria-labelledby="survey-title">
+    <form method="dialog">
+      <h2 id="survey-title"></h2>
+      <p id="survey-use"></p>
+      <p>To show the area you are viewing, your observatory requests sky tiles from CDS. A bounded local cache makes previously viewed regions available offline.</p>
+      <div class="framing-chart-actions">
+        <button autofocus>Cancel</button>
+        <button id="survey-allow" type="button" class="framing-primary">Enable survey</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="cache-dialog" aria-labelledby="cache-title">
+    <h2 id="cache-title">Sky settings</h2>
+    <p><label><input type="checkbox" id="sky-online" disabled> Download imagery as I browse</label></p>
+    <p class="framing-help">Turn downloads off to use cached imagery and the offline chart.</p>
+    <form id="cache-form">
+      <label for="cache-limit">Observatory cache limit (MiB)</label>
+      <input id="cache-limit" type="number" min="0" max="4096" step="1" value="256" required>
+      <p class="framing-help">Use 0 to disable disk storage.</p>
+      <p id="cache-status" role="status"></p>
+      <div class="framing-chart-actions">
+        <button type="submit">Save limit</button>
+        <button id="cache-clear" type="button">Clear cached tiles</button>
+        <button id="sky-retry" type="button">Retry imagery</button>
+      </div>
+    </form>
+    <form method="dialog"><button>Done</button></form>
+  </dialog>
+  <dialog id="survey-credits" aria-labelledby="survey-credits-heading">
+    <form method="dialog">
+      <h2 id="survey-credits-heading">Survey credits</h2>
+      <p><a href="https://doi.org/10.26093/cds/aladin/ht9n-7r">DSS2 Colour HiPS</a>. Digitized Sky Survey by STScI/NASA, with plates from Palomar and the UK Schmidt Telescope. Colour composition and HiPS by CDS. The plate and derivative credits and usage rights are described in the <a href="https://archive.stsci.edu/publishing/data-use">MAST DSS notices</a>. Eligible noncommercial use under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a>.</p>
+      <p><a href="https://doi.org/10.26093/cds/aladin/35rf-zj">AllWISE HiPS</a>. IPAC/NASA data. WISE is a joint project of UCLA and JPL/Caltech. NEOWISE is a JPL/Caltech project. NASA funds both. HiPS by CDS.</p>
+      <p>HiPS databases © CNRS/Unistra, <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. Display reprojection and contrast stretch by Asterielle. Individual image conditions apply.</p>
+      <button autofocus>Done</button>
+    </form>
+  </dialog>
+  <dialog id="plan-dialog" aria-labelledby="plan-heading">
+    <form id="plan-form">
+      <h2 id="plan-heading">Add a visit</h2>
+      <p id="plan-field"></p>
+      <label>Observing plan <select id="plan-select" required></select></label>
+      <p class="framing-help" id="plan-default">Adds a 30-minute goal. Allocate a window in Mission Control.</p>
+      <fieldset id="plan-panels" hidden>
+        <legend>Choose panels and integration goals</legend>
+        <div class="framing-chart-actions">
+          <button type="button" id="plan-all-panels">Select all</button>
+          <button type="button" id="plan-no-panels">Clear selection</button>
+        </div>
+        <label>Integration per panel (minutes) <input type="number" id="plan-common-minutes" min="1" max="720" step="1" value="30"></label>
+        <details><summary>Panel and capture settings</summary>
+          <div id="plan-panel-rows"></div>
+          <label>Filter for selected visits
+            <select id="mosaic-visit-filter"><option value="">Choose at capture</option><option value="ircut">IR/CUT</option><option value="lp">LP</option></select>
+          </label>
+          <label>Exposure for selected visits
+            <select id="mosaic-visit-seconds"><option value="">Choose at capture</option><option value="10">10 s</option><option value="20">20 s</option><option value="30">30 s</option><option value="60">60 s</option></select>
+          </label>
+          <p>Refine each visit’s capture settings in the Planning Desk.</p>
+        </details>
+        <p id="plan-panel-total" role="status"></p>
+        <p class="framing-help">Each selected panel adds an unscheduled visit, including panels already in this plan.</p>
+      </fieldset>
+      <p id="plan-feedback" role="status"></p>
+      <div class="framing-chart-actions">
+        <button type="button" id="cancel-plan">Cancel</button>
+        <button id="plan-submit" type="submit" class="framing-primary">Add unscheduled visit</button>
+      </div>
+    </form>
+  </dialog>
+</body></html>

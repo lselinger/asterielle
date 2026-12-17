@@ -22,16 +22,21 @@ def visit_key(plan, entry, revision=None):
 
 
 @contextmanager
-def transaction(root):
+def transaction(root, *, write=True):
     folder = private_directory(root)
     try:
         name = 'visit-revisions.sqlite3'
-        fd = os.open(name, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=folder)
+        flags = os.O_CREAT | os.O_RDWR if write else os.O_RDONLY
+        fd = os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600, dir_fd=folder)
         try:
             info = os.fstat(fd)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != os.getuid() or info.st_mode & 0o077:
                 raise OSError('Unsafe visit revision storage.')
-            with closing(sqlite3.connect(f'/proc/self/fd/{folder}/{name}', timeout=3)) as db, db:
+            mode = 'rw' if write else 'ro'
+            with closing(sqlite3.connect(f'file:/proc/self/fd/{folder}/{name}?mode={mode}', uri=True, timeout=3)) as db, db:
+                if not write:
+                    yield db
+                    return
                 db.execute('BEGIN IMMEDIATE')
                 db.execute('''CREATE TABLE IF NOT EXISTS visit_events (
                     plan TEXT NOT NULL, entry TEXT NOT NULL, revision TEXT NOT NULL,
@@ -82,3 +87,32 @@ def commit_split(root, key, total, first, legacy_started):
             db.execute('INSERT INTO visit_events VALUES (?, ?, ?, ?, ?, ?)', (*key, revision, total, first))
         # The new visit ID also serves as the revision of the retained visit.
         return dict(revision=revision, first=first, total=total)
+
+
+def split_receipt(root, key):
+    """Recover the exact committed split without holding a project transaction."""
+    with transaction(root) as db:
+        return db.execute("""SELECT next_revision,total,first FROM visit_events
+                             WHERE plan=? AND entry=? AND revision=? AND next_revision IS NOT NULL""", key).fetchone()
+
+
+def split_origin(root, plan, entry, revision):
+    with transaction(root) as db:
+        row = db.execute("""SELECT revision FROM visit_events
+                           WHERE plan=? AND entry=? AND next_revision=?""", (plan,entry,revision)).fetchone()
+        return row[0] if row else None
+
+
+def split_history(root, plan):
+    """Read committed splits before opening a project transaction."""
+    if not (root/'visit-revisions.sqlite3').exists():
+        return {}
+    with transaction(root,write=False) as db:
+        return {(plan,entry,revision):(child,total,first) for entry,revision,child,total,first in
+                db.execute("""SELECT entry,revision,next_revision,total,first FROM visit_events
+                              WHERE plan=? AND next_revision IS NOT NULL""",(plan,))}
+
+
+def split_parents(history):
+    return {key:parent for parent,(child,_,_) in history.items()
+            for key in ((parent[0],parent[1],child),(parent[0],child,''))}

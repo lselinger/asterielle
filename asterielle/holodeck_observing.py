@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Virtual camera and mount adapter for the normal Observe operation owner."""
 from datetime import datetime, timezone
+from sqlite3 import Error as DatabaseError
 import json
 import os
 from time import monotonic
@@ -309,15 +310,22 @@ class SimulatedSky:
                           source='synthetic_fixture', outcome='stopped' if o.stop.is_set() else
                           'completed' if goal and stack.requested_integration >= goal else 'incomplete',
                           pointing=o.state.get('field_solution'), focus=o.state.get('focus_evidence'),
-                          scenario=rig.scenario, transport=self.camera_peer.receipt(), stats=dict(accepted=stack.accepted, rejected=rejected,
+                          scenario=rig.scenario, transport=self.camera_peer.receipt(), stats=dict(captured=count, accepted=stack.accepted, rejected=rejected,
                                      integration_seconds=stack.requested_integration),
                           products=products)
             with o.lock:
                 visit = o.verified_plan_visit()
             if visit:
                 report['plan_visit'] = visit
-            with (destination / 'session.json').open('x') as stream:
-                json.dump(report, stream)
+            from .recorded_sky import _replace
+            report['project_site'] = rig.site.get('name')
+            _replace(destination / 'session.json', json.dumps(report, allow_nan=False).encode())
+            if visit and target['id'].startswith('FIELD:'):
+                from .projects import LOG, observing_projects
+                try:
+                    observing_projects(o).index(report['id'])
+                except (OSError, ValueError, DatabaseError) as error:
+                    LOG.warning('Project receipt indexing deferred (%s)', type(error).__name__)
             if report['outcome']=='completed':
                 o.observing_step('capture','done')
                 o.observing_step('finish','done')

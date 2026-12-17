@@ -5,7 +5,7 @@ const {createWholeNight}=await import('/whole-night.js').catch(()=>({createWhole
 // Preserve the working planner during that interval rather than failing its imports.
 const {createNightTimeline}=await import('/night-timeline.js').catch(()=>({createNightTimeline:()=>({sync(){},open(){const host=document.getElementById('target-night-timeline');host.hidden=false;host.textContent='Night timeline is unavailable in this running application. Reload after application activation; existing planning and capture configuration remain available.';host.scrollIntoView({block:'center'});}})}));
 import {formatDuration,longestClearDarkSeconds,MISSING_PREVIOUS_CENTRE} from '/planner-model.js';
-import {createObservingWindow} from '/planner-window.js';
+import {createObservingWindow,requestVisibility} from '/planner-window.js';
 import {createHorizon,skyDome} from '/planner-horizon.js';
 // Presentation/controller only. Python supplies every astronomical quantity.
 export function createVisibility({getSite, getPlanId, getTargets, redraw, canSaveWindow=()=>true, getPlanWriteState, getPageState=()=>'ready',getRequestedMinutes=()=>null,getPlan=()=>null,getTarget=()=>null,saveSchedule=()=>false}) {
@@ -115,7 +115,7 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
 
   }
   function invalidate() {
-    if(!busy)generation++;clearTimeout(autoTimer);calculationError=''; results = new Map(); resultKey = '';
+    if(busy)pending?.abort();else generation++;lastAttempt='';clearTimeout(autoTimer);calculationError=''; results = new Map(); resultKey = '';
     $('visibility-status').textContent = 'Inputs changed. Calculate again; old results have been cleared.';
     redraw(); controls();
   }
@@ -193,6 +193,23 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
     }
     return selected;
   }
+  function requestGeometry(ids, site, observing, constraints, horizon, signal, onBusy) {
+    return requestVisibility('calculate',{site:{latitude:site.latitude,longitude:site.longitude,timezone:site.timezone,
+      ...(site.elevation_m===undefined?{}:{elevation_m:site.elevation_m})},session:{...observing,
+      minimum_altitude:constraints.minimum_altitude,sectors:constraints.sectors},horizon,target_ids:ids},signal,onBusy);
+  }
+  async function previewFields(ids) {
+    const site=getSite();
+    if(!site||!windowUI.valid())throw Error('Set an observing site and night window to check visibility.');
+    const plan=getPlanId(), submitted=key(), constraints=session(), observing=windowUI.session(), horizon=horizonUI.profile();
+    const fields=new Map(), signal=AbortSignal.timeout(60000);
+    for(let offset=0;offset<ids.length;offset+=20){
+      const value=await queueAstronomy(()=>requestGeometry(ids.slice(offset,offset+20),site,observing,constraints,horizon,signal));
+      if(plan!==getPlanId()||key()!==submitted)throw Error('This night’s inputs changed. Check visibility again.');
+      for(const target of value.targets)fields.set(target.id,target);
+    }
+    return fields;
+  }
   async function calculate() {
     const site=getSite();if(getPageState()!=='ready'||busy||!site||!windowUI.valid())return;
     controls();
@@ -202,9 +219,9 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
     try {
       const all=[];let data;const ids=getTargets().map(t=>t.id);
       for(let offset=0;offset<ids.length;offset+=20){
-      data=await queueAstronomy(async()=>{if(token!==generation||submitted!==key())return null;const response=await fetch('/api/visibility/v1/calculate',{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({site:{latitude:site.latitude,longitude:site.longitude,timezone:site.timezone,...(site.elevation_m===undefined?{}:{elevation_m:site.elevation_m})},session:{...windowUI.session(),minimum_altitude:session().minimum_altitude,sectors:session().sectors},horizon:horizonUI.profile(),target_ids:ids.slice(offset,offset+20)}),signal:controller.signal});
-      const value=await response.json();if(!response.ok)throw new Error(value.error??'Calculation failed');return value;});if(!data)return;
+      data=await queueAstronomy(async()=>{if(token!==generation||submitted!==key())return null;return requestGeometry(ids.slice(offset,offset+20),site,windowUI.session(),session(),horizonUI.profile(),controller.signal,()=>{
+        if(token===generation&&submitted===key())$('visibility-status').textContent='Calculations are busy. Waiting to calculate target trajectories…';
+      });});if(!data)return;
       if(token!==generation||submitted!==key())return;
       darknessIntervals=data.astronomical_darkness;
       darkness=darknessIntervals?.reduce((total,interval)=>total+(Date.parse(interval.end.utc)-Date.parse(interval.start.utc))/1000,0)??null;
@@ -220,6 +237,8 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
   function init() {
     installCompass();
     windowUI.init();
+    window.addEventListener('pagehide',()=>pending?.abort());
+    $('refresh-solar').addEventListener('click',()=>{lastAttempt='';controls();});
     ['minimum-altitude'].forEach(id=>$(id).addEventListener('change',invalidate));
     document.querySelectorAll('.compass input').forEach(n=>n.addEventListener('change',invalidate));
     const directions=[...document.querySelectorAll('.compass input')];
@@ -236,5 +255,5 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
     // A visit-only edit can leave the complete geometry input key unchanged.
     // Keep that projection available. planned() rejects it when any input differs.
     reloadShared:()=>{constraintPlan=null;whole.reset?.();windowUI.reload();controls();},
-    init,summary,order,controls,calculate,progress:()=>({busy,valid:windowUI.valid(),current:current(),error:lastAttempt===key()?calculationError:''}),saveDraft:()=>whole.persistDraft(),discardDraft:()=>whole.discardDraft(),openTimeline:(target,minutes,getGoal)=>timeline.open(target,minutes,getGoal),windowMinutes:()=>windowUI.minutes()};
+    init,summary,order,controls,calculate,previewFields,progress:()=>({busy,valid:windowUI.valid(),current:current(),error:lastAttempt===key()?calculationError:''}),saveDraft:()=>whole.persistDraft(),discardDraft:()=>whole.discardDraft(),openTimeline:(target,minutes,getGoal)=>timeline.open(target,minutes,getGoal),windowMinutes:()=>windowUI.minutes()};
 }

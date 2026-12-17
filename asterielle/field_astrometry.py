@@ -28,7 +28,11 @@ MIN_INLIERS = 10
 
 def image_points(raw, pattern):
     green = cv2.demosaicing(raw, BAYER[pattern])[:, :, 1]
-    reduced = cv2.resize(green, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
+    return centroid_points(green)
+
+
+def centroid_points(plane):
+    reduced = cv2.resize(plane, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA)
     smooth = cv2.GaussianBlur(reduced, (5, 5), 1.2)
     contrast = cv2.subtract(smooth, cv2.GaussianBlur(smooth, (0, 0), 6))
     threshold = max(16, np.percentile(contrast[::9, ::9], 99))
@@ -40,9 +44,9 @@ def image_points(raw, pattern):
     rank = np.argsort(contrast[candidates[:, 1], candidates[:, 0]])[::-1][:600]
     points = []
     for x, y in candidates[rank] * 2:
-        if not (16 <= x < raw.shape[1]-16 and 16 <= y < raw.shape[0]-16):
+        if not (16 <= x < plane.shape[1]-16 and 16 <= y < plane.shape[0]-16):
             continue
-        patch = green[y-9:y+10, x-9:x+10].astype(np.float32)
+        patch = plane[y-9:y+10, x-9:x+10].astype(np.float32)
         # Include bright reference stars with a saturated core. The surrounding
         # measured pixels contribute to the centroid without altering the FITS.
         moments = cv2.moments(np.maximum(patch-np.percentile(patch, 25), 0))

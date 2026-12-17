@@ -52,7 +52,7 @@ Rebuild the data in a development checkout with
 The build checks the three input ZIP hashes, records the rights hold, rebuilds
 the search index, checks SQLite integrity and verifies every bundled image
 against its digest. Catalogue-wide validation lives in
-[`tests/test_celestial_atlas.py`](../tests/test_celestial_atlas.py).
+the `tests/test_celestial_atlas.py` file in the source archive.
 
 ## Source audit and redistribution
 

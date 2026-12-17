@@ -10,7 +10,7 @@ const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className
 function shape(tag,attrs){const n=document.createElementNS(NS,tag);for(const [k,v]of Object.entries(attrs))n.setAttribute(k,v);return n;}
 export const CONCEPTS={current:{name:'01 · Galactic Current',note:'An atmospheric header and rail with a shared edge.'},meridian:{name:'02 · Meridian',note:'A split optical aperture and measured S-curve. An engineered flight-deck spine with precise registration marks.'},ribbon:{name:'03 · Orbital Ribbon',note:'Two interwoven observing arcs around an open core. A light, suspended rail and sweeping orbital horizon.'}};
 // Use the same observatory tiles as the application navigation.
-const WORKBENCH_SYMBOLS={preview:'layers',notes:'sessions',remote:'alignment','live-camera':'camera',catalogue:'galaxy',equipment:'mount',targets:'targets'};
+const WORKBENCH_SYMBOLS={preview:'layers',notes:'sessions',remote:'alignment','live-camera':'camera',catalogue:'galaxy',equipment:'mount',targets:'targets','photographic-project':'layers'};
 export function instrumentIcon(id,theme=document.documentElement.dataset.theme){
  const icon=sharedIcon(WORKBENCH_SYMBOLS[id]||id,{tile:true});
  icon.classList.add('instrument-glyph');
@@ -117,7 +117,7 @@ export function installIdentity({production=false,page=false}={}){
  const appearance=el('details','identity-appearance'),appearanceSummary=el('summary','','Appearance'),appearanceBody=el('div','identity-appearance-body'),headerSettings=el('div','identity-header-settings');
  appearanceSummary.setAttribute('aria-label','Appearance settings');appearanceBody.append(treatment,backgroundNote,opacityLabel,opacity,opacityValue,opacityHelp,opacityReset);appearance.append(appearanceSummary,appearanceBody);if(production)appearanceBody.append(rotateLabel,el('p','identity-rotation-help','Pauses during interaction; resumes after 60 seconds idle. Catalogue references only, not observations.'));
  const environmentLabel=themePicker.closest('label');environmentLabel.before(headerSettings);headerSettings.append(environmentLabel,appearance);
- pinDetails(appearance,appearanceBody);
+ pinDetails(appearance,appearanceBody,document.getElementById('settings-appearance'));
  controls.append(picker);review.append(eyebrow,title,controls,note,settings);const heading=document.querySelector('.workbench-heading');if(heading)heading.after(review);else (document.querySelector('main')||document.body).append(review);if(production){review.hidden=true;for(const helper of review.querySelectorAll('.help'))appearanceBody.append(helper);}
  document.addEventListener('focusin',e=>{const id=e.target.closest('[data-tool-choice]')?.dataset.toolChoice||e.target.closest('[data-tool]')?.dataset.tool;if(id){active=id;paintStates();}});
  function paintStates(){const focused=document.activeElement;active=focused?.closest('[data-tool-choice]')?.dataset.toolChoice||focused?.closest('[data-tool]')?.dataset.tool||active;for(const b of document.querySelectorAll('.tool-rail [data-tool-choice]')){b.setAttribute('aria-current',String(b.dataset.toolChoice===active));b.disabled=disabled&&b.dataset.toolChoice==='notes';}}

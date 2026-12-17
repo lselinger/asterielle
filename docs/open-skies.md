@@ -63,14 +63,33 @@ hours and degrees through SQLite without display rounding. See the
 
 ## Acquisition centres and upgrade behavior
 
-Before switching versions, keep the old installation, back up the profile,
-and [save the exact browser workspace](#back-up-and-restore-the-planner-workspace).
+### Alpha.2.1 to Alpha.3 and other unchanged catalogue upgrades
 
-New Barnard 10, Sh2-247 and whole Rosette complex defaults use the reviewed primary
-measurements. These are field references for planning and acquisition. The portable upgrade reads previous coordinates from the installed release before switching.
+1. In the old version, finish observing, stow and disconnect. [Back up the exact browser workspace](#back-up-and-restore-the-planner-workspace) in the browser
+   that holds your plans. Stop Asterielle while it is idle, back up the
+   observatory profile and keep the old installation.
+2. Verify and extract the new archive to a separate directory. Alpha.2.1 and
+   Alpha.3 have byte-identical `data/library.sqlite` and `data/open-skies.sqlite`.
+   For this transition, skip the historical centre command below. Keep any
+   existing `previous-catalogue-centres.json` receipt in your profile.
+3. Run `./launch --check`, then `./launch` from the new directory. If you used
+   `--config-dir` before, pass the same path to both commands. Keep your
+   existing listener options and browser address. Open Planning Desk in the
+   same browser profile and verify the saved plan before observing.
 
-Keep the previous extraction alongside the new one and run this from the new
-directory, using the same profile that runs the observatory.
+The same approach applies when you have verified that both catalogue files
+are unchanged. An unchanged catalogue cannot recover a centre missing from
+an older plan. If Asterielle reports that an original centre is unavailable,
+keep that entry blocked and follow the historical recovery guidance below.
+
+### Preserving historical acquisition centres
+
+The reviewed defaults for Barnard 10, Sh2-247 and the whole Rosette complex
+can differ from the centres used by older plans. For affected legacy ID-only
+entries that still need their original centres, use the **supported original
+catalogue** from the release that established those centres. Keep that
+extraction alongside the new one. From the new directory, with the
+observatory stopped, run the following command against the same profile.
 
 ```sh
 ./launch --preserve-catalogue-centres /absolute/path/to/previous-release --config-dir /absolute/path/to/profile
@@ -87,13 +106,17 @@ Published Alpha 1.2, Alpha 1.2.1 and Alpha 1.2.2 share the same source catalogue
 and contribute the five affected centres present in those editions. The frozen
 Convergence and interim Open Skies review builds can supply all 296. The
 browser origin and existing saved data remain the same. Legacy ID-only entries
-use the locally retained centre even after restart. A missing or unreadable
-original centre blocks planning and capture for that entry and reports how to
-recover it. If the receipt is corrupt, keep a private copy outside the active
-profile before rerunning preservation from the verified prior release. The
-preservation command leaves any rejected receipt in place. Personal framing coordinates and historical captures stay in their
-existing stores. Fresh installations need no migration step and contain no
-historical compatibility dataset.
+use the locally retained centre even after restart.
+
+If the command cannot verify the input catalogue, keep the original release
+and any existing receipt. Recover from a supported original. An affected
+entry remains blocked for planning and capture while its original centre is
+unavailable. If you intend to reframe the target, choose a new centre
+explicitly in the app. If a receipt is corrupt, keep a private copy outside
+the active profile and follow the recovery guidance. The command leaves any
+rejected receipt in place. Personal framing coordinates and historical
+captures stay in their existing stores. Fresh installations need no migration
+step and contain no historical compatibility dataset.
 
 ### Back up and restore the planner workspace
 
@@ -111,8 +134,8 @@ had no saved workspace. It can contain private observing sites and notes.
 This snapshot covers the planner workspace. Keep the existing profile backup
 for server-side settings and other data.
 
-To roll back to Alpha.1.2.2, stop the idle new version and launch the intact
-prior version with the original profile and browser address. An entry created
+To roll back, stop the idle new version and launch the intact prior
+version with the original profile and browser address. An entry created
 after upgrading can make the older planner open read-only, even if the target
 exists in both releases. You can restore the snapshot from DevTools regardless
 of the planner's read-only state.

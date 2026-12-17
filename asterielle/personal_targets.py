@@ -11,6 +11,7 @@ import stat
 import uuid
 
 from . import catalogue, previous_centres
+from .compositions import Compositions, as_target
 from .config_paths import directory_fd
 from .storage import Paths
 
@@ -50,6 +51,7 @@ class LocalLibrary:
         paths = Paths.read(directory)
         self.profile = paths.config
         self.root = paths.data
+        self.compositions = Compositions(self.root)
 
     @contextmanager
     def anchor(self):
@@ -109,6 +111,7 @@ class LocalLibrary:
         targets = {t['id']: t for t in catalogue.lookup(keys)}
         personal = {t['id']: t for t in self.personal()}
         targets.update(personal)
+        targets.update((row['field_id'], as_target(row)) for row in self.compositions.fields(keys))
         if original:
             known = previous_centres.affected_ids()
             try:
@@ -140,6 +143,7 @@ class LocalLibrary:
         value['target_ids'] += [t['id'] for t in new]
         value['total'] += len(new)
         value['personal_count'] = len(new)
+        value['field_ids'] = self.compositions.ids()
         value['personal_ids'] = [target['id'] for target in rows]
         known = set(value['previous_centre_ids'])
         try:

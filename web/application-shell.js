@@ -21,7 +21,7 @@ function install(){
  let state={schema_version:1,sidebar:'auto',chrome:'atmosphere',artwork:true},readOnly=false;
  try{const saved=JSON.parse(localStorage.getItem(KEY));if(saved){if(saved.schema_version!==1||!['auto','compact','expanded'].includes(saved.sidebar)||!['atmosphere','quiet'].includes(saved.chrome)||typeof saved.artwork!=='boolean')throw Error();state=saved;}}catch{readOnly=true;}
  const page=location.pathname==='/planner'?'planner':location.pathname==='/imaging'?'imaging':location.pathname==='/settings'?'settings':'observatory';
- const labels={observatory:'Observatory',observe:'Observe',explore:'Explore Sky',plan:'Plan',capture:'Capture Planning',terrestrial:'Terrestrial',storage:'Storage',control:'Remote control',images:'Sessions & Images',equipment:'Equipment',setup:'Setup & Alignment',settings:'Settings',diagnostics:'Diagnostics'};
+ const labels={observatory:'Observatory',observe:'Observe',explore:'Explore Sky',plan:'Mission Control',framing:'Picture Perfect',projects:'Projects',capture:'Capture Planning',terrestrial:'Terrestrial',storage:'Storage',control:'Remote control',images:'Sessions & Images',equipment:'Equipment',setup:'Setup & Alignment',settings:'Settings',diagnostics:'Diagnostics'};
  function links(){
   const nav=node('nav');nav.setAttribute('aria-label','Main navigation');
   const tools=node('details','shell-tools'),summary=node('summary');summary.setAttribute('aria-label','Tools & settings');summary.append(instrumentIcon('settings',{tile:true}),node('span','nav-label','Tools & settings'));tools.append(summary);
@@ -87,7 +87,14 @@ function install(){
   const current=taskView();
   title.textContent=labels[current];
   for(const tools of document.querySelectorAll('.shell-tools'))if(['equipment','setup','settings','diagnostics'].includes(current))tools.open=true;
-  for(const a of document.querySelectorAll('[data-shell-view]')){const selected=a.dataset.shellView===current;a.classList.toggle('selected',selected);if(selected)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
+  for(const a of document.querySelectorAll('[data-shell-view]')){
+   if(['framing','projects'].includes(a.dataset.shellView)){
+    const url=new URL(a.href);
+    if(['explore','plan','images'].includes(current))url.searchParams.set('from',current);
+    else url.searchParams.delete('from');
+    a.href=url;
+   }
+   const selected=a.dataset.shellView===current;a.classList.toggle('selected',selected);if(selected)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}
  }
  function paint(){
   root.dataset.shellSidebar=state.sidebar;root.dataset.shellChrome=state.chrome;root.dataset.shellArtwork=state.artwork?'on':'off';chrome.value=state.chrome;art.checked=!state.artwork;

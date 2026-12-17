@@ -8,22 +8,22 @@ Start Asterielle on your observatory computer with **launch** from the extracted
 
    ![Network Access in Settings with the LAN HTTPS choice and Generate local HTTPS certificate](images/lan-provision.png)
 
-   *The illustrated address belongs to an example network. Choose your observatory computer's address from the list.*
+   *Earlier settings layout with an example address. The current certificate controls are in Security & trust. Choose your observatory computer's address from the list.*
 
-2. Select **Generate local HTTPS certificate**. Select **Download public CA certificate** on the observatory computer. Transfer this public file through a trusted channel such as USB. On each client, compare the certificate's SHA-256 fingerprint with the one in Settings before [trusting it](#trust-the-public-ca-on-a-client). Keep all private keys on the observatory computer.
+2. Choose **Review certificate and trust** to open **Security & trust**, then select **Generate local HTTPS certificate**. Certificate changes require Local Only on the observatory computer. Select **Download public CA certificate** on the observatory computer. Transfer this public file through a trusted channel such as USB. On each client, compare the certificate's SHA-256 fingerprint with the one in Settings before [trusting it](#trust-the-public-ca-on-a-client). Keep all private keys on the observatory computer.
 
-   ![Public CA download and SHA-256 fingerprint in the Network Access panel](images/lan-public-ca.png)
+   ![Earlier public CA download and SHA-256 fingerprint controls](images/lan-public-ca.png)
 
-   *Disposable example certificate. Verify the fingerprint from your own installation.*
+   *Earlier settings layout with a disposable example certificate. The current controls are in Security & trust. Verify the fingerprint from your own installation.*
 
-3. Select **Save network settings for next restart**. Note the proposed HTTPS address. Finish observing and disconnect from owned equipment before stopping and restarting Asterielle normally. Saving settings does not restart the app or the telescope. Changing the scheme, address or port changes browser-local storage. Export browser-local plans and favourites before moving to another address if you need them there.
+3. Return to **Network access** and select **Review network changes → Save for next restart**. Note the proposed HTTPS address. Finish observing and disconnect from owned equipment before stopping and restarting Asterielle normally. Saving settings does not restart the app or the telescope. Changing the scheme, address or port changes browser-local storage. Export browser-local plans and favourites before moving to another address if you need them there.
 
    ![Save network settings for next restart and the restart-required message](images/lan-save.png)
 
-   *The proposed address becomes active after Asterielle restarts successfully.*
+   *Earlier settings layout. Use Review network changes and Save for next restart in the current interface. The proposed address becomes active after Asterielle restarts successfully.*
 
 4. On the observatory computer, open a terminal in the extracted folder and run `./bin/asterielle access-code` as the account running Asterielle. An installed management command can use `asterielle access-code`. Use the same profile options as the launcher if you started with a custom profile. The code changes on each LAN start. Keep it private.
-5. On the client, open the saved **HTTPS** address. Enter the current **Access code** and choose **Sign in**. Use **Navigate → Pocket Observatory** where shown, or open `/pocket` on the same HTTPS address for the phone-oriented view. **Remember this private browser for 30 days** or **Remember this private phone for 30 days** may be offered on HTTPS. Only use it on a private device. **Sign out of this browser** is in Network Access.
+5. On the client, open the saved **HTTPS** address. Enter the current **Access code** and choose **Sign in**. Use **Navigate → Pocket Observatory** where shown, or open `/pocket` on the same HTTPS address for the phone-oriented view. **Remember this private browser for 30 days** or **Remember this private phone for 30 days** may be offered on HTTPS. Only use it on a private device. **Sign out of this browser** is in Security & trust.
 
    ![Portrait HTTPS sign-in with an empty Access code field](images/lan-sign-in.png)
 

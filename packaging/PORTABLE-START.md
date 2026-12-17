@@ -17,7 +17,7 @@ server or a separate trusted device.
 
 The default profile is under your XDG directories. To use an existing profile,
 pass `--config-dir /absolute/path/to/profile` consistently to all versions.
-Preserve prior catalogue centres and [save the browser workspace](docs/open-skies.md#back-up-and-restore-the-planner-workspace) before switching versions. See [Open Skies upgrade guidance](docs/open-skies.md#acquisition-centres-and-upgrade-behavior).
+[Save the browser workspace](docs/open-skies.md#back-up-and-restore-the-planner-workspace) before switching versions. Follow the [Open Skies upgrade instructions](docs/open-skies.md#acquisition-centres-and-upgrade-behavior) to check whether your version needs historical centre preservation.
 
 Run upgrades side by side. Extract the new version, run its preflight, then
 stop the idle old instance and start the new version on the same profile and

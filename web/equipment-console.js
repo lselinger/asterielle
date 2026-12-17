@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {rememberDisclosure} from '/observatory-preferences.js';
+import {pulseRows} from '/pulse-telemetry.js';
 import {cameraLabel,telescopeStatus} from '/observatory-preferences.js';
 import {statusWorkbench} from '/status-workbench.js';
 import {weatherWidget} from '/workbench/weather-widget.js';
@@ -113,7 +115,9 @@ function inventoryPaint(){
   let details=existing.get(g.key);
   if(!details){
    details=node('details');details.dataset.key=g.key;details.append(node('summary',`${g.name} · ${g.device_type} ${g.number}`));
-   const button=node('button','Inspect capabilities');button.type='button';button.addEventListener('click',()=>send({action:'session_capabilities',id:current.id,device_type:g.device_type,number:g.number}));details.append(button,node('dl'),node('pre',undefined,'eq-raw'));$('eq-capability-groups').append(details);
+   const button=node('button','Inspect capabilities');button.type='button';button.addEventListener('click',()=>send({action:'session_capabilities',id:current.id,device_type:g.device_type,number:g.number}));const raw=node('details');raw.append(node('summary','Technical readbacks'),node('pre',undefined,'eq-raw'));
+   rememberDisclosure(raw,'equipment-readbacks-'+g.key);
+   details.append(button,node('dl'),raw);$('eq-capability-groups').append(details);
   }
   const summary=details.querySelector('summary'),label=`${g.name} · ${g.device_type} ${g.number}`;if(summary.textContent!==label)summary.textContent=label;
   details.querySelector('button').disabled=current.observatory?.job?.state==='running';
@@ -135,7 +139,7 @@ function cameraPaint(busy){
  text('acquisition-camera-note',armed?.enabled&&String(armed.camera)===selector.value?`${cameraLabel(armed.camera)} is armed for one supervised test exposure. Review its current settings below.`:`${selector.value==='1'?'Wide-angle':'Telephoto'} camera selected for planning. Live exposure is disabled for this camera in the current session.`);
  const fieldFocus=document.activeElement?.dataset.acquisitionField,presetFocus=document.activeElement?.dataset.exposureSeconds,fieldCamera=document.activeElement?.closest('.camera-summary')?.dataset.number;
  const expanded=new Set([...$('eq-cameras').querySelectorAll('details[open]')].map(n=>n.closest('.camera-summary').dataset.number+':'+n.className)),focus=document.activeElement?.closest('.camera-summary')?.dataset.number;
- const signature=JSON.stringify([current.id,groups,current.hardware_capabilities,window.OpenSeestarConfig?.experience_level,current.observatory.optional_camera,current.observatory.telephoto_disconnect_enabled,current.observatory.owned_interfaces,current.observatory.safety_stop,current.observatory.error,busy,Math.floor(elapsed/5)]);if($('eq-cameras').dataset.readings===signature)return;$('eq-cameras').dataset.readings=signature;
+ const signature=JSON.stringify([current.id,groups,current.hardware_capabilities,current.observatory.optional_camera,current.observatory.telephoto_disconnect_enabled,current.observatory.owned_interfaces,current.observatory.safety_stop,current.observatory.error,busy,Math.floor(elapsed/5)]);if($('eq-cameras').dataset.readings===signature)return;$('eq-cameras').dataset.readings=signature;
  $('eq-cameras').replaceChildren(...groups.map(g=>{
   const p=g.properties,card=node('article'),connected=available(p.connected)&&p.connected.value===true,closed=available(p.connected)&&p.connected.value===false;
   card.className='camera-summary';card.dataset.number=String(g.number);card.append(node('h4',['wide_angle','telephoto'].includes(g.interface_role)?cameraLabel(g.number):g.name),node('p',connected?(available(p.camerastate)?['Connected · Camera idle','Connected · Waiting','Connected · Exposing','Connected · Reading','Connected · Downloading','Connected · Camera needs attention'][p.camerastate.value]:'Connected · state unavailable'):closed?'Disconnected · select a camera in Live View':expired(p.connected)?'Connection reading is stale':'Connection not checked / unavailable'));
@@ -355,8 +359,8 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true,read
   ['Mount',mountValue(m.slewing,v=>v?'Moving (reported)':'Stationary (reported)'),source(m.slewing)],
   ['Camera',value(c.camerastate,v=>cameraStates[v]),source(c.camerastate)],['Tracking',mountValue(m.tracking,v=>v?'Tracking':'Not tracking'),source(m.tracking)],
   ['Park state',mountValue(m.atpark,v=>v?'Parked (driver)':'Not parked (driver)'),source(m.atpark)],
-  ['Camera sensor',available(c.ccdtemperature)?`${c.ccdtemperature.value.toFixed(1)} °C`:value(c.ccdtemperature),source(c.ccdtemperature)],
-  ...[['level','Level / tilt'],['dew_heater','Dew heater'],['filter','Filter']].filter(([key])=>extra(key)?.last_success).map(([key,label])=>[label,extraValue(key),extraSource(key)]),
+  ...pulseRows(profile.id,profile.device_telemetry?.fields).map(([label,value])=>[label,value,'Existing Alpaca equipment readings']),
+  ...[['level','Level / tilt'],['filter','Filter']].filter(([key])=>extra(key)?.last_success).map(([key,label])=>[label,extraValue(key),extraSource(key)]),
   ['RA / Dec',available(m.rightascension)&&available(m.declination)?`${m.rightascension.value.toFixed(3)} h / ${m.declination.value.toFixed(2)}°`:'Unavailable',source(m.rightascension)],
   ['Alt / Az',available(m.altitude)&&available(m.azimuth)?`${m.altitude.value.toFixed(1)}° / ${m.azimuth.value.toFixed(1)}°`:'Unavailable',source(m.altitude)],
   ['Coordinate frame',value(m.equatorialsystem,v=>['Unknown / custom','Topocentric (of date)','J2000','J2050','B1950 (FK4)'][v]),source(m.equatorialsystem)]
@@ -515,10 +519,10 @@ function acquisitionDraft(device,key,busy,dispatch,acquisition){
   const reason=node('p');reason.className='acquisition-authorization';root.append(reason);
   const saved=node('button','Open saved captures');saved.type='button';saved.className='acquisition-history';saved.addEventListener('click',()=>document.dispatchEvent(new Event('openseestar:open-capture-history')));root.append(saved);
   const diagnostic=node('details');diagnostic.className='acquisition-diagnostics';diagnostic.append(node('summary','Acquisition details'),node('pre'));root.append(diagnostic);
+  rememberDisclosure(root,'camera-acquisition-'+device.number);
+  rememberDisclosure(root.querySelector('.acquisition-advanced'),'camera-settings-'+device.number);
   forms.set(device.number,root);
  }
- const level=window.OpenSeestarConfig?.experience_level||'beginner';
- if(root.dataset.level!==level){root.open=level==='advanced';root.querySelector('.acquisition-advanced').open=level==='advanced';root.dataset.level=level;}
  const min=p.exposuremin,max=p.exposuremax;
  root.querySelector('.acquisition-driver-limits').textContent=supported(min)&&supported(max)
   ?`Driver-reported exposure ${min.value}–${max.value} s. Planning cap 30 s. ${acquisition?.enabled&&device.number===acquisition.camera?'Armed single-exposure cap '+acquisition.max_duration_seconds+' s.':'Live exposure is disabled in this session.'}`

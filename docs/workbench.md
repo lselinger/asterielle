@@ -1,5 +1,7 @@
 # Your observatory, your way
 
+> For the Alpha.3 candidate, start with the [Knowledge Base](index.md). This page includes earlier release context and may describe older controls.
+
 Workbench lets you arrange instruments around your observing session. Layouts are saved automatically in the current browser, and observing state is shared with Observe and Pocket.
 
 ## Three ways to make it yours

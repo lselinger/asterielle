@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {returnDestination} from '/observatory-preferences.js';
 import {guideState,guidePlan} from '/observatory-preferences.js';
 import {formatDuration, observingObjectives, appendVisit, splitVisit, visitSettingsLabel, observeVisitHref, acceptedVisits} from '/planner-model.js';
 import {captureHref} from '/planner-model.js';
@@ -11,6 +12,8 @@ import {
   ASSIGNMENTS, STORAGE_KEY, WINDOW_KEY, SELECTION_KEY, withPlanWrite, createStore, exportJSON, importJSON,
   mergeImport, newId, validateLibraryManifest, validateSite, appendTarget, acquisitionTargetId, planWithAcquisitionTargets, missingPreviousCentre, MISSING_PREVIOUS_CENTRE,
 } from '/planner-model.js';
+
+import {getProject,projectWrite,reviewProjectVisits} from '/photographic-projects.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, className) => {
@@ -195,6 +198,50 @@ function visitReadback(value){
  return [status,formatDuration(value.seconds)+' accepted',value.frames+' frames'].filter(Boolean).join(' · ');
 }
 
+let projectLinks={}, projectLinkKey='', projectRead=0;
+function updateProjectBadges(plan) {
+  for(const badge of $('plan-items').querySelectorAll('[data-project-visit]')){
+    const item=plan?.items.find(i=>i.id===badge.dataset.projectVisit);
+    const link=item&&projectLinks[item.id];
+    badge.replaceChildren();
+    badge.hidden=!link;
+    if(!link)continue;
+    const target=objectCache.get(acquisitionTargetId(item));
+    const matches=target&&acquisitionTargetId(item)===link.field[0]&&
+      item.capture?.filter===link.filter&&item.capture?.seconds===link.seconds;
+    const url='/framing?'+new URLSearchParams({field:link.field[0],project:link.project,from:'plan',returnPlan:plan.id,returnVisit:item.id});
+    const anchor=el('a',link.name);anchor.href=url;
+    badge.append(anchor,link.confirmed&&matches?' · Goals v'+link.version:' · Project link needs review');
+    if(link.split_pending&&matches)badge.append(' ',button('Review split links',async()=>{
+      const lineage=JSON.stringify(link.split_parent);
+      const visits=plan.items.filter(visit=>JSON.stringify(projectLinks[visit.id]?.split_parent)===lineage);
+      if(!confirm('Link '+visits.length+' saved visits to '+link.name+' and keep their existing settings?'))return;
+      try{
+        if(activePlan()?.id!==plan.id||localStorage.getItem(STORAGE_KEY)!==(store.original()??null))
+          throw Error('The plan has changed. Review the latest saved visits.');
+        await projectWrite('split',{plan:plan.id,entry:item.id,revision:item.visit_revision??null,visits});
+        await refreshProjectLinks(true);
+      }catch(error){message(error.message,true);}
+    }));
+  }
+}
+
+async function refreshProjectLinks(force=false) {
+  const plan=activePlan();
+  if(!plan?.items.length){projectLinks={};projectLinkKey='';return;}
+  const items=plan.items.filter(item=>item.target_id.startsWith('FIELD:')).map(item=>({id:item.id,revision:item.visit_revision??null}));
+  if(!items.length){projectLinks={};projectLinkKey='';return;}
+  const key=JSON.stringify([plan.id,items]);
+  if(!force&&key===projectLinkKey)return;
+  const request=++projectRead;
+  projectLinkKey=key;
+  try{
+    const result=await projectWrite('links',{plan:plan.id,items});
+    if(request!==projectRead||activePlan()?.id!==plan.id)return;
+    projectLinks=result;updateProjectBadges(activePlan());
+  }catch{if(request===projectRead)projectLinkKey='';}
+}
+
 function renderItems(plan) {
   $('plan-total').textContent = plan ? `${formatDuration(plan.items.reduce((n, item) => n + item.duration_minutes, 0)*60)} integration planned` : 'NO PLAN';
   const windowMinutes=visibility?.windowMinutes(),totalMinutes=plan?.items.reduce((n,i)=>n+i.duration_minutes,0);
@@ -210,7 +257,10 @@ function renderItems(plan) {
     if(next.selected_plan_id!==plan.id)throw Error('The selected plan changed. Reopen the objective.');
     change(next.plans.find(candidate=>candidate.id===plan.id));
   },notice));
-  $('plan-items').replaceChildren(...objectives.map(objective=>{
+  const mosaicState=new Map([...$('plan-items').querySelectorAll('details[data-mosaic-group]')]
+    .map(group=>[group.dataset.mosaicGroup,group.open]));
+  const mosaicGroups=new Map(), rows=[];
+  for(const objective of objectives){
    const {visits}=objective,representative=visits[0];
    const target=objectCache.get(objective.targetId)??{name:objective.targetId,identifiers:[objective.targetId]};
    const row=el('li',undefined,'plan-item');
@@ -218,15 +268,21 @@ function renderItems(plan) {
    row.dataset.objective=objective.id;
    row.classList.toggle('trajectory-selected',visits.some(item=>item.id===$('whole-night-overview').dataset.selectedEntry));
    row.style.setProperty('--target-color',style(objective.id).color);
-   const art=el('div',undefined,'desk-target-art');pictures.thumbnail?.(target,art);
+   const art=el('div',undefined,'desk-target-art');
+   if(!target.mosaic_root)pictures.thumbnail?.(target.picture_target_id?{...target,id:target.picture_target_id}:target,art);
    const facts=el('div',undefined,'desk-target-facts');
    const entries=el('ul',undefined,'objective-visits');
    const history=visits.map(item=>credit.get(item.id)).filter(Boolean);
    const actual=history.length?formatDuration(history.reduce((sum,item)=>sum+item.seconds,0))+' accepted · Holodeck':'Accepted integration unassigned or unavailable';
-   const composition=objective.id.startsWith('previous:')?'Historical catalogue centre':target.framing_for?'Personal framing':objective.targetId.startsWith('CUSTOM:')?'Personal target':'Catalogue centre';
+   const composition=target.mosaic_root?'Mosaic panel '+target.panel_number+' of '+target.panel_count:target.composition_revision?`Saved composition · R${target.composition_revision}`:objective.id.startsWith('previous:')?'Historical catalogue centre':target.framing_for?'Personal framing':objective.targetId.startsWith('CUSTOM:')?'Personal target':'Catalogue centre';
    const factsText=el('p',composition+' · '+formatDuration(objective.requested)+' requested','card-goal');
    const total=el('p',formatDuration(objective.allocated)+' saved wall time','card-allocation');
    total.dataset.objectiveAllocation=objective.id;
+   if(target.composition_revision){
+     const frame=el('a','Open saved framing');
+     frame.href='/framing?'+new URLSearchParams({field:target.id,from:'plan',returnPlan:plan.id});
+     facts.append(frame);
+   }
    const selected=()=>visits.find(item=>item.id===$('whole-night-overview').dataset.selectedEntry)||representative;
    let inspect;
    for(const [number,item] of visits.entries()){
@@ -394,10 +450,12 @@ function renderItems(plan) {
     measuredText.dataset.visitAccepted='';measuredText.hidden=!measured;visitRow.append(measuredText);
     const warning=el('small',historicalMissing?MISSING_PREVIOUS_CENTRE:'','card-warning');warning.hidden=!historicalMissing;
     if(historicalMissing)warning.dataset.missingCentre='';
-    visitRow.append(warning);entries.append(visitRow);
+    const projectBadge=el('small');projectBadge.dataset.projectVisit=item.id;projectBadge.hidden=true;
+    visitRow.append(warning,projectBadge);entries.append(visitRow);
     if(selected().id===item.id)inspect=()=>choice.click();
    }
-   const heading=button(target.name,()=>inspect?.());heading.className='desk-target-name';
+   const heading=button(target.mosaic_root?'Panel '+target.panel_number:target.name,()=>inspect?.());heading.className='desk-target-name';
+   if(target.mosaic_root)heading.setAttribute('aria-label',target.name);
    heading.setAttribute('aria-haspopup','dialog');
    const opportunity=el('p','','card-opportunity');opportunity.dataset.objectiveOpportunity=objective.id;
    const warning=el('p','','card-warning');warning.dataset.objectiveWarning=objective.id;warning.hidden=true;
@@ -426,8 +484,30 @@ function renderItems(plan) {
    hint.hidden=!count;
    list.append(summary,hint,entries,tools);
    facts.append(heading,factsText,total,el('p',actual,'objective-actual'),opportunity,warning,list);
-   row.append(art,facts);return row;
-  }));publishGuide();
+   row.append(art,facts);
+   if(!target.mosaic_root){rows.push(row);continue;}
+   let group=mosaicGroups.get(target.mosaic_root);
+   if(!group){
+     const card=el('li',undefined,'mosaic-plan-card');
+     const details=el('details'), header=el('summary'), info=el('p',undefined,'card-goal');
+     const children=el('ul',undefined,'plan-items mosaic-plan-panels');
+     details.dataset.mosaicGroup=target.mosaic_root;
+     details.open=mosaicState.get(target.mosaic_root)??true;
+     const link=el('a','Open saved mosaic');
+     link.href='/framing?'+new URLSearchParams({field:target.mosaic_root,from:'plan',returnPlan:plan.id});
+     details.append(header,info,link,children);card.append(details);
+     group={card,header,info,children,requested:0,allocated:0,visits:0,count:0};
+     mosaicGroups.set(target.mosaic_root,group);rows.push(card);
+   }
+   group.count++;group.requested+=objective.requested;group.allocated+=objective.allocated;group.visits+=visits.length;
+   group.header.textContent=target.mosaic_name+' · Mosaic R'+target.composition_revision;
+   group.info.textContent=group.count+' / '+target.panel_count+' panels · '+group.visits+' visits · '+
+      formatDuration(group.requested)+' requested total · '+formatDuration(group.allocated)+' saved wall time';
+   group.children.append(row);
+  }
+  $('plan-items').replaceChildren(...rows);publishGuide();
+  updateProjectBadges(plan);
+  void refreshProjectLinks();
 }
 
 function updatePlanState(){
@@ -713,6 +793,44 @@ async function start() {
     const origin=new URLSearchParams(location.search);const selected=state.plans.find(p=>p.id===origin.get('plan'));
     if(selected&&selected.id!==state.selected_plan_id)await act(s=>{s.selected_plan_id=selected.id;});
     render(); $('planner').hidden = false;
+    if(origin.has('from')){
+      const {label,href}=returnDestination(origin);
+      const back=el('a','Return to '+label,'button');
+      back.href=href;
+      document.querySelector('.desk-workspace-controls')?.prepend(back);
+    }
+    const project=origin.get('project');
+    if(project){
+      const context=el('a','Project details','button');
+      context.href='/framing?'+new URLSearchParams({view:'projects',project,from:'plan',returnPlan:activePlan()?.id??''});
+      document.querySelector('.desk-workspace-controls')?.prepend(context);
+      void getProject({id:project}).then(value=>{
+        context.textContent='Project · '+value.name;
+      }).catch(()=>{});
+      const url=new URL(location.href);url.searchParams.delete('project');url.hash='plan';
+      history.replaceState(null,'',url);
+      void reviewProjectVisits(project,{
+        plan:activePlan,mode:()=>virtualSite?'simulator':'physical',
+        visibility:ids=>visibility.previewFields(ids),
+        focus:id=>{visibility.focusTarget(id);$('plan-items').querySelector('[data-visit-id="'+id+'"] button')?.focus();},
+        refreshLinks:()=>refreshProjectLinks(true),
+        write:async(reviewed,visits)=>{
+          if(visibility.hasDraft())throw Error('Finish or discard the open schedule draft before adding visits.');
+          await refreshIdentities();
+          const allPresent=visits.every(v=>activePlan()?.items.some(old=>old.id===v.id));
+          if(allPresent&&activePlan().id===reviewed.id)return;
+          const ok=await act(next=>{
+            const plan=next.plans.find(p=>p.id===reviewed.id);
+            if(next.selected_plan_id!==reviewed.id||JSON.stringify(plan)!==JSON.stringify(reviewed))
+              throw Error('The observing plan changed. Reopen Continue project with the current plan.');
+            if(plan.items.length+visits.length>100||visits.some(v=>plan.items.some(old=>v.id===old.id)))
+              throw Error('The project visits do not fit this plan or have already been added.');
+            plan.items.push(...visits);
+          },'Project visits saved · choose Allocate or SMART Optimize to schedule them.');
+          if(!ok)throw Error($('planner-status').textContent);
+        },
+      });
+    }
     const entry=origin.get('visit')||origin.get('entry');
     if(entry){
       visibility.focusTarget(entry);

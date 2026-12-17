@@ -101,7 +101,6 @@ body.app-shell #live-controls{position:relative;inset:auto;width:auto;margin:0 0
 body.app-shell>.skip{z-index:100}
 
 /* Preserve existing basic experience visibility; full density modes remain backlog. */
-:root[data-theme] body.app-shell:is([data-experience=beginner],[data-experience=intermediate]) .diagnostics-link{display:none}
 body.app-shell .rail .diagnostics-link{margin-top:0;font-size:13px}
 
 /* Shared icons must also render on pages that do not load legacy instrument.css. */
@@ -152,4 +151,7 @@ body.app-shell[data-task=images] .imaging-grid { grid-template-columns:minmax(0,
  :root[data-theme] body.app-shell .shell-header:has(.observatory-hud){gap:clamp(6px,1vw,14px);padding-inline:clamp(12px,1.6vw,24px)}
  .shell-header>.observatory-hud{flex:0 1 auto;min-width:8rem}
  .shell-header .theme-control label{display:none}
+}
+@media (max-width:1500px) {
+ body.app-shell .shell-header > #source-chip {display:none}
 }

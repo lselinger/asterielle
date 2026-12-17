@@ -383,3 +383,44 @@ export async function checkWorker(timings) {
   }
   return result;
 }
+
+// The pure transport test holds the same request through contention and checks
+// that stale and permanent failures cannot enter the retry loop.
+export async function checkVisibilityRetry() {
+    const {requestVisibility}=await import('/planner-window.js');
+    const original=globalThis.fetch;
+    let attempts=0;
+    const stub=(status, data)=>new Response(JSON.stringify(data),{status});
+    const busy=()=>stub(503,{code:'calculation_busy'});
+    try {
+        const payload={target_ids:['NGC7000']};
+        globalThis.fetch=async(url,options)=>{
+            assert(url==='/api/visibility/v1/calculate','calculation route changed');
+            assert(options.body===JSON.stringify(payload),'retry changed the geometry inputs');
+            return ++attempts===1?busy():stub(200,{source:'calculated',physical_control:false,targets:[]});
+        };
+        let waiting=0;
+        await requestVisibility('calculate',payload,new AbortController().signal,()=>waiting++);
+        assert(attempts===2&&waiting===1,'busy geometry did not recover');
+        attempts=0;
+        const controller=new AbortController();
+        globalThis.fetch=async()=>{attempts++;return busy();};
+        try {
+            await requestVisibility('solar',{},controller.signal,()=>controller.abort());
+            throw Error('cancelled calculation succeeded');
+        } catch(error) {
+            assert(error.name==='AbortError'&&attempts===1,'cancelled calculation retried');
+        }
+        attempts=0;
+        globalThis.fetch=async()=>{attempts++;return stub(503,{error:'Offline astronomy data unavailable'});};
+        try {
+            await requestVisibility('solar',{},new AbortController().signal);
+            throw Error('permanent error succeeded');
+        } catch(error) {
+            assert(error.message.includes('Offline astronomy')&&attempts===1,'permanent calculation error retried');
+        }
+        return 'Transient retry, cancellation and permanent-error handling passed';
+    } finally {
+        globalThis.fetch=original;
+    }
+}

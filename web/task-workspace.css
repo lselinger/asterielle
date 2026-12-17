@@ -78,12 +78,10 @@ body.app-shell .duration-intent .small{margin:0}
 /* Identity artwork is not an instrument surface: preserve its actual appearance. */
 :root[data-theme] body.app-shell .eq-model-render{filter:none}
 /* Advanced tools remain reachable through individual disclosures at every level. */
-body.app-shell[data-experience=beginner] .interface-details{display:block}
 @media(max-width:700px){body.app-shell .observatory-now,body.app-shell .remote-panel{padding:18px}body.app-shell .observatory-now h2{font-size:23px}body.app-shell .task-actions{display:grid;grid-template-columns:minmax(0,1fr)}body.app-shell[data-task=explore] .catalogue-list{grid-template-columns:minmax(0,1fr)}.task-subnav{gap:6px}.task-subnav .button{font-size:12px;padding-inline:9px;flex:1 1 85px}body.app-shell .weather-clear strong{font-size:30px}.progressive-panel>summary{padding:12px}.task-source{display:block}.task-source>label{display:block}body.app-shell .weather-hourly svg{min-height:120px}}
 @media(forced-colors:active){.weather-cloud-bar{fill:CanvasText}.weather-grid{stroke:CanvasText}}
 
 /* A presentation preference must not suppress a real safety/status banner. */
-body.app-shell[data-experience=beginner][data-mode=live] #connection-banner:not([hidden]){display:block}
 
 body.app-shell[data-task=control] .scientific-viewer:has(#display-content[hidden])>:not(.imaging-section-heading):not(.remote-preview):not([role=status]):not([role=alert]){display:none}
 body.app-shell[data-task=control] .imaging-grid{display:grid;grid-template-columns:minmax(310px,1fr) minmax(0,1.4fr)}

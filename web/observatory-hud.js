@@ -44,10 +44,10 @@ export function installObservatoryHUD(header){
  const modeMenu=node('details','hud-mode-menu');
  const modeSummary=node('summary',null,'Observatory Mode');
  modeMenu.append(modeSummary);tray.prepend(modeMenu);
- const modeBadge=node('button','simulator-indicator','Simulator active');
+ const modeBadge=node('button','simulator-indicator','Holodeck active');
  modeBadge.type='button';
  modeBadge.setAttribute('aria-expanded','false');
- modeBadge.setAttribute('aria-label','Simulator active · Observatory Mode');
+ modeBadge.setAttribute('aria-label','Holodeck active · Observatory Mode');
  modeBadge.hidden=true;
  header.append(modeBadge);
  function openMode(event){
@@ -88,7 +88,8 @@ export function installObservatoryHUD(header){
   };
   const labels={battery:values.battery,arm:values.arm,tracking:values.tracking&&'Track '+values.tracking,
                 camera:values.camera?.replace(' Live View','')};
-  connectionLabel.textContent=value?.connection||'Status unavailable';
+  connectionLabel.textContent=value?.operating_context?.mode==='simulator'?'Holodeck':
+   value?.operating_context?.mode==='live'?'Real observatory · '+value.connection:value?.connection||'Status unavailable';
   connectionLabel.title=connectionLabel.textContent;
   status.dataset.state=value?.connection==='Connected'?'ready':value?.connection==='Simulator'?'simulator':'neutral';
   for(const [key,reading] of Object.entries(values)){

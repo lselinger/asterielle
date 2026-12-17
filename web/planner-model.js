@@ -31,6 +31,13 @@ export function acquisitionTargetId(item) {
  return item?.catalogue_centre==='previous'&&!item.target_id.startsWith('previous:')?'previous:'+item.target_id:item?.target_id;
 }
 
+// Observer-facing identifier. Coordinate and visit matching still uses the saved ID.
+export function observingDesignation(target) {
+ const id=target?.id;
+ if(!id?.startsWith('FIELD:'))return id??'';
+ return Number.isSafeInteger(target.composition_revision)?'R'+target.composition_revision:'Saved composition';
+}
+
 export const MISSING_PREVIOUS_CENTRE='Original acquisition centre unavailable. Recover it from the previous Asterielle release or choose a new target centre explicitly.';
 
 export function missingPreviousCentre(catalogue,item) {
@@ -330,7 +337,12 @@ export function validateLibraryManifest(data) {
   const preserved=data.preserved_centre_ids??[];
   if(!list(preserved,1000)||preserved.some(id=>!targets.previousCentreIds.has(id)))fail('Invalid preserved acquisition references.');
   targets.preservedCentreIds=new Set(preserved);
+  const fields = data.field_ids ?? [];
+  if (!list(fields, 2000) || !fields.every(id => typeof id === 'string' && /^FIELD:[a-f0-9]{32}$/.test(id))
+      || new Set(fields).size !== fields.length) fail('Invalid saved field references.');
+  const savedFields = new Set(fields);
   targets.hasPackedTarget = id => {
+    if (savedFields.has(id)) return true;
     const match = typeof id === 'string' && /^HYG:([1-9][0-9]*)$/.exec(id);
     return !!match && ranges.some(([start, end]) => Number(match[1]) >= start && Number(match[1]) <= end);
   };

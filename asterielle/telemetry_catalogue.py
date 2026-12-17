@@ -6,6 +6,7 @@ Only the existing inspector's current, identity-scoped observations supply value
 An advertised interface or a community field definition is never a measurement.
 """
 from copy import deepcopy
+from math import isfinite
 
 
 LABELS = {
@@ -42,6 +43,7 @@ def catalogue(inspection):
         return result
 
     channels = []
+    heaters = []
     for g in groups:
         kind, number = g['device_type'], g['number']
         prefix = f'{kind}:{number}'
@@ -91,6 +93,26 @@ def catalogue(inspection):
                                'maxswitchvalue', 'switchstep', 'getswitch', 'getswitchvalue'):
                     channel['properties'][member] = field(f'{prefix}/{member}:{index}', member, g, f'{member}:{index}')
                 channels.append(channel)
+                props = channel['properties']
+                name = props['getswitchname']
+                if isinstance(name['value'], str) and name['value'].strip().casefold() == 'dew heater':
+                    heaters.append((props['getswitch'], (name, count, fields[f'{prefix}/connected'])))
+
+    heater = field('dew_heater', 'Dew heater switch', None, '')
+    if len(heaters) == 1:
+        state, dependencies = heaters[0]
+        heater.update(deepcopy(state), label='Dew heater switch')
+        if heater['state'] in ('available', 'cached'):
+            if type(heater['value']) is bool and dependencies[-1]['value'] is True:
+                remaining = min(p['fresh_for_seconds'] - p['age_seconds'] for p in dependencies)
+                heater['fresh_for_seconds'] = min(heater['fresh_for_seconds'], heater['age_seconds'] + remaining)
+            else:
+                heater.update(state='unavailable', status_label=LABELS['unavailable'], value=None)
+    temperature = fields.get('camera:0/ccdtemperature')
+    if temperature and temperature['state'] in ('available', 'cached'):
+        value = temperature['value']
+        if type(value) not in (int, float) or not -273.15 <= value <= 1000 or not isfinite(value):
+            temperature.update(state='unavailable', status_label=LABELS['unavailable'], value=None)
     if 'filter' not in fields:
         field('filter', 'Selected filter', None, '')
     return dict(schema_version=1, fields=fields, switch_channels=channels,

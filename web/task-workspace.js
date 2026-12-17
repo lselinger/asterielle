@@ -2,16 +2,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* Task routing and native disclosure only. Existing forms/state/authority stay put. */
 import {installObservingLibrary} from '/observing-library.js';
+import {rememberDisclosure} from '/observatory-preferences.js';
 import {taskView} from '/application-shell.js';
 const $=id=>document.getElementById(id),node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
 export function installTaskWorkspace(){
  if(!document.body.classList.contains('app-shell')||document.body.dataset.tasksReady==='true')return;
  document.body.dataset.tasksReady='true';
- const main=$('main'),path=location.pathname,disclosures=[];
- function disclose(element,label,level='intermediate'){
+ const main=$('main'),path=location.pathname;
+ function disclose(element,label){
   if(!element)return null;
-  const box=node('details','progressive-panel'),summary=node('summary','',label);box.dataset.detailLevel=level;
-  element.before(box);box.append(summary,element);disclosures.push(box);return box;
+  const box=node('details','progressive-panel'),summary=node('summary','',label);
+  element.before(box);box.append(summary,element);rememberDisclosure(box,path+label);return box;
  }
  function panel(id){return document.querySelector(`[aria-labelledby="${id}"]`);}
  let routePanels=[],library,lastHash;
@@ -143,7 +144,7 @@ export function installTaskWorkspace(){
   for(const [label,href]of [['Configure capture','#capture'],['Remote Control','/?view=remote&standalone=1'],['Sessions & images','#images']]){const a=node('a','button',label);a.href=href;if(href==='#capture')a.dataset.guideId='capture.workspace';subnav.append(a);}document.querySelector('.imaging-title').after(subnav);
   const source=node('div','task-source');source.append($('imaging-source').closest('label'),$('imaging-source-note'));subnav.after(source);
   routePanels.push(...[[settings,['capture']],[document.querySelector('.imaging-durable-sessions'),['images']],[document.querySelector('.imaging-preview-panel'),['images']]]);
-  const horizon=disclose($('observation-panel'),'Obstruction observations','advanced');
+  const horizon=disclose($('observation-panel'),'Obstruction observations');
   routePanels.push([horizon,['control','images']]);
   // The separate remote panel is populated by the existing imaging module.
   const remote=node('section','panel remote-panel');remote.id='remote-panel';remote.dataset.frame='feature';settings.before(remote);routePanels.push([remote,['control']]);
@@ -153,7 +154,7 @@ export function installTaskWorkspace(){
   for(const element of [document.querySelector('#imaging-form .imaging-pair:has(#imaging-gain)'),document.querySelector('#imaging-form .imaging-pair:has(#imaging-pattern)')]){
    if(element?.querySelector('#imaging-gain')){
     const gain=$('imaging-gain-kind').closest('label');disclose(gain,'Gain & sensor settings');
-   }else disclose(element,'Individual exposure count','advanced');
+   }else disclose(element,'Individual exposure count');
   }
   // User can reveal each advanced processing detail independently of overall level.
  }else if(path==='/'){
@@ -161,16 +162,10 @@ export function installTaskWorkspace(){
   now.innerHTML='<p class="eyebrow">YOUR OBSERVATORY</p><h2 id="now-state">Checking current state…</h2><p id="now-source" class="tag">Source not yet available</p><p id="now-detail" class="small"></p><nav class="task-actions" aria-label="What would you like to do?"><a class="button primary-button" href="/planner#explore">Explore targets</a><a class="button" href="/planner#plan">Build a plan</a><a class="button" id="now-controls" href="/?view=remote&amp;standalone=1">Open telescope controls</a><a class="button" href="/imaging#images">Review sessions & images</a></nav>';
   $('connection-banner').after(now);now.after($('environment-standalone'));now.dataset.workspace='observatory';
   const environment=document.querySelector('.eq-environment');if(environment){const brief=node('p','small');brief.id='weather-brief';environment.querySelector('h3').after(brief);const info=node('details','weather-source-details');const location=node('p');location.id='weather-location';info.append(node('summary','','Provider, freshness & location'),location,$('eq-weather-status'));environment.append(info);}
-  for(const [selector,label,level]of [['.eq-capabilities','Detailed capabilities','advanced']])disclose(document.querySelector(selector),label,level);
+  for(const [selector,label]of [['.eq-capabilities','Detailed capabilities']])disclose(document.querySelector(selector),label);
   disclose(document.querySelector('.preview-panel'),'Illustrated scenario preview · not control telemetry');
   disclose(document.querySelector('.telescope-panel'),'Scenario readings · synthetic fixture');
   disclose(document.querySelector('.next-panel'),'Saved plan summary');
- }
- const density=node('a','presentation-link','Presentation: loading…');density.href='/settings#experience-title';document.querySelector('.shell-context-content')?.prepend(density);
- function levels(){
-  const level=window.OpenSeestarConfig?.experience_level||'beginner',rank={beginner:0,intermediate:1,advanced:2};
-  document.body.dataset.experience=level;density.textContent='Presentation: '+({beginner:'Beginner',intermediate:'Novice',advanced:'Expert'}[level]||'Beginner');
-  for(const details of disclosures)if(!Object.hasOwn(details.dataset,'deskTool'))details.open=rank[level]>=rank[details.dataset.detailLevel];
  }
  function route(){
   const view=taskView(),previous=document.body.dataset.task;document.body.dataset.task=view;
@@ -178,8 +173,8 @@ export function installTaskWorkspace(){
   for(const [element,views]of routePanels)if(element)element.hidden=!views.includes(view);
   if(path==='/imaging'){const results=document.querySelector('.imaging-results'),viewer=document.querySelector('.scientific-viewer');const inspector=$('library-scientific-inspector'),source=document.querySelector('.task-source');if(view==='images'){inspector.append(viewer);results.append(inspector);inspector.hidden=false;$('library-session-tools').prepend(source);}else{results.prepend(viewer);inspector.hidden=true;document.querySelector('.task-subnav').after(source);}}
   if(path==='/planner'||path==='/imaging'){
-   const title={explore:'Explore Sky',plan:'Planning Desk',capture:'Capture & Control',control:'Telescope controls',images:'Sessions & Images'}[view];
-   const h=main.querySelector('h1');if(h)h.textContent=title;
+   const title={explore:'Explore Sky',plan:'Mission Control',capture:'Capture & Control',control:'Telescope controls',images:'Sessions & Images'}[view];
+   const h=main.querySelector('h1');if(h)h.textContent=view==='plan'?'Planning Desk':title;
    document.title=title+' · Asterielle';
    if(path==='/imaging'){const heading=document.querySelector('.imaging-title');heading.querySelector('.eyebrow').textContent=view==='images'?'YOUR PRESERVED PHOTONS':'YOUR NEXT PHOTOGRAPH';heading.querySelector('div>p:not(.eyebrow)').textContent=view==='images'?'Browse saved sessions and exposures. Every original stays intact.':'Plan an exposure. Rehearse a session. Keep every original.';}
   }
@@ -190,5 +185,5 @@ export function installTaskWorkspace(){
   if(anchor){const dialog=anchor.closest('.desk-dialog');if(view==='plan'&&dialog&&!dialog.open)dialog.showModal();let p=anchor.parentElement;while(p&&p!==main){if(p.tagName==='DETAILS')p.open=true;p=p.parentElement;}}
   document.dispatchEvent(new Event('openseestar:imaging-mode'));
  }
- document.addEventListener('openseestar:settings',()=>{levels();route();});window.addEventListener('hashchange',route);levels();route();
+ document.addEventListener('openseestar:settings',route);window.addEventListener('hashchange',route);route();
 }

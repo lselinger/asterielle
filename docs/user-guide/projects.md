@@ -1,0 +1,23 @@
+# Photographic Projects
+
+[Knowledge Base](../index.md) · Alpha.3 candidate guide
+
+## What and why
+
+A project keeps a photographic objective and its pinned composition available across nightly plans.
+
+## How
+
+1. Choose the intended observatory mode before creating the project. For a Holodeck project, in Workbench choose **Navigate → Observe**, open the status strip and select **Observatory Mode → Enter Holodeck**. Return to Workbench. Save a single-field or mosaic composition in Picture Perfect. To open an existing one, choose **Navigate → Picture Perfect**, then select its name under **Saved compositions**. The library lists the latest revision of each composition. The chart heading identifies that revision. Within an open chart the **Saved compositions** selector lists compositions for the current target. To recall an older revision pinned to a project, choose **Workbench → Navigate → Projects**, select the project and choose **Open framing**. The heading identifies the project and its pinned **Saved · R** revision. For a new field, follow [Picture Perfect](picture-perfect.md). Choose **Projects → Create from saved composition**.
+2. In the project dialog enter a **Project name**. In the table enter positive **Requested minutes** for at least one field and filter, and choose its **Sub length**. Rows left at zero are omitted. If appropriate, check **Use the selected Personal FITS photograph as a reference**. A reference alone does not create an objective. Choose **Save project**. The project details show the composition revision, goals and remaining time. Continuing requires an active, unfinished project in the matching mode.
+3. To reopen a project, choose **Workbench → Navigate → Projects**, then select the project name. Choose **Continue project**, review remaining goals and existing visits, select the work for tonight and choose **Add selected unscheduled visits**. In Mission Control choose **SMART Optimize**, review the result and choose **Apply Optimization** if a proposal is available, then **Save schedule**. For manual allocation, follow [the panel allocation steps](../workflows/larger-regions.md). An ordinary visit to the same panel is not automatically linked to this project. Expand the visit list and check its project, panel and filter before proceeding. A composition revision such as **R2** identifies the pinned geometry. **Goals v1** identifies the project objective version.
+4. In Holodeck expand the acquisition visits for the intended panel, select the linked visit and choose **Observe visit in Holodeck**. In Observe, choose **Connect Simulator** if needed and wait for **Simulator connected**. Entering Holodeck alone does not connect it. Check the composition, panel and revision, then choose **Image Now**. After completion, choose **Workbench → Navigate → Projects**, select the project and choose **Refresh progress**. Use **Open framing** to recall the pinned geometry and **Observing sessions** to inspect the evidence.
+5. To use changed geometry, save a new revision of the same composition, open it and choose **Projects**, select the project and choose **Adopt the open revision**. In **Adopt saved revision**, enter positive **Requested minutes** for at least one field/filter objective, choose its **Sub length**, then choose **Save project**. The project details identify the new composition revision and objectives. Existing history remains pinned to its earlier revision and new objectives start with zero credit.
+
+![A Holodeck project continuation review. Choose objectives and add visits for scheduling.](../images/knowledge-base/continue.png)
+
+*A Holodeck project continuation review. Choose objectives and add visits for scheduling.*
+
+## What this makes possible
+
+Separate panel and filter goals make a multi-night intention easier to resume. Holodeck progress is simulated and kept separate from physical evidence. In this candidate only eligible, explicitly linked and finalized Holodeck receipts contribute simulated goal progress. Scheduled wall time and accepted exposure time are distinct from finalized project credit. Historical physical imports add zero goal credit. Physical project acquisition and credit remain unqualified.

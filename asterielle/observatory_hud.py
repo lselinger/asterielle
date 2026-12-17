@@ -35,9 +35,13 @@ class ObservatoryHUD:
         record = service._record(key) if key else {}
         connected, activity, warning, warning_link = 'Disconnected', None, None, None
         battery = arm = mount = tracking = camera = None
+        device_telemetry = {}
+        profile_id = None
         if record.get('source') == 'alpaca':
             session = service._session.view(key)
             fields = catalogue(service._inspector.view(record))['fields']
+            profile_id = key
+            device_telemetry = {name: fields[name] for name in ('camera:0/ccdtemperature', 'dew_heater') if name in fields}
             slewing = fresh(fields.get('telescope:0/slewing', {}))
             tracking = fresh(fields.get('telescope:0/tracking', {}))
             camera_state = fresh(fields.get('camera:0/camerastate', {}))
@@ -79,5 +83,5 @@ class ObservatoryHUD:
             self.previous = status
             message = ' · '.join(part for part in (connected, arm, activity or camera or mount, warning) if part)
             self.history.appendleft({'at':now.isoformat(), 'message':message, 'warning':warning is not None})
-        return dict(connection=connected, battery=battery, arm=arm, mount=mount, tracking=tracking,
+        return dict(connection=connected, battery=battery, device_telemetry=device_telemetry, telemetry_profile_id=profile_id, arm=arm, mount=mount, tracking=tracking,
                     camera=camera, activity=activity, warning=warning, warning_link=warning_link, history=list(self.history), operating_context=context)

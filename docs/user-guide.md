@@ -1,9 +1,12 @@
 # Explore Asterielle
 
+> For the Alpha.3 candidate, start with the [Knowledge Base](index.md). This page includes earlier release context and may describe older controls.
+
 Your observatory can be as individual as the sky you choose to explore. Start with the [Quick Start](quick-start.md), or explore without hardware using Simulator.
 
 ## Discover and plan
 [Explore Sky and Mission Control](convergence.md) covers photographic discovery, personal framing and the shared observing plan.
+[Picture Perfect](picture-perfect.md) covers interactive celestial framing and saved compositions.
 
 Explore Sky brings offline target browsing and credited reference imagery together. Mission Control stores your observing plans and uses bundled astronomical tables to calculate opportunities for the selected site. Follow That Star provides guided hand-off and progress. Scheduled windows are planning intent. [Nightfall planning guide](nightfall.md)
 

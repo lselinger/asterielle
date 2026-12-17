@@ -2,6 +2,30 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {formatDuration,readWindowIntent,saveWindowIntent,withPlanWrite} from '/planner-model.js';
 // Local-time resolution and solar geometry come exclusively from Python.
+// The server owns calculation slots across all pages and browser contexts.
+export async function requestVisibility(action,body,signal,onBusy=()=>{}) {
+  const delays=[1000,2000,4000,8000];
+  for(let attempt=0;;attempt++){
+    signal.throwIfAborted();
+    const response=await fetch('/api/visibility/v1/'+action,{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
+    const data=await response.json();
+    if(response.status===503&&data.code==='calculation_busy'&&attempt<delays.length){
+      onBusy();
+      await new Promise((resolve,reject)=>{
+        function abort(){clearTimeout(timer);reject(signal.reason);}
+        const timer=setTimeout(()=>{signal.removeEventListener('abort',abort);resolve();},delays[attempt]);
+        signal.addEventListener('abort',abort,{once:true});
+        if(signal.aborted)abort();
+      });
+      continue;
+    }
+    if(!response.ok)throw Error(data.error??'Local calculation unavailable');
+    if(data.source!=='calculated'||data.physical_control!==false)throw Error('Unexpected calculation source');
+    return data;
+  }
+}
+
 export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canSave=()=>true,queueAstronomy=job=>job()}) {
   const $=id=>document.getElementById(id);
   const eventNames={sunset:'Sunset',civil_dusk:'Civil dusk',nautical_dusk:'Nautical dusk',astronomical_dusk:'Astronomical dusk',astronomical_dawn:'Astronomical dawn',nautical_dawn:'Nautical dawn',civil_dawn:'Civil dawn',sunrise:'Sunrise'};
@@ -39,11 +63,6 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
   const key=()=>JSON.stringify([siteIdentity(),intent()]);
   const valid=()=>resolved!==null&&context===key();
   function windowMessage(text,error=false) {$('window-status').textContent=text;$('window-status').className=`small ${error?'warning':'muted'}`;}
-  async function request(action,body,signal) {
-    const response=await fetch(`/api/visibility/v1/${action}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal});
-    const data=await response.json();if(!response.ok)throw new Error(data.error??'Local calculation unavailable');
-    if(data.source!=='calculated'||data.physical_control!==false)throw new Error('Unexpected calculation source');return data;
-  }
   function labelTime(event) {const local=event.rounded_local??event.local;return local.slice(0,16).replace('T',' ')+' '+local.slice(-6);}
   function missingReason(name) {
     if(!solar)return 'Unavailable · no solar calculation';
@@ -86,10 +105,12 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
     $('night-timeline').append(svg,node('p','Local noon → following noon · orange: sunset/rise · blue: twilight','small muted'));
   }
   async function loadSolar(site,date) {
-    const submitted=JSON.stringify([site,date]),token=++solarToken;pendingSolar=new AbortController();const controller=pendingSolar;
+    const submitted=JSON.stringify([site,date]),token=++solarToken;pendingSolar?.abort();pendingSolar=new AbortController();const controller=pendingSolar;
     solar=null;renderSolar();$('refresh-solar').disabled=true;$('solar-status').textContent=`Calculating solar boundaries offline · ${site.timezone}…`;
     try{
-      const data=await queueAstronomy(()=>token===solarToken&&submitted===solarContext?request('solar',{site,date},controller.signal):null);if(!data)return;
+      const data=await queueAstronomy(()=>token===solarToken&&submitted===solarContext?requestVisibility('solar',{site,date},controller.signal,()=>{
+        if(token===solarToken)$('solar-status').textContent='Calculations are busy. Waiting to calculate solar boundaries…';
+      }):null);if(!data)return;
       if(token!==solarToken||submitted!==solarContext)return;
       solar=data;renderSolar();
       const absent=Object.entries(presetNames).filter(([name])=>!data.presets[name].available).map(([,label])=>label);
@@ -137,7 +158,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
     }
     let site;
     try{site=siteInput();}catch(error){
-      if(context!==key()){context=key();windowToken++;solarToken++;pendingWindow?.abort();clearTimeout(timer);resolved=null;solar=null;solarContext='';renderSolar();}
+      if(context!==key()){context=key();windowToken++;solarToken++;pendingWindow?.abort();pendingSolar?.abort();clearTimeout(timer);resolved=null;solar=null;solarContext='';renderSolar();}
       $('window-duration').value='Unavailable';windowMessage(error.message,true);$('refresh-solar').disabled=true;$('solar-status').textContent=error.message;return;
     }
     if(inputZone&&inputZone!==site.timezone){$('window-fold').value='';$('window-end-fold').value='';knownAmbiguity={start:false,end:false};}
@@ -154,7 +175,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
       timer=setTimeout(async()=>{
         pendingWindow=new AbortController();const controller=pendingWindow;
         try{
-          const data=await request('window',{site,window:intent()},controller.signal);
+          const data=await requestVisibility('window',{site,window:intent()},controller.signal);
           if(token!==windowToken||next!==key())return;
           resolved=data;const m=data.duration_minutes;knownAmbiguity=data.ambiguous;
           $('window-fold').parentElement.hidden=!data.ambiguous.start;$('window-end-fold').parentElement.hidden=!data.ambiguous.end;
@@ -182,6 +203,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
       $('window-next-day').value=String(w.end_next_day);$('window-fold').value=String(w.fold);$('window-end-fold').value=String(w.end_fold);sync();void persist(intent());onChange();
     });
     $('solar-detail').addEventListener('change',renderSolar);
+    window.addEventListener('pagehide',()=>{pendingSolar?.abort();pendingWindow?.abort();});
     $('refresh-solar').addEventListener('click',()=>{context='';solarContext='';sync();onChange();});
     sync();
   }

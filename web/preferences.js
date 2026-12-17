@@ -35,7 +35,7 @@ if($('theme-select')){
       document.body.dataset.versionMismatch='true';document.body.classList.remove('startup-pending');$('configuration-state').textContent='Asterielle was updated. Close and reopen Asterielle to finish the update. Your telescope does not need restarting.';throw new Error('application_version_mismatch');
     }
     document.body.classList.remove('startup-pending');
-    window.OpenSeestarConfig=config;document.body.dataset.experience=config?.experience_level||'beginner';
+    window.OpenSeestarConfig=config;
     installPlannerPresence(config,data.csrf_token);
     paint();document.dispatchEvent(new CustomEvent('openseestar:settings',{detail:config}));
   }catch(error){if(error.message!=='application_version_mismatch'){status='unavailable';paint();}document.body.classList.remove('startup-pending');}

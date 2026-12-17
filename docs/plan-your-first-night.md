@@ -1,5 +1,7 @@
 # Asterielle in Minutes · Plan Your First Observing Night
 
+> For the Alpha.3 candidate, start with the [Knowledge Base](index.md). This page includes earlier release context and may describe older controls.
+
 Open Asterielle and choose **Plan**. You can follow along in Holodeck without a telescope. The example below uses a simulated Saskatchewan prairie site and calculated positions for a December night.
 
 ![A five-target plan in the Mission Control Planning Desk](images/convergence-mission-control-night.webp)

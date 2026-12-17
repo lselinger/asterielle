@@ -44,7 +44,7 @@ export function paintEquipment(profile,motion,busy,elapsed,send){
     card.append(node('h3',group.name),node('p',`${group.device_type} ${group.number} · ${phases[group.link.phase]||group.link.phase} · ${ownership.text}`));
     const readings=group.telemetry.groups.find(g=>g.device_type===group.device_type&&g.number===group.number);
     const dl=node('dl'),unverified=[];dl.className='telemetry';
-    const summaries={camera:['connected','camerastate','ccdtemperature','cameraxsize','cameraysize','exposuremin','exposuremax'],focuser:['connected','position','temperature','ismoving'],filterwheel:['connected','position','names'],switch:['connected','maxswitch','getswitchname:0','getswitch:0','getswitchvalue:0','getswitchname:1','getswitch:1','getswitchvalue:1']};
+    const summaries={camera:['connected','camerastate','ccdtemperature','cameraxsize','cameraysize','exposuremin','exposuremax'],focuser:['connected','position','ismoving',...(profile.model_key==='s30-pro'?[]:['temperature'])],filterwheel:['connected','position','names'],switch:['connected','maxswitch','getswitchname:0','getswitch:0','getswitchvalue:0','getswitchname:1','getswitch:1','getswitchvalue:1']};
     for(const [property,reading] of Object.entries(readings?.properties||{})){
       if(!(summaries[group.device_type]||[]).includes(property))continue;
       const row=node('div'),age=reading.age_seconds===null?null:Math.floor(sampleAge(`${profile.id}/${group.device_type}:${group.number}/${property}`,reading.last_success?.received_at,reading.age_seconds)||0);

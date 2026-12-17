@@ -24,7 +24,7 @@
     <span>To install Pocket Observatory, open Chrome’s ⋮ menu and select Install app or Add to Home screen. On Safari, use Share → Add to Home Screen.</span>
     <button type="button" id="install-dismiss">Done</button>
   </section>
-  <div class="demo" id="demo-controls" hidden><b>Simulator</b><label>Scenario <select id="scenario"><option value="imaging">Imaging</option><option value="low-battery">Low battery</option><option value="idle">Idle</option><option value="stale">Reconnecting</option><option value="disconnected">Disconnected</option><option value="unsupported-camera">Unavailable camera</option></select></label><a href="/pocket">Real observatory</a></div>
+  <div class="demo" id="demo-controls" hidden><b>Holodeck</b><label>Scenario <select id="scenario"><option value="imaging">Imaging</option><option value="low-battery">Low battery</option><option value="idle">Idle</option><option value="stale">Reconnecting</option><option value="disconnected">Disconnected</option><option value="unsupported-camera">Unavailable camera</option></select></label><a href="/pocket">Real observatory</a></div>
   <nav id="notice" class="notice" aria-label="Telescope warning" hidden><span id="warning"></span><a id="warning-action" hidden>Check telescope</a></nav>
   <button id="pocket-night" type="button" aria-pressed="false">Night Vision</button>
   <div id="capture-heading">
@@ -48,8 +48,12 @@
     </article>
     <dl class="stats card" id="stats"></dl>
     <dl class="context card" id="context"></dl>
+    <section class="card activity" id="equipment-readings" hidden aria-labelledby="equipment-heading">
+      <header class="card-heading"><h2 id="equipment-heading">Equipment</h2></header>
+      <dl class="context"></dl>
+    </section>
     <div class="card storage-card" id="storage" aria-label="Storage capacity"></div>
-    <p id="idle-links" class="idle-links" hidden><a id="demo-link" href="/pocket?demo=1">Explore Simulator</a><a href="/observe">Observe</a></p>
+    <p id="idle-links" class="idle-links" hidden><a id="demo-link" href="/pocket?demo=1">Explore Holodeck</a><a href="/observe">Observe</a></p>
   </section>
   <section id="activity" class="card activity" hidden aria-labelledby="activity-title"><header class="card-heading"><h2 id="activity-title">Recent activity</h2></header><ol id="history"></ol></section>
   <div id="stop-bar" hidden><button id="stop" type="button" disabled>Stop Imaging</button><p id="stop-status" role="status"></p></div>

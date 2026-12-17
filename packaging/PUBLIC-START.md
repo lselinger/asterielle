@@ -1,6 +1,6 @@
 # Quick Start
 
-Asterielle runs locally on Linux. See [Cohesion release notes](docs/cohesion-release.md). Alpha.1.2.2 indoor qualification covered the Seestar S30 Pro in Alt/Az on firmware 9.75 (2975) and onboard Alpaca driver 1.3.4. Read the [Alpha.1.2 limits](docs/alpha-1.2.md) before moving equipment.
+Asterielle runs locally on Linux. See [Alpha.3 release notes](docs/alpha-3-release.md). Alpha.1.2.2 indoor qualification covered the Seestar S30 Pro in Alt/Az on firmware 9.75 (2975) and onboard Alpaca driver 1.3.4. Read the [Alpha.1.2 limits](docs/alpha-1.2.md) before moving equipment.
 
 ## Start Asterielle
 
@@ -18,7 +18,7 @@ Asterielle runs locally on Linux. See [Cohesion release notes](docs/cohesion-rel
 
 ## Explore without a telescope
 
-Choose **Try Simulator** on the welcome screen or **Observatory tools → Observatory Mode → Enter Simulator**. Open **First Virtual Night** in Observe. Select **Simulator active**, then choose **Exit Simulator** to restore your saved live context. [Illustrated Holodeck guide](docs/holodeck.md)
+Follow [Your first night with Asterielle](docs/getting-started/first-night.md) to configure your observatory and rehearse an observation in Holodeck. The guide explains how to finish and leave the simulator.
 
 ## Prepare and connect
 
@@ -27,9 +27,9 @@ Choose **Try Simulator** on the welcome screen or **Observatory tools → Observ
 
    ![First-run telescope setup in a clean browser profile](docs/images/cohesion-welcome.webp)
 
-   *First-run telescope setup in a clean profile. If you enter Simulator, **Exit Simulator** takes you back to your saved live observatory.*
+   *First-run telescope setup in a clean profile. For the current Holodeck workflow, see [Your first night with Asterielle](docs/getting-started/first-night.md).*
 
-5. **Set the observing site.** In **Settings**, open the local setup below **Network Access**. Enter an observatory name, choose **Continue**, then supply site name, latitude, longitude and timezone. Confirm the timezone, choose **Continue**, and select **Save local settings**. In Observe, **Use telescope’s saved location** is available if the telescope offers a location and the current site is missing.
+5. **Set the observing site.** Follow [Understanding your observatory](docs/getting-started/observatory.md) to set and save the observatory identity and observing site. In Observe, **Use telescope’s saved location** is available if the telescope offers a location and the current site is missing.
 
    ![Observing site step in Settings](docs/images/quick-site.png)
 
@@ -69,7 +69,7 @@ Search **Explore Sky** to discover an offline target, then choose **Add to Plan*
 ## Update, roll back, or remove
 
 1. Finish observing, stow and disconnect, then stop Asterielle. Keep the prior version and a backup of your profile.
-2. [Back up the exact browser workspace](docs/open-skies.md#back-up-and-restore-the-planner-workspace). Before launching the new release, preserve previous plan centres using the [Open Skies upgrade instructions](docs/open-skies.md#acquisition-centres-and-upgrade-behavior). Extract the new archive to a separate directory and run its **launch**. Keep the same profile and browser address so your saved settings and browser-local workspace remain available. Follow the [rollback procedure](docs/open-skies.md#back-up-and-restore-the-planner-workspace) if the older planner opens read-only.
+2. [Back up the exact browser workspace](docs/open-skies.md#back-up-and-restore-the-planner-workspace). Follow the [Open Skies upgrade instructions](docs/open-skies.md#acquisition-centres-and-upgrade-behavior) for your version. Alpha.2.1 to Alpha.3 uses the same catalogues, so launch Alpha.3 from a separate extraction without running the historical centre command. Keep the same profile and browser address so your saved settings and browser-local workspace remain available. Follow the [rollback procedure](docs/open-skies.md#back-up-and-restore-the-planner-workspace) if the older planner opens read-only.
 3. To remove Asterielle, stop it and remove its extracted folder. Settings and observations stay in the user profile or the storage you chose unless you separately remove them.
 
 See [LICENSE](LICENSE) and [notices and attribution](NOTICE.md).

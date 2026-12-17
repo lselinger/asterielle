@@ -1,5 +1,7 @@
 # Quick Start
 
+> For the Alpha.3 candidate, use the [first-night guide](getting-started/first-night.md). The installation section below remains useful. Later workflow controls on this page describe earlier releases.
+
 Asterielle runs locally on Linux. See [Convergence release notes](convergence-release.md) for what changed. Alpha.1.2.2 indoor qualification covered the Seestar S30 Pro in Alt/Az on firmware 9.75 (2975) and onboard Alpaca driver 1.3.4. Read the [Alpha.1.2 limits](alpha-1.2.md) before moving equipment.
 
 ## Start Asterielle
@@ -71,7 +73,7 @@ Open [Picture Studio](picture-studio.md) from a target's picture options to prep
 ## Update, roll back, or remove
 
 1. Finish observing, stow and disconnect, then stop Asterielle. Keep the prior version and a backup of your profile.
-2. Save the [pre-upgrade browser workspace snapshot](open-skies.md#back-up-and-restore-the-planner-workspace). Before launching the new release, preserve previous plan centres using the [Open Skies upgrade instructions](open-skies.md#acquisition-centres-and-upgrade-behavior). Extract the new archive to a separate directory and run its **launch**. Keep the same profile and browser address so your saved settings and browser-local workspace remain available. For rollback, [restore the original browser workspace](open-skies.md#back-up-and-restore-the-planner-workspace) if newer plan entries are incompatible with the previous version.
+2. Save the [pre-upgrade browser workspace snapshot](open-skies.md#back-up-and-restore-the-planner-workspace). Follow the [Open Skies upgrade instructions](open-skies.md#acquisition-centres-and-upgrade-behavior) for your version. Alpha.2.1 to Alpha.3 uses the same catalogues, so launch Alpha.3 from a separate extraction without running the historical centre command. Keep the same profile and browser address so your saved settings and browser-local workspace remain available. For rollback, [restore the original browser workspace](open-skies.md#back-up-and-restore-the-planner-workspace) if newer plan entries are incompatible with the previous version.
 3. To remove Asterielle, stop it and remove its extracted folder. Settings and observations stay in the user profile or the storage you chose unless you separately remove them.
 
 See [LICENSE](../LICENSE) and [notices and attribution](../NOTICE.md).

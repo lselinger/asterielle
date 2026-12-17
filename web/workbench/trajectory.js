@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {trajectoryPlot, observingMarker, sampleAltitude, planTargetStyles} from '/celestial-trajectory.js';
 import {altitudeShape as shape} from '/night-timeline.js';
-import {formatDuration,acquisitionTargetId,observingObjectives,acceptedVisits} from '/planner-model.js';
+import {formatDuration,acquisitionTargetId,observingDesignation,observingObjectives,acceptedVisits} from '/planner-model.js';
 
 const element=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
 
@@ -200,7 +200,7 @@ export function createTonightPlan(root, request, pictures, catalogueNames) {
     set(status,session.label);
     set(target,session.target?.name||'No verified active target');
     set(context,session.destination?'Commanded destination · position unverified':
-      activeId?activeId+(sim?' · Holodeck':''):'');
+      activeId?[observingDesignation(session.target),sim?'Holodeck':''].filter(Boolean).join(' · '):'');
     set(values[0],validCount(integration)?formatDuration(integration):'—');
     set(values[1],goal!==null?formatDuration(goal):'—');
     set(values[2],Number.isInteger(frames)&&frames>=0?String(frames):'—');
@@ -228,10 +228,11 @@ export function createTonightPlan(root, request, pictures, catalogueNames) {
     const style=planTargetStyles(objectives.map(group=>group.id));
     const name=item=>{
       const id=acquisitionTargetId(item),group=objectives.find(group=>group.id===id);
-      const title=names.get(id)||names.get(item.target_id)||catalogueNames.get(item.target_id)||item.target_id;
+      const title=names.get(id)||names.get(item.target_id)||catalogueNames.get(item.target_id)||
+        observingDesignation({id:item.target_id});
       return group?.visits.length>1?title+' · Visit '+(group.visits.indexOf(item)+1):title;
     };
-    if(activeId)names.set(activeId,session.target.name||activeId);
+    if(activeId)names.set(activeId,session.target.name||observingDesignation(session.target));
     const time=site?new Intl.DateTimeFormat('en',{timeZone:site.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):null;
     set(next,upcoming?'Next scheduled · '+name(upcoming.item)+' · '+time.format(upcoming.start):
       blocks.length?(Number.isFinite(clock)?'No upcoming scheduled window':'Schedule clock unavailable for this site'):'No saved acquisition windows');

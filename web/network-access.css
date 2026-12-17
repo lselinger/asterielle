@@ -9,3 +9,38 @@
 .network-access [type=file]{font:inherit;min-height:44px}.network-access button{min-height:44px;white-space:normal}
 #network-urls a,#network-browser-url{overflow-wrap:anywhere}
 @media(max-width:480px){.network-access{padding:1rem}.network-trust-guides{display:block}.network-access h3{font-size:1.05rem}}
+
+/* Settings keeps each form mounted while switching categories. */
+.settings-heading {display:flex;gap:1rem;align-items:center;justify-content:space-between;margin-block:.45rem 1.2rem}
+.settings-heading h1 {margin:0}
+.settings-heading p {margin:.25rem 0 0;color:var(--muted)}
+.settings-workspace {display:grid;grid-template-columns:minmax(11rem,14rem) minmax(0,1fr);gap:clamp(.75rem,2vw,1.5rem);align-items:start}
+.settings-categories {display:grid;gap:.25rem}
+.settings-categories a.app-action {justify-content:flex-start}
+.settings-categories a[aria-current] {box-shadow:inset 3px 0 var(--accent);font-weight:650}
+.settings-content {min-width:0}
+.settings-content :is(.settings-section,dialog) {padding:clamp(.85rem,2vw,1.5rem)}
+.settings-section {margin:0}
+.settings-section h2 {margin-top:0}
+.settings-section :is(input:not([type=checkbox]),select) {display:block;width:min(100%,27rem);margin-bottom:.8rem}
+.settings-section input[type=number] {max-width:11rem}
+.settings-section form > .app-action {margin-top:.45rem}
+.settings-section .check-label {margin-block:.55rem}
+.settings-section .settings-readbacks {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:.6rem;margin-block:1rem}
+.settings-readbacks > div {padding:.7rem .85rem;background:var(--surface);border:1px solid var(--border);border-radius:.5rem;min-width:0}
+.settings-readbacks h3,.settings-readbacks p {margin:.15rem 0;overflow-wrap:anywhere}
+.settings-coordinates {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.75rem;max-width:36rem}
+.settings-actions {display:flex;gap:.5rem;flex-wrap:wrap}
+.settings-content dialog {max-width:min(34rem,calc(100vw - 1.5rem))}
+#setup-review {white-space:pre-line}
+#setup-status:empty,#setup-review-error:empty,#network-review-error:empty,#security-operation:empty {display:none}
+.settings-app [hidden] {display:none!important}
+.settings-app .network-access details > summary {display:list-item}
+@media (max-width:850px) {
+  .settings-workspace {grid-template-columns:minmax(0,1fr)}
+  .settings-categories {display:flex;overflow:auto;scrollbar-width:thin;padding:.25rem}
+  .settings-categories .app-action {flex:none;min-height:44px}
+}
+@media (max-width:540px) {
+  .settings-heading {align-items:flex-start;flex-direction:column;gap:.6rem}
+}

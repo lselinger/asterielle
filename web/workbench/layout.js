@@ -11,9 +11,10 @@ TOOLS.equipment={title:'Equipment',icon:'⌖',minWidth:300,minHeight:264,maxWidt
 TOOLS.pulse={title:'Pulse',icon:'∿',href:'/pulse',minWidth:300,minHeight:252,maxWidth:1800,maxHeight:1000};
 TOOLS['live-camera']={title:'Live Camera',icon:'▣',minWidth:300,minHeight:480,maxWidth:1400,maxHeight:1000};
 TOOLS.trajectory={title:'Celestial Trajectory',icon:'⌁',minWidth:300,minHeight:264,maxWidth:1600,maxHeight:720};
-const optionalTools=['remote','catalogue','equipment','pulse','live-camera','trajectory'];
+TOOLS['photographic-project']={title:'Photographic Project',icon:'◇',minWidth:300,minHeight:312,maxWidth:920,maxHeight:720};
+const optionalTools=['remote','catalogue','equipment','pulse','live-camera','trajectory','photographic-project'];
 // The added built-in instrument takes its own slot. Existing viewer capacity stays intact.
-const MAX_TOOLS=23;
+const MAX_TOOLS=24;
 export const toolType=id=>/^preview-[a-z0-9-]{1,40}$/.test(id)?'preview':id;
 export const toolFor=id=>Object.hasOwn(TOOLS,toolType(id))?TOOLS[toolType(id)]:null;
 
@@ -81,7 +82,7 @@ export function settle(state,id,proposal,{fallback=state.widgets[id],radius=640,
 export function defaults(width=1200){
  const state={version:2,theme:'deep-space',compact:false,notes:'',widgets:{},order:Object.keys(TOOLS),status:{},viewers:{},maximized:{}};
  for(const [id,t]of Object.entries(TOOLS)){
-  const sizes={telescope:[360,384],weather:[528,552],targets:[384,432],preview:[600,456],plan:[360,360],notes:[336,336],remote:[528,696],'live-camera':[660,540],catalogue:[456,432],equipment:[360,336],pulse:[640,528],trajectory:[660,440]},[ideal,h]=sizes[id],w=Math.max(toolFor(id).minWidth,Math.min(ideal,width-48));
+  const sizes={telescope:[360,384],weather:[528,552],targets:[384,432],preview:[600,456],plan:[360,360],notes:[336,336],remote:[528,696],'live-camera':[660,540],catalogue:[456,432],equipment:[360,336],pulse:[640,528],trajectory:[660,440],'photographic-project':[384,408]},[ideal,h]=sizes[id],w=Math.max(toolFor(id).minWidth,Math.min(ideal,width-48));
   state.widgets[id]={x:0,y:0,width:w,height:h};state.status[id]='removed';if(id==='notes'||optionalTools.includes(id))continue;
   const candidates=[{x:0,y:0},...shown(state).flatMap(k=>{const r=state.widgets[k];return [{x:r.x+r.width+GAP,y:r.y},{x:0,y:r.y+r.height+GAP}];})].filter(r=>r.x+w<=Math.max(width,w));
   const position=candidates.sort((a,b)=>a.y-b.y||a.x-b.x).find(r=>validPosition(state,id,{...r,width:w,height:h}));
@@ -151,7 +152,7 @@ export function migrate(value,width=1200){
  if(value.version===2){
   for(const id of optionalTools)if(Array.isArray(value.order)&&!value.order.includes(id)){
    const {minWidth,minHeight}=TOOLS[id];
-   const [width,height]=id==='pulse'?[640,528]:[minWidth,minHeight];
+   const [width,height]=id==='pulse'?[640,528]:id==='photographic-project'?[384,408]:[minWidth,minHeight];
    value={...value,order:[...value.order,id],widgets:{...value.widgets,[id]:{x:0,y:0,width,height}},status:{...value.status,[id]:'removed'}};
   }
   return validate(value);

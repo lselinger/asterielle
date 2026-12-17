@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* Stage B/C presentation and browser-local intent. No device commands or authority. */
+import {rememberDisclosure} from '/observatory-preferences.js';
 import {guideState,guidePlan} from '/observatory-preferences.js';
 import {formatDuration,acquisitionTargetId,observingObjectives} from '/planner-model.js';
 import {installModelArt} from '/model-artwork.js';
@@ -48,12 +49,10 @@ export function installFirstLight(){
  const path=location.pathname;
  const pictureModule=path==='/'||path==='/imaging'?import('/target-pictures.js').then(m=>m.installTargetPictures()).catch(()=>null):null;
  const pictures={async present(target,host){const renderer=await pictureModule;if(renderer)return renderer.present(target,host);host.replaceChildren(node('p','small muted','Target images unavailable. Existing catalogue and plans remain usable.'));},async choose(target){const renderer=await pictureModule;renderer?.choose(target);}};
- const sections=[];
- function disclose(element,label,level='intermediate'){
-  if(!element)return null;const box=node('details','journey-details'),summary=node('summary','',label);box.dataset.detailLevel=level;element.before(box);box.append(summary,element);sections.push(box);return box;
+ function disclose(element,label,open=false){
+  if(!element)return null;const box=node('details','journey-details'),summary=node('summary','',label);element.before(box);box.append(summary,element);rememberDisclosure(box,path+label,open);return box;
  }
- function depth(){const rank={beginner:0,intermediate:1,advanced:2},level=window.OpenSeestarConfig?.experience_level||'beginner';for(const box of sections)box.open=rank[level]>=rank[box.dataset.detailLevel];}
- document.addEventListener('openseestar:settings',depth);
+
  if(path==='/'){
   const now=$('observatory-now'),environment=$('environment-standalone'),overview=node('div','home-overview');overview.dataset.workspace='observatory';now.before(overview);overview.append(now);
   const instrument=node('div','instrument-hero'),figure=node('figure','instrument-figure');figure.id='now-instrument';figure.dataset.model='unknown';
@@ -95,7 +94,7 @@ export function installFirstLight(){
   const change=node('button','','Choose a target');change.type='button';change.id='capture-change-target';
   const imageChoice=node('button','','Change image');imageChoice.type='button';imageChoice.hidden=true;
   copy.append(source,name,designation,change,imageChoice);context.append(art,copy);form.before(context);
-  const choose=disclose(targetPanel,'Choose a different target','beginner');
+  const choose=disclose(targetPanel,'Choose a different target',true);
   const params=new URLSearchParams(location.search);
   if(params.has('target')||params.has('entry'))choose.open=false;
   change.onclick=()=>{choose.open=true;$('imaging-target-search').focus();};
@@ -117,7 +116,7 @@ export function installFirstLight(){
   disclose(cameraGroup,'Camera & observing mode');
   // Source selection remains visible in the shared subnavigation for other
   // workspaces. Its explanatory prose is contextual, not another full-width row.
-  disclose($('imaging-source-note'),'About this camera source','advanced');
+  disclose($('imaging-source-note'),'About this camera source');
   const reviewArea=node('div','capture-review-tools');form.append(reviewArea);
   reviewArea.append($('imaging-review'),$('imaging-review-result'),$('imaging-simulation-controls'),$('imaging-hardware-controls'));
   // Readiness is the next task, not an expert-only capability detail.
@@ -178,5 +177,4 @@ export function installFirstLight(){
   const cameraBrief=node('p','small capture-camera-brief');cameraBrief.id='capture-camera-brief';context.after(cameraBrief);
   const observer=new MutationObserver(()=>{cameraBrief.textContent=$('imaging-camera-state').textContent;});observer.observe($('imaging-camera-state'),{childList:true,subtree:true,characterData:true});cameraBrief.textContent=$('imaging-camera-state').textContent;
  }
- depth();
 }

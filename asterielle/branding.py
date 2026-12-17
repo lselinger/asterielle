@@ -15,7 +15,7 @@ TAGLINE = 'Beyond Light & Sky'
 DESCRIPTION = 'Open Observatory & Telescope Control'
 PHILOSOPHY = 'Unpack. Launch. Observe.'
 MAINTAINER = 'Lonny Selinger'
-MILESTONE = 'v0.1.0-alpha.2.1'
+MILESTONE = 'v0.1.0-alpha.3'
 
 
 @lru_cache(maxsize=1)
