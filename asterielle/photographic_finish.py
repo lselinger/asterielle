@@ -228,14 +228,16 @@ def area_average(plane, valid, size, support):
     return average
 
 
-def reduced(raster, box, noise, check, **sampling):
+def reduced(raster, box, noise, check, *, measured=None, **sampling):
     rgb, detail, masks = [], [], []
     for _, pixels, valid, texture, size, support in reduced_stripes(raster, box, noise, check, **sampling):
-        rgb.append(area_average(pixels, valid, size, support))
+        if measured is None:
+            rgb.append(area_average(pixels, valid, size, support))
+            masks.append(support >= .995)
         if texture is not None:
             detail.append(area_average(texture, valid, size, support))
-        masks.append(support >= .995)
-    return np.concatenate(rgb), np.concatenate(detail) if detail else None, np.concatenate(masks)
+    image, valid = measured if measured is not None else (np.concatenate(rgb), np.concatenate(masks))
+    return image, np.concatenate(detail) if detail else None, valid
 
 
 def prepare(raster, clean_edges, check=lambda: None, *, adaptive=True):
@@ -243,7 +245,7 @@ def prepare(raster, clean_edges, check=lambda: None, *, adaptive=True):
     rgb, _, valid = reduced(raster, box, 2., check, measure_only=True)
     floor, white, noise = sky_levels(rgb, valid)
     if not adaptive:
-        rgb, detail, valid = reduced(raster, box, noise, check)
+        _, detail, _ = reduced(raster, box, noise, check, measured=(rgb, valid))
         return Prepared(box, floor, white, noise, rgb, valid, detail)
 
     check()
@@ -253,7 +255,7 @@ def prepare(raster, clean_edges, check=lambda: None, *, adaptive=True):
         corrected = rgb - tilt.offset(0, rgb.shape[:2], rgb.shape[:2])
         corrected_floor, corrected_white, _ = sky_levels(corrected, valid)
     sensor_noise = enhancement.native_noise(raster, box)
-    rgb, detail, valid = reduced(raster, box, sensor_noise, check, adaptive=True)
+    _, detail, _ = reduced(raster, box, sensor_noise, check, measured=(rgb, valid), adaptive=True)
     return Prepared(box, floor, white, noise, rgb, valid, detail, tilt=tilt,
                     corrected_floor=corrected_floor, corrected_white=corrected_white,
                     native_noise=sensor_noise)

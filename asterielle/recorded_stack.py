@@ -330,7 +330,7 @@ class Stack:
                 metrics['relative_sky_offset_adu'] = offset.tolist() if measured else None
             self.registrations.append((exposure.path, identity, transform, offset))
         stage('Integrating exposure')
-        np.add(self.total, pixels, out=self.total, where=valid[:, :, None])
+        cv2.accumulate(pixels, self.total, mask=valid.view(np.uint8))
         self.coverage += valid
         self.accepted += 1
         if self.integration is not None:

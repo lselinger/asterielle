@@ -109,22 +109,30 @@ def native_noise(raster, box):
 
 def texture(rgb, valid, noise):
     """Split local residuals into restrained luma and stronger chroma smoothing."""
-    blurred = cv2.GaussianBlur(rgb, (9, 9), 1.38)
-    delta = rgb - blurred
-    luma = delta @ LUMA
+    residual = cv2.GaussianBlur(rgb, (9, 9), 1.38)
+    np.subtract(rgb, residual, out=residual)
+    luma = residual @ LUMA
     edge = np.abs(luma) / (3.5 * noise)
     gentle = 1. / (1. + edge * edge)
-    chroma = delta - luma[..., None]
-    colour_edge = np.max(np.abs(chroma), axis=2) / (8. * noise)
+    np.subtract(residual, luma[..., None], out=residual)
+    red, green, blue = np.moveaxis(residual, -1, 0)
+    colour_edge = np.maximum(np.abs(red), np.abs(green))
+    np.maximum(colour_edge, np.abs(blue), out=colour_edge)
+    colour_edge /= 8. * noise
+    np.square(colour_edge, out=colour_edge)
+    colour_edge += 1.
     support = cv2.erode(valid.astype(np.uint8), np.ones((9, 9), np.uint8))
-    return ((1.30 * luma[..., None] + 2.72 * chroma / (1 + colour_edge[..., None]**2))
-            * (gentle * support)[..., None])
-
+    residual *= 2.72
+    residual /= colour_edge[..., None]
+    residual += (1.30 * luma)[..., None]
+    residual *= (gentle * support)[..., None]
+    return residual
 
 def render(signal, valid, floor, white, noise, settings):
     """Smooth toe, protected highlights and signal-dependent chroma restraint."""
     balance = np.array((1. + .17 * settings.warmth, 1., 1. - .17 * settings.warmth), np.float32)
-    rgb = (signal - floor) * balance
+    rgb = signal - floor
+    rgb *= balance
     luma = rgb @ LUMA
     exposure = max(.01, .72 * white)
     lift = 5.6 * settings.contrast
@@ -139,18 +147,29 @@ def render(signal, valid, floor, white, noise, settings):
     value = np.minimum(mixed, knee) - shoulder * np.expm1(-np.maximum(mixed - knee, 0.) / shoulder)
     # Estimate colour from the measured RGB differences. Dark neutral areas
     # and very bright cores receive less saturation than midtone signal.
-    chroma = rgb - luma[..., None]
+    np.subtract(rgb, luma[..., None], out=rgb)
     signal_strength = np.maximum(luma, 0.)
     low = signal_strength / (signal_strength + 3.3 * noise + .014 * exposure)
     high = np.clip((value - .34) / .54, 0., 1.)
     high = 1. - .68 * high * high * (3. - 2. * high)
     gain = settings.saturation * low * high * value
     denom = np.maximum(signal_strength, 4.5 * noise + .019 * exposure)
-    chroma *= (gain / denom)[..., None]
-    upper = np.maximum(1e-6, np.max(chroma, axis=2))
-    lower = np.maximum(1e-6, -np.min(chroma, axis=2))
+    rgb *= (gain / denom)[..., None]
+    red, green, blue = np.moveaxis(rgb, -1, 0)
+    upper, lower = np.maximum(red, green), np.minimum(red, green)
+    np.maximum(upper, blue, out=upper)
+    np.minimum(lower, blue, out=lower)
+    np.maximum(upper, 1e-6, out=upper)
+    np.negative(lower, out=lower)
+    np.maximum(lower, 1e-6, out=lower)
     scale = np.minimum(1., np.minimum(np.maximum(.96 - value, 0.) / upper, value / lower))
-    output = np.uint8(np.clip((.033 + .967 * (value[..., None] + chroma * scale[..., None]))
-                              * 255 + .5, 0, 255))
+    rgb *= scale[..., None]
+    rgb += value[..., None]
+    rgb *= .967
+    rgb += .033
+    rgb *= 255
+    rgb += .5
+    np.clip(rgb, 0, 255, out=rgb)
+    output = rgb.astype(np.uint8)
     output[~valid] = (13, 18, 26)
     return output

@@ -91,23 +91,28 @@ class BrightTail:
         for tile in self.tiles():
             color = np.subtract(pixels[tile], offset, dtype=np.float32)
             present = valid[tile]
-            np.add(self.total[tile], color, out=self.total[tile], where=present[..., None])
+            # The validity mask is shared across RGB. View the boolean bytes
+            # as OpenCV's native masks and keep the existing summation order.
+            mask = present.view(np.uint8)
+            cv2.accumulate(color, self.total[tile], mask=mask)
             relative = luminance(color) - self.center[tile]
-            np.add(self.squares[tile], relative * relative, out=self.squares[tile], where=present)
-            np.add(self.moments[tile], relative, out=self.moments[tile], where=present)
+            # Keep the float32 square rounded before adding to its moment.
+            cv2.accumulate(relative * relative, self.squares[tile], mask=mask)
+            cv2.accumulate(relative, self.moments[tile], mask=mask)
             best, next_best = self.level[:, tile]
             best_rgb, next_rgb = self.samples[:, tile]
             best_id, next_id = self.ids[:, tile]
             higher = present & (relative > best)
             runner = present & ~higher & (relative > next_best)
-            np.copyto(next_best, best, where=higher)
-            np.copyto(next_rgb, best_rgb, where=higher[..., None])
+            first, second = higher.view(np.uint8), runner.view(np.uint8)
+            cv2.copyTo(best, first, next_best)
+            cv2.copyTo(best_rgb, first, next_rgb)
             np.copyto(next_id, best_id, where=higher)
-            for level, rgb, ids, mask in ((best, best_rgb, best_id, higher),
-                                         (next_best, next_rgb, next_id, runner)):
-                np.copyto(level, relative, where=mask)
-                np.copyto(rgb, color, where=mask[..., None])
-                np.copyto(ids, index, where=mask)
+            for level, rgb, ids, mask, selected in ((best, best_rgb, best_id, first, higher),
+                                                   (next_best, next_rgb, next_id, second, runner)):
+                cv2.copyTo(relative, mask, level)
+                cv2.copyTo(color, mask, rgb)
+                np.copyto(ids, index, where=selected)
 
     def finish(self, count):
         rejected = np.zeros(self.shape, np.uint8)

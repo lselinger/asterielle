@@ -67,3 +67,58 @@ class SignalFidelity(TestCase):
         self.assertEqual(1, frames.sum())
         self.assertEqual(1, rejected[2, 3])
         self.assertEqual(257, accumulator.coverage[2, 3])
+
+    def test_native_mask_updates_match_the_sequential_float32_reference(self):
+        from asterielle.robust_integration import high_tail, luminance
+
+        rng = np.random.default_rng(73)
+        shape = (135, 33)
+        count = 15
+        baseline = rng.uniform(200, 600, (*shape, 3)).astype(np.float32)
+        inputs = np.stack([baseline + rng.normal(0, 3, baseline.shape).astype(np.float32)
+                           for _ in range(count)])
+        inputs[3, 21:27, 6:20] += 1600
+        inputs[8, 127:132, 13:17] += 800
+        inputs[10, 127:132, 13:17] = inputs[8, 127:132, 13:17]
+        valid = rng.random((count, *shape)) > .12
+        valid[:, :3, :3] = False
+        offsets = rng.normal(0, .35, (count, 3)).astype(np.float32)
+        offsets[10] = offsets[8]
+        coverage = valid.sum(axis=0, dtype=np.int32)
+        accumulator = BrightTail(baseline, coverage, count)
+        center = luminance(baseline)
+        totals = np.zeros(baseline.shape, np.float64)
+        moments = np.zeros(shape, np.float32)
+        squares = np.zeros(shape, np.float32)
+        scores = []
+        colors = []
+        for i, (pixels, support, offset) in enumerate(zip(inputs, valid, offsets, strict=True)):
+            accumulator.add(pixels, support, offset, i)
+            color = np.subtract(pixels, offset, dtype=np.float32)
+            residual = luminance(color) - center
+            np.add(totals, color, where=support[..., None], out=totals)
+            np.add(moments, residual, where=support, out=moments)
+            np.add(squares, residual * residual, where=support, out=squares)
+            scores.append(np.where(support, residual, -np.inf))
+            colors.append(color)
+        scores = np.stack(scores)
+        by_index = np.argsort(-scores, axis=0, kind='stable')[:2]
+        ordered = np.take_along_axis(scores, by_index, axis=0)
+        np.testing.assert_array_equal(accumulator.moments, moments)
+        np.testing.assert_array_equal(accumulator.squares, squares)
+        np.testing.assert_array_equal(accumulator.level, ordered)
+        keep = np.isfinite(ordered)
+        np.testing.assert_array_equal(accumulator.ids[keep], by_index[keep])
+        masks = high_tail(coverage, moments.astype(np.float64), squares.astype(np.float64),
+                          *ordered, accumulator.structure)
+        per_frame = np.zeros(count, np.int64)
+        yy, xx = np.indices(shape)
+        for ids, mask in zip(by_index, masks, strict=True):
+            totals[mask] -= np.array(colors)[ids[mask], yy[mask], xx[mask]]
+            per_frame += np.bincount(ids[mask], minlength=count)
+        discarded, counts = accumulator.finish(count)
+        matches = masks[0].astype(np.uint8) + masks[1]
+        np.testing.assert_array_equal(discarded, matches)
+        np.testing.assert_array_equal(counts, per_frame)
+        np.testing.assert_array_equal(accumulator.coverage, coverage - matches)
+        np.testing.assert_array_equal(accumulator.total, totals)
