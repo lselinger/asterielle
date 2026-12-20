@@ -1,0 +1,69 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Detector decoding, measured frame health and rejection provenance."""
+from types import SimpleNamespace
+from unittest import TestCase
+
+import cv2
+import numpy as np
+
+from asterielle.exposure_quality import Transparency
+from asterielle.recorded_stack import BAYER, _unsigned_image, bayer_pattern, stars
+from asterielle.robust_integration import BrightTail
+
+
+class SignalFidelity(TestCase):
+    def test_measured_attenuation_remains_relative_to_the_first_frame(self):
+        y, x = np.mgrid[:350, :350]
+        centers = np.array([(a, b) for a in range(30, 321, 55) for b in range(30, 321, 55)],
+                           dtype=np.float32)
+        signal = np.zeros(x.shape)
+        for cx, cy in centers:
+            signal += 4000 * np.exp(-((x-cx)**2 + (y-cy)**2)/5.)
+        original = np.uint16(1000 + signal)
+        newer = np.uint16(1800 + .4*signal)
+        photometry = Transparency(original, centers)
+        finding, excluded = photometry.assess(newer, centers, centers, 1800.)
+        self.assertAlmostEqual(.4, finding['relative_stellar_flux'], places=2)
+        self.assertEqual(len(centers), finding['photometry_stars'])
+        self.assertFalse(excluded)
+        self.assertNotIn('transparency_vs_recent', finding)
+        normal, _ = photometry.assess(original, centers, centers, 1000.)
+        for _ in range(6):
+            photometry.record(normal, 1000.)
+        flagged, excluded = photometry.assess(newer, centers, centers, 1800.)
+        self.assertTrue(excluded)
+        self.assertAlmostEqual(.4, flagged['transparency_vs_recent'], places=2)
+        _, metrics = stars(original)
+        self.assertLess(metrics['stellar_eccentricity'], .01)
+
+    def test_unsigned_decode_preserves_every_16_bit_code(self):
+        signed = np.arange(-32768, 32768, dtype='>i2').reshape(256, 256)
+        hdu = SimpleNamespace(header=dict(NAXIS=2, NAXIS1=256, NAXIS2=256, BITPIX=16, BZERO=32768),
+                              data=signed, size=signed.size)
+        np.testing.assert_array_equal(_unsigned_image(hdu).ravel(), np.arange(65536, dtype=np.uint16))
+        self.assertEqual(-32768, signed[0, 0])
+
+    def test_cfa_planes_keep_the_declared_colour_order(self):
+        levels = dict(R=1800, G=1000, B=520)
+        for pattern in BAYER:
+            header = dict(BAYERPAT=pattern, ORIGSRC='ARCHIVED', XBAYROFF=1, YBAYROFF=0)
+            effective = bayer_pattern(header)
+            self.assertEqual(pattern[1]+pattern[0]+pattern[3]+pattern[2], effective)
+            tile = np.array([levels[c] for c in effective], dtype=np.uint16).reshape(2, 2)
+            color = cv2.demosaicing(np.tile(tile, (8, 8)), BAYER[effective])
+            np.testing.assert_array_equal(color[7, 7], [1800, 1000, 520])
+
+    def test_rejection_tracks_exposure_indices_beyond_one_byte(self):
+        baseline = np.full((5, 6, 3), 500, np.float32)
+        support = np.full((5, 6), 258, np.int32)
+        accumulator = BrightTail(baseline, support, 258)
+        for index in range(258):
+            image = baseline.copy()
+            if index == 257:
+                image[2, 3] = 4500
+            accumulator.add(image, support > 0, np.zeros(3, np.float32), index)
+        rejected, frames = accumulator.finish(258)
+        self.assertEqual(1, frames[-1])
+        self.assertEqual(1, frames.sum())
+        self.assertEqual(1, rejected[2, 3])
+        self.assertEqual(257, accumulator.coverage[2, 3])

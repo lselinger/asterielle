@@ -43,7 +43,7 @@ def stars(green):
     safe = (x >= 10) & (y >= 10) & (x < green.shape[1] - 10) & (y < green.shape[0] - 10)
     x, y = x[safe], y[safe]
     candidates = np.argsort(contrast[y, x], kind='stable')[::-1][:500]
-    centers, widths = [], []
+    centers, widths, eccentricities = [], [], []
     grid_y, grid_x = np.mgrid[-5:6, -5:6]
     for index in candidates:
         a, b = x[index], y[index]
@@ -64,11 +64,13 @@ def stars(green):
             continue
         centers.append((a + dx, b + dy))
         widths.append(2.355 * np.sqrt((vx + vy) / 2))
+        eccentricities.append(np.sqrt(1 - spread[0] / spread[1]))
         if len(centers) == MAX_STARS:
             break
     metrics = {'stars': len(centers), 'background_adu': float(np.median(green[::11, ::11]))}
     if len(widths) >= MIN_STARS:
         metrics['fwhm_px'] = float(np.median(widths))
+        metrics['stellar_eccentricity'] = float(np.median(eccentricities))
     return np.asarray(centers, dtype=np.float32).reshape(-1, 2), metrics
 
 
@@ -151,7 +153,9 @@ def _unsigned_image(hdu):
     if data is None or data.shape != (header['NAXIS2'], header['NAXIS1']):
         raise UnusableFrame('Missing or incomplete FITS pixels.')
     # The unsigned physical values are the signed storage values plus BZERO.
-    return np.add(data, 32768, dtype=np.int32).astype(np.uint16)
+    unsigned = data.astype(np.uint16)
+    np.bitwise_xor(unsigned, np.uint16(0x8000), out=unsigned)
+    return unsigned
 
 
 def common_display_region(coverage, count):
@@ -289,7 +293,7 @@ class Stack:
             self.reference = points
             self.reference_time = exposure.observed
             self.first_command = exposure.commanded_at
-            if self.reject_clouds:
+            if self.reject_clouds or self.registrations is not None:
                 self.transparency = exposure_quality.Transparency(green, points)
             self.total = np.zeros(rgb.shape, np.float64)
             self.coverage = np.zeros((height, width), np.int32)
@@ -309,9 +313,10 @@ class Stack:
                 current, reference = _match(points, self.reference, transform, 2)
                 details, obscured = self.transparency.assess(green, current, reference, quality_background)
                 metrics.update(details)
-                if obscured:
-                    raise UnusableFrame(exposure_quality.CLOUD_REASON)
-                self.transparency.record(details, quality_background)
+                if self.reject_clouds:
+                    if obscured:
+                        raise UnusableFrame(exposure_quality.CLOUD_REASON)
+                    self.transparency.record(details, quality_background)
             pixels = self.registered_color(rgb, transform)
             self.transform = transform
         del green

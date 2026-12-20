@@ -32,3 +32,8 @@ See [release notes and limits](alpha-release.md) for authorization and safety co
 After a sky capture or replay finishes, open **Session → Verify sky pointing → Check saved exposure**. A native telephoto light can supply the approximate search position from its FITS header. Enter a fixed catalogue ID such as NGC6543 for a camera field without that header. Asterielle checks the first accepted exposure against the bundled HYG v4.1 J2000 catalogue. It reports the measured centre, separation from the search position, matched stars and residual. This check reads existing pixels and never commands a mount.
 
 The local solver searches within two degrees of the hint at the S30 Pro telephoto scale. Bright-star pairs propose positions in both image orientations. Mutually matching stars must span the sensor, pass an independent held-out fit and agree with the measured optical scale. Crowded, ambiguous, sparse or off-target fields can remain unverified. An encoder position alone never satisfies this check.
+
+
+### Inspecting a frame journal
+
+An integration's `frames.jsonl` lists the accepted exposures and the reason for each rejected exposure. The astronomical stack records green-channel background, stellar width and median stellar eccentricity when the frame contains enough measured stars. With enough matched stars for aperture photometry, it also records a green-channel flux ratio to the first accepted frame and the number of stars used. The ratio describes this session's relative signal. A low value can have several causes, including variable illumination, focus and cloud. The configured frame checks determine acceptance. The original exposures remain available.

@@ -71,7 +71,7 @@ def high_tail(count, total, squares, highest, second, structure):
 class BrightTail:
     """Keep moments and the top two measured RGB samples, never a frame cube."""
 
-    def __init__(self, baseline, coverage):
+    def __init__(self, baseline, coverage, frame_count):
         self.coverage = coverage.copy()
         self.shape = coverage.shape
         self.center = luminance(baseline)
@@ -81,7 +81,7 @@ class BrightTail:
         self.moments = np.zeros(self.shape, np.float32)
         self.level = np.full((2, *self.shape), -np.inf, np.float32)
         self.samples = np.empty((2, *self.shape, 3), np.float32)
-        self.ids = np.zeros((2, *self.shape), np.int32)
+        self.ids = np.zeros((2, *self.shape), np.min_scalar_type(frame_count - 1))
 
     def tiles(self):
         for start in range(0, self.shape[0], TILE_ROWS):
@@ -120,7 +120,7 @@ class BrightTail:
                 np.subtract(self.total[tile], colors, out=self.total[tile], where=mask[..., None])
                 self.coverage[tile] -= mask
                 rejected[tile] += mask
-                frames += np.bincount(ids[mask], minlength=count)
+                frames += np.bincount(ids[mask].astype(np.intp), minlength=count)
         return rejected, frames
 
 
@@ -130,7 +130,7 @@ def refine(stack, stopped, progress):
     before = int(stack.coverage.sum())
     baseline = np.zeros(stack.total.shape, np.float32)
     np.divide(stack.total, stack.coverage[..., None], out=baseline, where=stack.coverage[..., None] > 0)
-    accumulator = BrightTail(baseline, stack.coverage)
+    accumulator = BrightTail(baseline, stack.coverage, stack.accepted)
     del baseline
     for index, (path, identity, transform, offset) in enumerate(stack.registrations):
         if stopped():
