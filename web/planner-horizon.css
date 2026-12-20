@@ -6,3 +6,52 @@ body.app-shell .target-card>.target-visibility{grid-column:1/-1;grid-row:4;min-w
 .observation-record{border-top:1px solid var(--border);padding:12px 0}.observation-record p{margin:4px 0}.observation-open{min-height:44px;max-width:100%;white-space:normal;overflow-wrap:anywhere}.observation-unlocated h3{font-size:1rem}.observation-record summary{cursor:pointer;min-height:36px;padding:6px 0}.observation-legend{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;list-style:none;padding:0;font-size:12px}.observation-legend li{padding-left:8px;border-left:2px solid var(--muted)}.observation-state-observed strong{color:var(--accent)}.observation-state-obstructed strong{color:var(--warn)}.observation-state-clear strong{color:var(--good)}.observation-dome .small{overflow-wrap:anywhere}
 @media(max-width:400px){.observation-legend{grid-template-columns:1fr}}
 .survey-controls{border-top:1px solid var(--border);margin-top:12px;padding-top:12px;min-width:0}.survey-controls>div{display:flex;flex-wrap:wrap;gap:8px}.survey-controls button{min-height:44px;max-width:100%;white-space:normal}.survey-controls progress{width:100%;max-width:100%}.survey-controls li{overflow-wrap:anywhere;font-size:.85rem;margin-block:8px}
+
+.survey-layout{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:1rem}
+.survey-layout section{min-width:0}
+.survey-layout input,.survey-layout select{width:100%;max-width:100%;box-sizing:border-box}
+.survey-layout canvas,.survey-layout img{width:100%;height:auto;max-height:420px;object-fit:contain;border-radius:.5rem}
+.clear-horizon .check-label input{min-height:auto}
+
+.survey-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: .65rem;
+  margin-block: .6rem;
+}
+.survey-grid[hidden] { display: none; }
+#survey-canvases { grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); }
+#survey-canvases canvas { width: 100%; height: auto; background: #101827; }
+#survey-assistance textarea { width: 100%; }
+#survey-assistance input[type=number] { width: 8rem; }
+
+#survey-grid input { display: block; }
+
+.survey-primary { margin-block: 1rem; }
+#sky-dome-dialog { width: min(95%, 55rem); }
+#sky-dome-dialog > :not(.desk-dialog-bar) { margin-inline: 1rem; }
+.sky-dome-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem .75rem; }
+.sky-dome-controls label { max-width: 100%; }
+.sky-dome-controls input[type=number] { width: 5.2rem; }
+#sky-dome-canvas {
+  display: block;
+  box-sizing: border-box;
+  width: calc(100% - 2rem);
+  height: clamp(17rem, 51vh, 32rem);
+  border: 1px solid var(--border);
+  border-radius: .8rem;
+  background: linear-gradient(150deg, #151b34, #090e1b);
+  touch-action: none;
+  cursor: grab;
+}
+#sky-dome-canvas:active { cursor: grabbing; }
+#sky-dome-stats { display:flex; flex-wrap:wrap; gap:.45rem .8rem; margin-block: .6rem; }
+#sky-dome-stats span { border-left: .35rem solid #797fa5; padding-left:.45rem; }
+#sky-dome-stats [data-state=clear] { border-color:#389e89; }
+#sky-dome-stats [data-state=obstructed] { border-color:#ad594d; }
+#sky-dome-stats [data-state=uncertain] { border-color:#a18352; }
+#sky-dome-stats p { flex:1 0 100%; margin:0; }
+#sky-dome-time-row { display:block; margin-block:.7rem; }
+#sky-dome-time { display:block;width:100%; }
+#sky-dome-readout ul { margin-block:.5rem; }
+#sky-dome-dialog :focus-visible { outline:2px solid var(--accent);outline-offset:3px; }

@@ -242,3 +242,20 @@ class Pulse:
             return fields
         finally:
             telescope.lock.release()
+
+
+def weather_opportunity(settings, environment):
+    """Read the configured site's cached, categorical forecast without network access."""
+    from .weather_preferences import WeatherPreferences
+    from .observatory_context import ObservatoryContext
+
+    config, _ = settings.read()
+    site = next((s for s in config['sites'] if s['id']==config['active_site_id']), None)
+    mode = ObservatoryContext.read_saved(settings.directory)['mode']
+    if mode!='live' or site is None or environment is None:
+        return dict(state='unavailable',site=None,timezone=None,slots=[],expires_at=None)
+    preferences = WeatherPreferences(settings.directory).preferences(site)
+    forecast = environment.outlook(site,preferences['limits'])
+    return dict(state=forecast['forecast_state'],site=site['name'],timezone=site['timezone'],
+                slots=forecast['slots'],expires_at=forecast['expires_at'],
+                received_at=forecast['received_at'],source=forecast['source'],revision=forecast['revision'], **preferences)

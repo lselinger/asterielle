@@ -68,6 +68,7 @@ class SessionEngine:
         self.pace=pace or (lambda duration:min(2,max(.2,duration/10)))
         self.captures=CaptureStore(directory)
         self.integration=None;self.integration_key=None
+        self.preview_product = None
         from .storage import area_fd
         self.fd=area_fd(directory,'imaging_sessions',create=True)
         try:
@@ -89,6 +90,11 @@ class SessionEngine:
                     from .device_registry import _unique
                     value=json.loads(self._read(name,262144),object_pairs_hook=_unique)
                     self._validate(value,name[:-5],directory=self.directory)
+                    try:
+                        self._recover_product(value)
+                    except (ValueError, OSError, TypeError):
+                        self.recovery_errors += 1
+                        value['processing_error'] = 'An interrupted product needs review. Existing files and the previous stack were retained.'
                     recovered=value['state'] in LIVE
                     if value['state'] in LIVE:
                         value.update(state='interrupted',phase='idle',error='Backend interrupted. No capture was replayed; review unknown frames before continuing.')
@@ -119,8 +125,8 @@ class SessionEngine:
             return data
         finally:os.close(fd)
 
-    def _write(self,name,data,*,replace=False):
-        temporary='.'+uuid4().hex+'.pending'
+    def _write(self,name,data,*,replace=False,temporary=None):
+        temporary = temporary or '.'+uuid4().hex+'.pending'
         fd=os.open(temporary,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600,dir_fd=self.fd)
         try:
             with os.fdopen(fd,'wb',closefd=False) as stream:stream.write(data);stream.flush();os.fsync(fd)
@@ -189,13 +195,103 @@ class SessionEngine:
         if len(data)>262144:raise ValueError('Session journal exceeds its limit')
         self._write(s['id']+'.json',data,replace=not initial)
 
+    @staticmethod
+    def _product_stage(product):
+        return '.' + identifier(product['id']) + '.product-pending'
+
+    def _product_matches(self, name, product):
+        from .scientific_stack import MAX_PRODUCT_BYTES
+
+        try:
+            return hashlib.sha256(self._read(name, MAX_PRODUCT_BYTES)).hexdigest() == product['sha256']
+        except FileNotFoundError:
+            return False
+
+    def _save_product_receipt(self, session, product):
+        committed = deepcopy(session)
+        previous = committed.get('product')
+        if product:
+            if previous and previous['id'] != product['id']:
+                history = committed.setdefault('retained_products', [])
+                history.append({key: previous[key] for key in ('id', 'sha256', 'capture_revision')})
+            committed['product'] = product
+        committed.pop('pending_product', None)
+        self._save(committed)
+        session.update(committed)
+        session.pop('pending_product', None)
+
+    def _recover_product(self, session):
+        product = session.get('pending_product')
+        if product is None:
+            return
+        stage = self._product_stage(product)
+        name = product['id'] + '.fits'
+        if product.get('capture_revision') != session['capture_revision'] or not re.fullmatch(
+                r'[0-9a-f]{64}', product.get('sha256', '')):
+            raise ValueError('Invalid pending processing receipt')
+        try:
+            info = os.stat(stage, dir_fd=self.fd, follow_symlinks=False)
+        except FileNotFoundError:
+            info = None
+        if info is not None:
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise ValueError('Unexpected processing stage retained')
+            try:
+                final = os.stat(name, dir_fd=self.fd, follow_symlinks=False)
+            except FileNotFoundError:
+                final = None
+            if final is None and self._product_matches(stage, product):
+                os.link(stage, name, src_dir_fd=self.fd, dst_dir_fd=self.fd, follow_symlinks=False)
+            elif final is not None and (info.st_dev, info.st_ino) != (final.st_dev, final.st_ino):
+                raise ValueError('Conflicting processing stage retained')
+            # The receipt reserved this name. Any incomplete scratch can be
+            # regenerated from the verified originals. Keep any published FITS.
+            os.unlink(stage, dir_fd=self.fd)
+            os.fsync(self.fd)
+        if self._product_matches(name, product):
+            self._save_product_receipt(session, product)
+        else:
+            try:
+                os.stat(name, dir_fd=self.fd, follow_symlinks=False)
+            except FileNotFoundError:
+                session['processing_error'] = 'Processing was interrupted. Reprocess from the saved originals.'
+                self._save_product_receipt(session, None)
+            else:
+                raise ValueError('An interrupted processing product differs from its receipt. Both were retained.')
+
+    def _commit_preview(self, session):
+        if self.preview_product is None or self.preview_product[0] != session['id']:
+            return
+        _, product, data = self.preview_product
+        if product['capture_revision'] != session['capture_revision']:
+            return
+        prior = session.get('product')
+        if (prior and prior['sha256'] == product['sha256']
+                and prior.get('recipe_hash') == product['recipe_hash']
+                and self._product_matches(prior['id'] + '.fits', prior)):
+            self._save_product_receipt(session, dict(product, id=prior['id'], created_at=prior['created_at']))
+            return
+        from .observatory_storage import require_capacity
+        from .storage import Paths
+
+        require_capacity((Paths.read(self.directory).data / 'imaging_sessions',
+                          len(data) + 2 * 262144, 3))
+        session['pending_product'] = product
+        self._save(session)
+        self._write(product['id'] + '.fits', data, temporary=self._product_stage(product))
+        self._save_product_receipt(session, product)
+
     def _public(self,s):
         value=deepcopy(s)
+        value.pop('pending_product', None)
+        value.pop('retained_products', None)
+        if self.preview_product and self.preview_product[0] == s['id']:
+            value['product'] = dict(deepcopy(self.preview_product[1]), transient=True)
         for frame in value['frames']:frame.pop('dispatch_token',None)
         value['counts']={state:sum(f['state']==state for f in s['frames']) for state in sorted(FRAME_STATES)}
         value['originals']=sum(f.get('original_sha256') is not None for f in s['frames'])
-        value['product_current']=bool(s.get('product') and s['product']['capture_revision']==s['capture_revision'] and
-            s['product'].get('recipe_hash')==self._recipe_hash(s))
+        value['product_current']=bool(value.get('product') and value['product']['capture_revision']==s['capture_revision'] and
+            value['product'].get('recipe_hash')==self._recipe_hash(s))
         value['product_incomplete']=any(f['state'] in ('pending','importing','capturing','unknown','failed') for f in s['frames'])
         value['needs_attention']=bool(s['state'] in ('interrupted','error') or s.get('error') or s.get('processing_error') or any(f['state']=='unknown' for f in s['frames']))
         value['hardware_execution_enabled']=False
@@ -314,6 +410,7 @@ class SessionEngine:
                         if 'acquisition' in s:s['acquisition']['state']='running'
                         self._save(s);self.condition.notify_all();return self._public(s)
                     raise RuntimeError('A local imaging job is still active')
+                self._recover_product(s)
                 if action=='process' and not any(f.get('original_sha256') for f in s['frames']):raise ValueError('No committed originals to process')
                 if action=='start' and s['state']!='ready':raise ValueError('Use Resume for an existing session')
                 if action=='resume' and s['state'] not in ('paused','interrupted','stopped','error'):raise ValueError('Session is not resumable')
@@ -404,6 +501,7 @@ class SessionEngine:
                     if 'acquisition' in s:s['acquisition']['state']='interrupted'
                     self._save(s);return
                 if s['state']=='stopping':
+                    self._commit_preview(s)
                     s.update(state='stopped',phase='idle')
                     if 'acquisition' in s:s['acquisition']['state']='stopped'
                     self._save(s);return
@@ -412,6 +510,10 @@ class SessionEngine:
             if 'recipe' not in s:self._process(s)
             elif process_only or s['processor']['attempted_revision']!=s['capture_revision']:self._advance(s)
             with self.condition:
+                if not s.get('processing_error'):
+                    self._commit_preview(s)
+                    if 'processing' in s and s['processing'] and s['processing'].get('accepted') == 0 and s.get('product'):
+                        s['product']['capture_revision'] = -1
                 s.update(state='stopped' if s['state']=='stopping' else 'error' if s.get('processing_error') else 'complete',phase='idle');self._save(s)
         except LocalStop:
             with self.condition:
@@ -429,7 +531,10 @@ class SessionEngine:
                 try:self._save(s)
                 except OSError:pass
         finally:
-            with self.condition:self.condition.notify_all()
+            with self.condition:
+                self.preview_product = None
+                self.integration = self.integration_key = None
+                self.condition.notify_all()
 
     def _advance(self,s):
         with self.condition:
@@ -482,10 +587,8 @@ class SessionEngine:
         generation=uuid4().hex
         product_info=None
         if product is not None:
-            png,histogram=stacking.product_display(product)
+            _,histogram=stacking.product_display(product)
             check()
-            self._write(generation+'.fits',product)
-            self._write(generation+'.png',png)
             product_info=dict(id=generation,sha256=hashlib.sha256(product).hexdigest(),capture_revision=revision,
                               created_at=stamp(),histogram=histogram,combined=report['combined'],recipe_hash=self._recipe_hash(s),processing=deepcopy(report))
         with self.condition:
@@ -494,8 +597,7 @@ class SessionEngine:
             for record in report['frames']:
                 frame=lookup[record['id']];frame.update(state=record['state'],processing_state=record['state'],reason=record.get('reason'),quality=record.get('quality'),registration=record.get('registration'))
             s['processing']=report
-            if product_info:s['product']=product_info
-            elif s.get('product'):s['product']['capture_revision']=-1
+            self.preview_product = (s['id'], product_info, product) if product_info else None
             self._save(s)
 
     def asset(self,key,kind,frame_id=None,stretch='percentile',product_id=None):
@@ -508,12 +610,22 @@ class SessionEngine:
                 if hashlib.sha256(data).hexdigest()!=frame['original_sha256']:raise ValueError('Original integrity failed')
                 return data
             if kind=='metadata':return self._public(s)
-            if kind not in ('fits','preview','histogram') or not s.get('product'):raise ValueError('No processing product available')
-            product=s['product'];identifier(product['id'])
-            if product_id is not None and identifier(product_id)!=product['id']:raise ValueError('Displayed product changed; refresh the session')
-            from .scientific_stack import MAX_PRODUCT_BYTES
-            data=self._read(product['id']+'.fits',MAX_PRODUCT_BYTES)
-            if hashlib.sha256(data).hexdigest()!=product['sha256']:raise ValueError('Processing product integrity failed')
+            if kind not in ('fits','preview','histogram'):
+                raise ValueError('Unknown processing product')
+            draft = self.preview_product
+            if (kind != 'fits' and draft and draft[0] == key and product_id == draft[1]['id']):
+                data = draft[2]
+            else:
+                product = s.get('product')
+                if not product:
+                    raise ValueError('No finalized processing product available')
+                identifier(product['id'])
+                if product_id is not None and identifier(product_id) != product['id']:
+                    raise ValueError('Displayed product changed; refresh the session')
+                from .scientific_stack import MAX_PRODUCT_BYTES
+                data = self._read(product['id']+'.fits', MAX_PRODUCT_BYTES)
+                if hashlib.sha256(data).hexdigest() != product['sha256']:
+                    raise ValueError('Processing product integrity failed')
         if kind=='fits':return data
         png,histogram=stacking.product_display(data,stretch=stretch)
         return png if kind=='preview' else histogram

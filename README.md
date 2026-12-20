@@ -4,9 +4,17 @@
 
 Asterielle is a local, open-source observatory for Seestar smart telescopes. Explore the sky, compose a photograph, plan an observing session and follow it from a computer or phone. It runs on Linux and opens in your browser.
 
-[Get started](docs/getting-started/first-night.md) · [Knowledge Base](docs/index.md) · [Asterielle in Pictures](docs/gallery.md) · [Downloads](https://github.com/lselinger/asterielle/releases)
+[Get started](docs/getting-started/first-night.md) · [Knowledge Base](docs/index.md) · [Asterielle in Pictures](docs/gallery.md) · [Downloads](https://github.com/lselinger/asterielle/releases) · [Alpha.4 notes](docs/alpha-4-release.md)
 
-> This page introduces the Alpha.3 development candidate. The Downloads page offers published releases, which may have a different feature set. Alpha.3 packaged and outdoor qualification are still to come.
+> This snapshot describes Asterielle v0.1.0-alpha.4 — Intelligent Observing. Outdoor astronomical qualification remains outstanding.
+
+## From a wish to an observing programme
+
+Choose targets, saved compositions or project objectives in WISH. Night Choreographer combines observing windows with SMART, weather preferences and Clear Horizon. Review the programme before separately authorizing MAGIC. Holodeck provides a simulated rehearsal, while supervised physical execution awaits outdoor qualification. [WISH](docs/reference/wish.md) · [Night Choreographer](docs/reference/night-choreographer.md) · [MAGIC](docs/reference/magic.md).
+
+![A Holodeck programme proposal with two visits](docs/images/showcase/alpha4-programme.png)
+
+*Simulated observing programme in an authenticated browser. Allocated time is not accepted integration.*
 
 ## Compose your photograph
 
@@ -44,6 +52,14 @@ In Workbench, arrange instruments around your observing session. Tonight's Plan 
 
 *Holodeck acquisition with synthetic exposures. The marker and accepted integration reflect simulated session readbacks. [Workbench guide](docs/user-guide/workbench.md).*
 
+## Your photographs
+
+Finish a completed integration in Picture Frame using reversible presentation controls, including star reduction, comparison and native-resolution JPEG export. Originals and linear scientific products remain available.
+
+![Andromeda Galaxy integrated and finished in Asterielle](docs/images/showcase/alpha4-andromeda.jpg)
+
+*Recorded Sky replay of 72 genuine archived 20-second IR/CUT exposures, 24 minutes accepted. Integrated and finished in Asterielle. [More photographs and provenance](docs/gallery.md#photographs-finished-in-asterielle). This does not establish outdoor acquisition by Asterielle.*
+
 ## Explore before going outdoors
 
 Holodeck provides simulated equipment and observing conditions for practicing workflows without a telescope. Its landscapes are generated environment artwork and its simulated exposures are synthetic. Recorded Sky separately replays archived telescope data.
@@ -67,11 +83,11 @@ Download the Linux x86-64 or Linux ARM64 archive for your machine, verify its ch
 - [Private network access](docs/lan-access.md)
 - [Upgrade and rollback](docs/open-skies.md#back-up-and-restore-the-planner-workspace)
 
-The supported telescope path uses the owner-enabled onboard Alpaca service. Alpha.1.2.2 indoor qualification covered the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Alpha.3 real-sky operation, physical continuation and independent EQ target imaging remain unqualified. Follow the [equipment limits](docs/alpha-1.2.2.md) and [outdoor preparation guide](docs/field-guides/prepare-observe.md).
+The supported telescope path uses the owner-enabled onboard Alpaca service. Alpha.1.2.2 indoor qualification covered the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Alpha.4 real-sky operation, physical continuation, physical project attribution and independent EQ target imaging remain unqualified. Driver 1.3.4 did not supply the measured exposure timing needed for physical project credit. Follow the [equipment limits](docs/alpha-1.2.2.md) and [outdoor preparation guide](docs/field-guides/prepare-observe.md).
 
 ## Learn and contribute
 
-The [Knowledge Base](docs/index.md) is the authoritative collection of observer guides, photographic workflows and field preparation. It is available with the source documentation for offline reading. A GitHub Wiki is planned as a controlled derivative of the versioned guides.
+The [Knowledge Base](docs/index.md) is the authoritative collection of observer guides, photographic workflows and field preparation. It is available with the source documentation for offline reading. The [GitHub Wiki](https://github.com/lselinger/asterielle/wiki) is a controlled derivative of the versioned guides and may describe an earlier release.
 
 Asterielle began under the working name OpenSeestar and is independent of the telescope manufacturer. Created and maintained by **Lonny Selinger**. Asterielle is pronounced approximately “uh-STAIR-ee-ul.”
 

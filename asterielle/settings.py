@@ -1,7 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Validated local alpha settings. No listener changes or telescope authority."""
+from contextlib import contextmanager
 from copy import deepcopy
+import fcntl
 from .branding import NAME
 import json
 import math
@@ -9,7 +11,6 @@ import os
 from pathlib import Path
 import secrets
 import stat
-import tempfile
 from threading import RLock
 import uuid
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -94,6 +95,10 @@ class Conflict(ValueError):pass
 
 
 class SettingsStore:
+    stage = '.settings-save.pending'
+    stage_owner = '.settings-save.owner'
+    published = 'config.json'
+
     def __init__(self,directory=None):
         from .storage import default_config
         self.directory=Path(directory) if directory is not None else default_config()
@@ -121,42 +126,135 @@ class SettingsStore:
             return {'config':config,'status':status,'error':error,'csrf_token':self.csrf,
                     'suggested_timezone':suggested_timezone(),'physical_control':False}
 
-    def save(self,candidate):
-        candidate=deepcopy(validate(candidate))
+    @contextmanager
+    def writer(self):
+        """Use an OS-released lock on the private config directory."""
+        from .config_paths import directory_fd
+
         with self.lock:
-            if (self.directory/'reset.pending.json').exists() or (self.directory/'reset.pending.json').is_symlink():
-                raise Conflict('Finish the developer reset before saving settings')
-            if self.directory.is_symlink():raise ValueError('Symlink data directory refused')
-            self.directory.mkdir(mode=0o700,parents=True,exist_ok=True)
-            # Exclusive cross-process write lock; never remove a pre-existing lock.
-            lock_path=self.directory/'settings.lock'
-            try:fd=os.open(lock_path,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-            except FileExistsError:raise Conflict('Settings write in progress or interrupted; inspect settings.lock before retrying') from None
-            os.close(fd)
-            temporary=None
+            self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            fd = directory_fd(self.directory)
             try:
-                previous,status=self.read()
-                if candidate['revision']!=previous['revision']:raise Conflict('Settings changed elsewhere; reload before saving')
-                if not {s['id'] for s in previous['sites']} <= {s['id'] for s in candidate['sites']}:
-                    raise ValueError('Existing sites cannot be removed by this alpha settings flow')
-                if status=='configured':
-                    backup=self.directory/f'config.revision-{previous["revision"]}.json'
-                    # Backups cannot overwrite existing user files.
-                    if backup.exists():
-                        if backup.is_symlink() or backup.read_bytes()!=self.path.read_bytes():raise Conflict('Existing backup differs; original and backup retained')
-                    else:
-                        with backup.open('xb') as out:
-                            os.chmod(backup,0o600);out.write(self.path.read_bytes());out.flush();os.fsync(out.fileno())
-                if candidate['revision']>=2**53-1:raise Conflict('Settings revision exhausted; preserve original and migrate explicitly')
-                candidate['revision']+=1
-                with tempfile.NamedTemporaryFile(mode='w',dir=self.directory,prefix='.config-',delete=False) as out:
-                    temporary=Path(out.name);os.chmod(temporary,0o600)
-                    json.dump(candidate,out,allow_nan=False,indent=2);out.write('\n');out.flush();os.fsync(out.fileno())
-                os.replace(temporary,self.path);temporary=None
-                directory_fd=os.open(self.directory,os.O_RDONLY|os.O_DIRECTORY)
-                try:os.fsync(directory_fd)
-                finally:os.close(directory_fd)
-                return candidate
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise Conflict('Another settings operation is in progress. Retry after it finishes.') from None
+                yield fd
             finally:
-                if temporary is not None:temporary.unlink(missing_ok=True)
-                lock_path.unlink()
+                os.close(fd)
+
+    @staticmethod
+    def stage_identity(info):
+        return [info.st_dev, info.st_ino]
+
+    def clear_stage(self, fd):
+        """Reclaim a stage only when its recorded identity matches."""
+        collision = Conflict('Settings staging ownership could not be verified. '
+                             'Stop this profile and back up and inspect its staging files before retrying.')
+
+        def entry(name):
+            try:
+                return os.stat(name, dir_fd=fd, follow_symlinks=False)
+            except FileNotFoundError:
+                return None
+
+        def private(info):
+            return (stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
+                    and not info.st_mode & 0o077)
+
+        stage = entry(self.stage)
+        owner = entry(self.stage_owner)
+        if stage is None and owner is None:
+            return
+        if owner is None or not private(owner):
+            raise collision
+        identity = self.stage_identity(owner)
+        if stage is not None:
+            if not private(stage) or self.stage_identity(stage) != identity:
+                raise collision
+            os.unlink(self.stage, dir_fd=fd)
+        else:
+            # After a rename, the ownership link still pins the published
+            # inode. A link without a stage or known publication is ambiguous.
+            from re import fullmatch
+
+            names = (name for name in os.listdir(fd)
+                     if name == self.published or self.stage == SettingsStore.stage
+                     and fullmatch(r'config\.revision-[0-9]+(?:\.recovered)?\.json', name))
+            if not any(info is not None and private(info) and self.stage_identity(info) == identity
+                       for info in map(entry, names)):
+                raise collision
+        os.unlink(self.stage_owner, dir_fd=fd)
+        os.fsync(fd)
+
+    def publish(self, fd, name, content, *, replace=False):
+        raw = os.open(self.stage, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
+                      0o600, dir_fd=fd)
+        owned = False
+        try:
+            with os.fdopen(raw, 'wb') as stream:
+                # Anchor the inode before writing bytes. A name alone (or a
+                # reused inode number after deletion) cannot prove ownership.
+                os.link(self.stage, self.stage_owner, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+                owned = True
+                os.fsync(fd)
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if replace:
+                os.replace(self.stage, name, src_dir_fd=fd, dst_dir_fd=fd)
+            else:
+                os.link(self.stage, name, src_dir_fd=fd, dst_dir_fd=fd, follow_symlinks=False)
+            os.fsync(fd)
+        finally:
+            if owned:
+                self.clear_stage(fd)
+            else:
+                # In this process these O_EXCL creations are still ours.
+                os.unlink(self.stage, dir_fd=fd)
+
+    def preserve_previous(self, fd, revision, original):
+        name = f'config.revision-{revision}.json'
+        for suffix in ('', '.recovered'):
+            backup = self.directory / (name if not suffix else f'config.revision-{revision}{suffix}.json')
+            try:
+                info = backup.lstat()
+            except FileNotFoundError:
+                self.publish(fd, backup.name, original)
+                return
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 65536:
+                break
+            with os.fdopen(os.open(backup, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), 'rb') as stream:
+                data = stream.read(65537)
+            if data == original:
+                return
+            if suffix or not original.startswith(data):
+                break
+            # Older versions could leave a truncated exclusive backup. Keep
+            # those bytes and publish a separately named verified backup.
+        raise Conflict('Existing backup differs. The current settings and backup were retained.')
+
+    def save(self, candidate):
+        candidate = deepcopy(validate(candidate))
+        with self.writer() as fd:
+            entries = os.listdir(fd)
+            if 'reset.pending.json' in entries:
+                raise Conflict('Finish the developer reset before saving settings')
+            if 'settings.lock' in entries:
+                raise Conflict('A legacy settings lock requires offline inspection before saving.')
+            previous, status = self.read()
+            if candidate['revision'] != previous['revision']:
+                raise Conflict('Settings changed elsewhere; reload before saving')
+            if not {s['id'] for s in previous['sites']} <= {s['id'] for s in candidate['sites']}:
+                raise ValueError('Existing sites cannot be removed by this alpha settings flow')
+            if candidate['revision'] >= 2**53-1:
+                raise Conflict('Settings revision exhausted; preserve original and migrate explicitly')
+            self.clear_stage(fd)
+            if status == 'configured':
+                self.preserve_previous(fd, previous['revision'], self.path.read_bytes())
+            candidate['revision'] += 1
+            content = (json.dumps(candidate, allow_nan=False, indent=2) + '\n').encode()
+            if len(content) > 65536:
+                raise ValueError('Settings exceed the 64 KiB limit')
+            self.publish(fd, 'config.json', content, replace=True)
+            return candidate

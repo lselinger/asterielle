@@ -84,7 +84,9 @@ telescope storage. The observatory reading covers the configured capture volume
 and identifies a separate scientific-products volume when one is in use.
 The available figure excludes filesystem reserves. The capacity bar turns
 amber below 10% usable space and red below 3%. The capture minimum is checked
-separately before acquiring.
+separately before acquiring. Observe shows a conservative camera integration
+finalization allowance based on the supported maximum image size. The actual
+finalization check also accounts for each destination and available file slots.
 After a matching independent exposure has been saved, the estimate uses the
 measured size of the camera original, display preview and preserved FITS copy.
 Exposure duration is shown with the estimate. Leave room for final products and
@@ -111,5 +113,4 @@ while waiting for a fresh exposure. The latest frame stays in memory. To keep it
 FITS**. When you steer, the last image stays visible while Asterielle
 finishes a transfer or stops a preview exposure, moves the mount and
 resumes the selected preview after it settles. Use **Stop Preview** before changing
-focus or switching cameras. The telescope stays connected. **Take
-Telephoto Snapshot** saves one exposure.
+focus or switching cameras. The telescope stays connected. Open **Camera settings** and choose **Take Wide Angle Snapshot** or **Take Telephoto Snapshot**, depending on the selected camera. The supported preview and snapshot requests are 0.05 s, 0.2 s and 1 s. Focus controls in this panel address Telephoto. Return to Observe after stopping preview. Review angular obstructions separately in [Clear Horizon](reference/clear-horizon.md).

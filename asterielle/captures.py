@@ -24,7 +24,7 @@ MAX_ENTRIES=4096
 DETAIL_FIELDS={'source','model','requested_exposure_seconds','actual_exposure_seconds','gain',
                'captured_at','received_at','command_sent_at','bayer_pattern','bayer_offset_x','bayer_offset_y','bayer_source',
                'imaging_mode','sequence_id','sequence_index','sequence_count','target','filter_name',
-               'offset','readout_mode','bin_x','bin_y','start_x','start_y','driver_version'}
+               'offset','readout_mode','bin_x','bin_y','start_x','start_y','driver_version','survey'}
 
 class CaptureError(ValueError):pass
 
@@ -70,6 +70,14 @@ def details(value):
                 or target['frame']!='J2000' or type(target['ra_hours']) not in (int,float) or not 0<=target['ra_hours']<24 or not math.isfinite(target['ra_hours'])
                 or type(target['dec_degrees']) not in (int,float) or not -90<=target['dec_degrees']<=90 or not math.isfinite(target['dec_degrees'])
                 or out.get('imaging_mode')=='terrestrial'):raise CaptureError('Capture target is invalid')
+    if 'survey' in out:
+        from .assisted_survey import validate_survey_capture
+        if out.get('source') != 'native_alpaca' or out.get('imaging_mode') != 'terrestrial':
+            raise CaptureError('Survey pose requires a physical terrestrial exposure.')
+        try:
+            validate_survey_capture(out['survey'])
+        except ValueError as error:
+            raise CaptureError(str(error)) from error
     return out
 
 def regular(fd,name,limit):
@@ -131,7 +139,7 @@ class CaptureStore:
         saved=os.stat(identifier+'.json',dir_fd=fd,follow_symlinks=False).st_mtime
         return value,meta,warning,datetime.fromtimestamp(saved,timezone.utc).isoformat()
 
-    def list(self):
+    def list(self, *, survey_run=None):
         items=[];truncated=False;free=None
         try:
             with self.root() as fd:
@@ -147,6 +155,8 @@ class CaptureStore:
                 for identifier in candidates:
                     try:
                         raw,meta,warning,saved=self.metadata(fd,identifier)
+                        if survey_run is not None and (raw['camera']!=1 or meta.get('survey',{}).get('run_id')!=survey_run):
+                            continue
                         stream,info=regular(fd,identifier+'.pixels',IMAGE_BYTES);stream.close()
                         if info.st_size!=raw['bytes']:raise CaptureError('Original raster is incomplete')
                         item=dict(id=identifier,state='available',camera=raw['camera'],camera_name='Telephoto camera' if raw['camera']==0 else 'Wide-angle camera',
@@ -158,11 +168,14 @@ class CaptureStore:
                                   imaging_mode=meta.get('imaging_mode'),sequence_id=meta.get('sequence_id'),sequence_index=meta.get('sequence_index'),sequence_count=meta.get('sequence_count'),target=meta.get('target'),
                                   original_available=True,preview_available=True,fits_available=raw['element']=='<H',
                                   integrity='Checked when opened or exported',metadata_warning=warning)
+                        if raw['camera'] == 1 and meta.get('survey'):
+                            item['survey'] = meta['survey']
                         from .capture_observations import read as observation
                         try:item['observation']=observation(fd,identifier,raw,meta)
                         except (CaptureError,OSError,ValueError,TypeError):
                             item['observation']=None;item['observation_warning']='Image observation could not be verified; original capture is unchanged.'
                     except (CaptureError,OSError,ValueError):
+                        if survey_run is not None:continue
                         item=dict(id=identifier,state='unavailable',reason='Capture is incomplete, damaged or unsafe; files preserved',original_available=False,preview_available=False,fits_available=False)
                     items.append(item)
                 items.sort(key=lambda i:(i.get('received_at') or i.get('saved_at') or '',i['id']),reverse=True)
@@ -179,9 +192,13 @@ class CaptureStore:
         if len(data)!=raw['bytes'] or hashlib.sha256(data).hexdigest()!=raw['sha256']:raise CaptureError('Original pixel integrity check failed; files preserved')
         return Pixels(raw['width'],raw['height'],memoryview(data),struct.Struct(raw['element']),raw.get('channels',1)),meta
 
-    def preview(self, identifier, *, native=False):
+    def preview(self, identifier, *, native=False, survey_structure=False):
         with self.operation(),self.root() as fd:
             image,meta=self.image(fd,identifier)
+            if survey_structure:
+                if not meta.get('survey'):raise CaptureError('This capture has no survey presentation.')
+                from .survey_display import environmental_png
+                return environmental_png(image)
             png = display_png(image, lambda: None, colour=meta, native=native)
             if len(png) > (MAX_NATIVE_DISPLAY_BYTES if native else MAX_PNG_BYTES):
                 raise CaptureError('Local preview exceeds its size limit')

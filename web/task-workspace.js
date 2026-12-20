@@ -94,6 +94,9 @@ export function installTaskWorkspace(){
   planToolbar.append($('rename-plan-form'));
   for(const [id,label,payload,glyph] of [
    ['desk-window','Observing window',document.querySelector('.visibility-panel'),'◷'],
+   ['desk-choreographer','Night Choreographer',$('night-choreographer'),'≋'],
+   ['desk-wish','WISH',$('wish'),'✧'],
+   ['desk-weather','Weather outlook',$('planning-weather'),'☁'],
    ['desk-site','Site & skyline',panel('site-title'),'⌖'],
    ['desk-plans','Manage plans',planToolbar,'≡'],
    ['desk-transfer','Import / export',panel('transfer-title'),'⇄'],
@@ -101,6 +104,10 @@ export function installTaskWorkspace(){
    const button=toolButton(label,toolWindow(id,label,payload),tools,glyph);
    if(id==='desk-plans')button.dataset.guideId='plan.manage';
   }
+  const beginWish=node('button','desk-wish-primary','Make a WISH');
+  beginWish.type='button';
+  beginWish.onclick=()=>document.querySelector('[data-desk-tool="desk-wish"]')?.click();
+  pageHeading.append(beginWish);
   toolWindow('desk-target-inspector','Target inspector',node('div','desk-inspector-content'));
   const scheduleDialog=toolWindow('desk-schedule-editor','Acquisition window editor',node('div','desk-schedule-content'));
   const scheduleButton=toolButton('Edit windows',scheduleDialog,tools,'↔');

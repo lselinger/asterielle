@@ -464,13 +464,13 @@ class AlpacaCamera:
             pose = service._motion.steer(self, intent, keep_idle_camera=True,keep_idle_wide=preview_camera == 1)
             if pose is not None:
                 self.observing.publish(encoder_report={**report, **pose, 'read_at':datetime.now(timezone.utc).isoformat()})
-            return
+            return pose
         if preview_camera == 1:
             self._action('session_wide_camera_disconnect')
         self._action('session_camera_disconnect', camera_handoff=True)
         try:
             service._motion.steer(self, intent)
-            self.observe_mount()
+            return self.observe_mount()
         finally:
             if not service._motion.unsafe():
                 self.connect()
@@ -574,7 +574,7 @@ class AlpacaCamera:
             raise RuntimeError('Mount release could not be verified.')
 
     def frame(self, seconds, destination, *, display=True):
-        self.observing.storage.require_products_space(destination)
+        self.observing.storage.require_camera_integration_space(destination)
         result = self.capture_frame(seconds)
         if result is None:
             return None
@@ -601,7 +601,7 @@ class AlpacaCamera:
             self.observing.publish(preview_id=identifier)
         return frame
 
-    def capture_frame(self, seconds, *, camera=0, terrestrial=False, interrupt=None):
+    def capture_frame(self, seconds, *, camera=0, terrestrial=False, interrupt=None, survey_frame=False):
         """Acquire one verified preview or original through the shared owner."""
         if seconds not in FIELD_SECONDS:
             raise ValueError('Select a qualified camera exposure duration.')
@@ -625,7 +625,7 @@ class AlpacaCamera:
             target = service._acquisition.prepare(self.record, selection, True, preserve_existing=True,
                                                   workbench=True, observing=context)
             target = replace(target,field_stop=interrupt if interrupt is not None else self.observing.stop,field_abort=self.abort,
-                             prior_original=self.last_originals.get(camera))
+                             prior_original=self.last_originals.get(camera), survey_frame=survey_frame)
             service._acquisition.report = None
             session._start('session_field_camera', self.key, preview=target, observing=True)
             worker = session.thread

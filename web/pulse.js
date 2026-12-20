@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {paintStorage} from '/observatory-storage.js';
 import {instrumentIcon} from '/instrument.js';
+import {opportunityGauge} from '/pulse-opportunity.js';
 
 const STORE='asterielle.pulse.controls.v1', LIMIT=160, WINDOW=120;
 const phases={ready:'Ready',disconnected:'Disconnected',imaging:'Imaging',preparing:'Preparing',acquiring:'Acquiring',
@@ -237,6 +238,8 @@ export function mountPulse(root,{detached=false,fromObserve=false}={}){
   const regions=Object.fromEntries([['photon','Photon engine'],['observatory','Observatory'],['host','Linux host'],
     ['app','Asterielle process'],['io','Host I/O']].map(([key,label])=>[key,section(key,label)]));
   const main=el('div','pulse-main');
+  const opportunity=opportunityGauge();
+  main.append(opportunity.element);
   const cores=el('div','pulse-cores');cores.setAttribute('aria-label','Per-core CPU utilization');regions.host.extra.append(cores);
   const wire=el('section','pulse-group pulse-wide pulse-wire'),wireBody=el('div');wire.append(el('h3','','Device communications'),wireBody);
   const system=el('div','pulse-system');
@@ -343,6 +346,7 @@ export function mountPulse(root,{detached=false,fromObserve=false}={}){
   async function poll(){
     if(closed||!visible||document.hidden||running)return;
     running=true;
+    opportunity.refresh();
     const started=performance.now(),controller=new AbortController();
     const timeout=setTimeout(()=>controller.abort(),4800);request=controller;
     try{
@@ -382,7 +386,7 @@ export function mountPulse(root,{detached=false,fromObserve=false}={}){
   window.addEventListener('pageshow',visibility);
   schedule(0);
   return {relayout(){sizing.disconnect();sizing.observe(root.closest('[data-tool=pulse]')||root);size();},
-    close(){closed=true;clearTimeout(timer);request?.abort();sizing.disconnect();intersection.disconnect();
+    close(){closed=true;opportunity.close();clearTimeout(timer);request?.abort();sizing.disconnect();intersection.disconnect();
     if(onHashChange)window.removeEventListener('hashchange',onHashChange);
     document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pageshow',visibility);window.removeEventListener('resize',size);}};
 }

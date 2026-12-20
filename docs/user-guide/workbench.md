@@ -1,6 +1,6 @@
 # Your personal Workbench
 
-[Knowledge Base](../index.md) · Alpha.3 candidate guide
+[Knowledge Base](../index.md) · Alpha.4 guide
 
 ## What and why
 
@@ -22,6 +22,25 @@ Workbench brings the instruments you need for monitoring and interaction togethe
 
 *Pocket in a phone-width Holodeck session. The image and device readings are simulated.*
 
+![Pocket showing a controlled physical-mode MAGIC fixture held for evidence review](../images/showcase/alpha4-pocket-held.png)
+
+*Pocket displays a controlled physical-mode evidence fixture. No telescope was operated for this screenshot.*
+
 ## What this makes possible
 
 A wider instrument can put a project photograph beside its progress while keeping the plan close at hand. [Workbench reference](../workbench.md) covers other instruments.
+
+
+## View more than one photograph
+
+In **Workbench**, choose the **+ Image viewer** control in **Your instruments** to add another Picture Frame. Use each frame's **Picture Frame controls → Image source** to choose a saved photograph or **Follow Observe**. Each frame keeps its own source and viewing settings. In a detached Picture Frame, the same **Image source** control lets you change that window's photograph.
+
+## Finish a completed photograph
+
+In **Sessions & Images**, choose a completed Asterielle stack in **Image Library** and select **Finish photograph**. In a detached Picture Frame, open **Picture Frame controls → Finish photograph**. Wait for the finish preview. **Compare original** shows the saved presentation. **Show finish** returns to your current adjustments.
+
+Start with background and contrast. Use warmth and saturation to adjust the presentation colour, and use highlight restraint or a small amount of noise reduction where helpful. **Star reduction** starts at **Original**. Move it to the right to reduce the prominence of fitted stellar profiles. The first adjustment estimates the stellar profiles and may take longer on slower hardware. The status beneath the controls reports when the finish is ready. Move the slider back to **Original** to restore the stars while keeping your other finishing adjustments. Clear **Crop to supported edges** to see the full grid with low-support pixels masked.
+
+Choose **Export finished JPEG** after the preview updates. It renders at the selected crop's native resolution and carries the algorithm versions, applied stellar strength, finishing parameters and source identity in its image comment. Picture Frame pan, zoom and rotation are viewing controls. **Reset finish** restores the saved rendering. The FITS and original exposures are separate downloads.
+
+Preparation and export may take longer than the preview. Finish is available for completed local Asterielle RGB integrations with a supported contribution map. Finish can pause while observing is active. Preview settings are local to the open image and are recorded in the exported derivative.

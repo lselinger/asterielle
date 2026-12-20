@@ -36,7 +36,7 @@
     <header class="card-heading"><h2 id="preview-title">Live stack</h2><a id="expand" href="#stack">Expand</a></header>
     <div id="recorded-picture" hidden></div>
     <div id="native-viewport" class="viewport"><img id="frame" alt="Stack preview" hidden><span id="no-frame">Waiting for a stack</span></div>
-    <button id="native-colour" type="button" hidden>Show full colour for 1 minute</button>
+    <button id="native-colour" type="button" hidden>Brighten image for 1 minute</button>
     <p id="frame-caption" class="caption"></p>
   </section>
   <section id="overview" aria-label="Observation progress">
@@ -46,6 +46,16 @@
       <div id="goal-track" hidden><progress id="progress" max="100" value="0" aria-label="Integration goal progress"></progress><span id="percentage"></span></div>
       <div class="metadata" id="estimate" hidden></div>
     </article>
+  <section id="pocket-magic" class="card activity" hidden aria-labelledby="pocket-magic-title">
+      <header class="card-heading"><h2 id="pocket-magic-title">MAGIC</h2><a href="/magic">Open programme</a></header>
+      <p></p>
+      <div class="programme-actions">
+        <button type="button" data-magic="pause">Pause</button>
+        <button type="button" data-magic="resume">Resume</button>
+        <button type="button" data-magic="stop">Stop programme</button>
+      </div>
+      <output role="status"></output>
+    </section>
     <dl class="stats card" id="stats"></dl>
     <dl class="context card" id="context"></dl>
     <section class="card activity" id="equipment-readings" hidden aria-labelledby="equipment-heading">
@@ -53,6 +63,9 @@
       <dl class="context"></dl>
     </section>
     <div class="card storage-card" id="storage" aria-label="Storage capacity"></div>
+    <details class="card activity" id="pocket-weather" hidden>
+      <summary>Site weather</summary><p id="pocket-weather-status"></p>
+    </details>
     <p id="idle-links" class="idle-links" hidden><a id="demo-link" href="/pocket?demo=1">Explore Holodeck</a><a href="/observe">Observe</a></p>
   </section>
   <section id="activity" class="card activity" hidden aria-labelledby="activity-title"><header class="card-heading"><h2 id="activity-title">Recent activity</h2></header><ol id="history"></ol></section>

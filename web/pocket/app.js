@@ -2,19 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {installOperatingContext} from '/observatory-mode.js';
 import {pulseRows} from '/pulse-telemetry.js';
+import {installPocketMagic} from '/pocket-magic.js';
 import {paintStorage} from '/observatory-storage.js';
 import {installPlannerPresence} from '/session-presence.js';
-import {pictureFrame,temporaryImageColour} from '/picture-frame.js';
+import {pictureFrame,temporaryImageBrightness} from '/picture-frame.js';
 const byId=id=>document.getElementById(id);
 const pictureHost=byId('recorded-picture');
 const livePicture=pictureFrame(pictureHost,{showIdentity:false});
 const night=byId('pocket-night');
 const theme=window.OpenSeestarTheme;
 let previousTheme=theme.get();
-const nativeColour=temporaryImageColour(byId('native-viewport'),byId('native-colour'));
+const nativeBrightness=temporaryImageBrightness(byId('native-viewport'),byId('native-colour'));
 function showNightState() {
   night.setAttribute('aria-pressed',String(theme.get()==='red-night-vision'));
-  nativeColour.reset();
+  nativeBrightness.reset();
   byId('native-colour').hidden=theme.get()!=='red-night-vision'||byId('frame').hidden;
 }
 night.addEventListener('click',()=>{
@@ -64,7 +65,7 @@ function clearFrame(){
   if(frameURL)URL.revokeObjectURL(frameURL);
   frameURL=null;frameKey=null;byId('frame').hidden=true;byId('frame').removeAttribute('src');byId('no-frame').hidden=false;
   text('frame-caption','');
-  nativeColour.reset();
+  nativeBrightness.reset();
   byId('native-colour').hidden=true;
 }
 function showFrame(url,label){
@@ -75,11 +76,26 @@ function showFrame(url,label){
   image.src=url;
   text('frame-caption',label);
 }
+const paintMagic=installPocketMagic(post,refresh);
+
 function render(){
   const current=transport==='online'?state:null, hud=current?.hud, stack=current?.stack;
   paintMode(hud?.operating_context);
+  paintMagic(demo ? null : current?.magic);
   byId('storage').hidden=demo;
   if(!demo)paintStorage(byId('storage'),current?.storage);
+  const weather=current?.weather;
+  byId('pocket-weather').hidden=!weather||demo;
+  if(weather){
+    const values=Object.entries({cloud_cover:'cloud',precipitation:'modelled precipitation',wind_gusts_10m:'gusts'})
+      .flatMap(([key,label])=>{
+        const sample=weather.values?.[key];
+        return sample?.availability==='available'&&number(sample.value)?[`${label} ${sample.value}${sample.unit}`]:[];
+      });
+    text('pocket-weather-status',[weather.site,weather.source,
+      weather.state==='available'?'Current forecast model':weather.state,
+      ...values].join(' · '));
+  }
   const phase=current?.phase||transport, imaging=phase==='imaging';
   text('phase',current?.stop_verified&&phase==='idle'?(current.outcome==='stopped'?'Stopped session':'Completed session'):names[phase]||names.unavailable);
   tone('phase',imaging?'healthy':['reconnecting','unavailable','stopping'].includes(phase)?'warn':'quiet');

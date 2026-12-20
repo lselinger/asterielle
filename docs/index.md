@@ -1,6 +1,6 @@
 # Asterielle Knowledge Base
 
-**Asterielle v0.1.0-alpha.3** · Application baseline `879d4a0a61babf4b3ca592432e4c5a465980883e` · Technical, scientific and observer reviews complete.
+**Asterielle v0.1.0-alpha.4 — Intelligent Observing** · Qualified application baseline `b03b4a6240a7f1f4e43243af730e3aa433f74099`.
 
 Start with a first virtual night, then follow the paths that suit your own observing.
 
@@ -16,6 +16,8 @@ Start with a first virtual night, then follow the paths that suit your own obser
 - [Picture Perfect](user-guide/picture-perfect.md)
 - [Photographing larger regions](workflows/larger-regions.md)
 - [Mission Control](user-guide/mission-control.md)
+- [WISH](reference/wish.md) · [Night Choreographer](reference/night-choreographer.md) · [MAGIC](reference/magic.md)
+- [Weather outlook and Pulse](reference/weather-intelligence.md) · [Clear Horizon and Sky Dome](reference/clear-horizon.md)
 - [Photographic Projects](user-guide/projects.md)
 - [Continuing an existing photograph](workflows/continue-photo.md)
 - [Understanding photographic coverage](advanced/coverage.md)
@@ -23,14 +25,17 @@ Start with a first virtual night, then follow the paths that suit your own obser
 
 ## Your observatory
 
-- [Your personal Workbench](user-guide/workbench.md)
+- [Your personal Workbench and Photon Finish](user-guide/workbench.md)
+- [Terrestrial and Wide Angle controls](user-guide.md#terrestrial-viewing)
+- [Run a reviewed observing programme with MAGIC](reference/magic.md)
 - [Observatory administration](user-guide/administration.md)
 - [When things go wrong](troubleshooting/recovery.md)
 - [Terms and evidence](reference/terms.md)
 - [Future showcase opportunities](reference/showcase-opportunities.md)
 - [Synthetic examples awaiting genuine evidence](reference/synthetic-examples.md)
-- [Outdoor field qualification](field-guides/index.md)
+- [Outdoor field qualification](field-guides/index.md) · [First Light field playbook](field-guides/first-light.md)
+- [Alpha.4 release notes](alpha-4-release.md)
 
 The guide text and images can be read offline with the repository or source archive. External resources and optional sky surveys need a connection. The [documentation lifecycle](reference/documentation-process.md) defines review and controlled Wiki publication.
 
-These guides describe the accepted Alpha.3 development candidate. Final packaged qualification and real-sky qualification remain outstanding. Holodeck demonstrations show simulated activity.
+These guides describe the Alpha.4 release. Outdoor astronomical qualification remains outstanding. Holodeck is simulated. Recorded Sky replays archived exposures. Physical acquisition and project credit require their own evidence.

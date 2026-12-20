@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {imageProvenance} from '/picture-sources.js';
 import {pinPopover} from '/observatory-preferences.js';
+import {finishSession,photographicFinish} from '/photographic-finish.js';
 const preference = 'asterielle.picture-frame.v1';
 
 export function recordedFrame(state, mode) {
@@ -71,23 +72,23 @@ async function annotatePresentation(blob, label){
   return new Blob([blob.slice(0,33),bytes,blob.slice(33)],{type:blob.type});
 }
 
-export function temporaryImageColour(host, button) {
+export function temporaryImageBrightness(host, button) {
   let timeout;
   let owner;
   const theme = () => host.ownerDocument.documentElement.dataset.theme;
   function reset() {
     clearTimeout(timeout);
-    delete host.dataset.fullColour;
+    delete host.dataset.brightImage;
     button.setAttribute('aria-pressed','false');
-    button.textContent='Show full colour for 1 minute';
+    button.textContent='Brighten image for 1 minute';
     button.hidden=theme()!=='red-night-vision';
   }
-  button.classList.add('night-colour-toggle');
+  button.classList.add('night-brightness-toggle');
   button.addEventListener('click',()=>{
-    if (theme()!=='red-night-vision' || host.dataset.fullColour) {reset();return;}
-    host.dataset.fullColour='true';
+    if (theme()!=='red-night-vision' || host.dataset.brightImage) {reset();return;}
+    host.dataset.brightImage='true';
     button.setAttribute('aria-pressed','true');
-    button.textContent='Full colour on · Return to Night Vision';
+    button.textContent='Dim image';
     timeout=setTimeout(reset,60000);
   });
   function visibility() {
@@ -105,7 +106,7 @@ export function temporaryImageColour(host, button) {
   return {reset,bindDocument};
 }
 
-export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recordedFrame, archive=null, menuExtras=null, initialView=null, saveView=null, binding=null, showIdentity=true}={}) {
+export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recordedFrame, archive=null, menuExtras=null, initialView=null, saveView=null, binding=null, showIdentity=true, finishTrigger=null}={}) {
   let settings={mode:'artistic', strength:0, angle:0, zoom:1, x:0, y:0};
   try {
     const saved=JSON.parse(localStorage.getItem(preference));
@@ -144,28 +145,32 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
   host.append(stage,caption,trigger,menu);
   let state, current=null, published=null, desired=null, loading=null, lastFailure=0, session=null;
   let width=0, height=0, floating=null, reportedAspect=false;
-  let detached=null;
+  let detached=null, finish=null;
   const scratch=document.createElement('canvas');
   const context=canvas.getContext('2d');
   const pixels=scratch.getContext('2d',{willReadFrequently:true});
 
   function layout() {
     const rotated=settings.angle%180!==0;
-    const w=current ? (rotated?current.height:current.width) : 9;
-    const h=current ? (rotated?current.width:current.height) : 16;
-    if (Math.abs(w/h-width/height)>.005 || !width || (current&&!reportedAspect)) {
+    const image=finish?.image()||current;
+    const w=image ? (rotated?image.height:image.width) : 9;
+    const h=image ? (rotated?image.width:image.height) : 16;
+    if (Math.abs(w/h-width/height)>.005 || !width || (image&&!reportedAspect)) {
       stage.style.aspectRatio=w+'/'+h;
       host.style.setProperty('--picture-ratio',w/h);
       width=w;
       height=h;
-      if(current){reportedAspect=true;geometry(current.width,current.height,settings.angle);}
+      if(image){reportedAspect=true;geometry(image.width,image.height,settings.angle);}
     }
   }
   function draw() {
-    if(!current) return;
+    const finished=finish?.image();
+    host.classList.toggle('has-photographic-finish',Boolean(finished));
+    const image=finished||current;
+    if(!image) return;
     // Process the next picture off screen, then copy it into the persistent viewport.
     const rotated=settings.angle%180!==0;
-    const w=rotated?current.height:current.width, h=rotated?current.width:current.height;
+    const w=rotated?image.height:image.width, h=rotated?image.width:image.height;
     if(scratch.width!==w) scratch.width=w;
     if(scratch.height!==h) scratch.height=h;
     pixels.setTransform(1,0,0,1,0,0);
@@ -173,8 +178,8 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
     pixels.translate(w*(.5+settings.x),h*(.5+settings.y));
     pixels.rotate(settings.angle*Math.PI/180);
     pixels.scale(settings.zoom,settings.zoom);
-    pixels.drawImage(current,-current.width/2,-current.height/2);
-    if(settings.strength) {
+    pixels.drawImage(image,-image.width/2,-image.height/2);
+    if(settings.strength&&!finished) {
       const data=pixels.getImageData(0,0,w,h);
       const exponent=Math.pow(2,-settings.strength/120);
       const table=Uint8Array.from({length:256},(_,value)=>Math.round(255*Math.pow(value/255,exponent)));
@@ -214,6 +219,7 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
       draw();
       identifyDisplayedImage();
       syncExportButtons();
+      finish?.refresh();
       host.dispatchEvent(new CustomEvent('picture-display',{detail:url}));
     }).catch(()=>{
       // An obsolete request must not throttle the newly selected viewer source.
@@ -227,9 +233,10 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
     });
   }
   function identifyDisplayedImage() {
-    const identity=imageIdentity(state);
+    const rawIdentity=imageIdentity(state);
+    const identity=finish?.image()?rawIdentity+' · Photon finish':rawIdentity;
     caption.textContent=identity;
-    caption.hidden=!showIdentity || !current || !identity;
+    caption.hidden=!showIdentity || !(current||finish?.image()) || !identity;
     const description=state.description || (state.source==='simulator'?'Simulated observing image':state.source==='indoor'?'Indoor qualification exposure':
       state.source==='native-archive'?'Preserved native telescope stack':state.source==='telescope'?'Native telescope stack':'Integrated astronomical preview');
     canvas.setAttribute('aria-label',description);
@@ -240,7 +247,7 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
     if(session!==id) {
       session=id;
       lastFailure=0;
-      imageColour.reset();
+      imageBrightness.reset();
       caption.hidden=true;
       published=desired=null;
       current?.close();
@@ -252,6 +259,7 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
       layout();
     }
     state=next;
+    finish?.setSession(finishSession(next));
     if (current && published===preview(next,settings.mode)) identifyDisplayedImage();
     const onePreview=Boolean(next.recorded_outcome && next.recorded_products?.includes('preview')
       && !next.recorded_products.includes('actual'));
@@ -320,10 +328,10 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
       frameWindow.document.title='Asterielle Picture Frame';
       frameWindow.document.body.className='picture-popout';
       frameWindow.document.body.append(host);
-      imageColour.bindDocument();
+      imageBrightness.bindDocument();
       const syncTheme=new MutationObserver(()=>{
         frameWindow.document.documentElement.dataset.theme=document.documentElement.dataset.theme;
-        imageColour.reset();
+        imageBrightness.reset();
       });
       syncTheme.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
       pin.attach(frameWindow.document);
@@ -333,7 +341,7 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
       frameWindow.addEventListener('pagehide',()=>{
         syncTheme.disconnect();
         position.replaceWith(host);
-        imageColour.bindDocument();
+        imageBrightness.bindDocument();
         floating=null;
         popButton.textContent=popout?'Pop back':'Pop out';
         floatButton.hidden=false;
@@ -356,27 +364,32 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
   host.addEventListener('contextmenu',event=>{event.preventDefault();open(true);});
   const top=make('div');
   top.className='picture-menu-top';
-  const pin=pinPopover(trigger,menu,{isOpen:()=>!menu.hidden,setOpen:open,insert:button=>top.append(button)});
+  const pin=pinPopover(trigger,menu,{isOpen:()=>!menu.hidden,setOpen:open,additionalTrigger:finishTrigger,insert:button=>top.append(button)});
   menu.append(top);
-  const colourButton=make('button');
-  colourButton.type='button';
-  menu.append(colourButton);
-  const imageColour=temporaryImageColour(host,colourButton);
-  new MutationObserver(imageColour.reset).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  const brightnessButton=make('button');
+  brightnessButton.type='button';
+  menu.append(brightnessButton);
+  const imageBrightness=temporaryImageBrightness(host,brightnessButton);
+  new MutationObserver(imageBrightness.reset).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
   const presets=make('select');
+  presets.classList.add('picture-original-tone');
   presets.setAttribute('aria-label','Stack presentation');
   presets.append(new Option('Artistic Live Stack','artistic'),new Option('Actual Live Stack','actual'));
   presets.value=settings.mode;
   presets.onchange=()=>{settings.mode=presets.value;persist();request();};
   top.prepend(presets);
   const modeHelp=make('small','Actual uses a basic stretch. Artistic also softens broad gradients.');
+  modeHelp.classList.add('picture-original-tone');
   menu.append(modeHelp);
   const stretch=make('input');
   stretch.type='range';stretch.min=-60;stretch.max=60;stretch.value=settings.strength;
   stretch.setAttribute('aria-label','Display stretch strength');
   const label=make('label','Stretch');
+  label.classList.add('picture-original-tone');
   label.append(stretch);menu.append(label);
   stretch.oninput=()=>{settings.strength=Number(stretch.value);persist();};
+  finish=photographicFinish({parent:menu,changed(){draw();identifyDisplayedImage();syncExportButtons();},
+    originalReady:()=>Boolean(current),openMenu:()=>open(true)});
   const row=()=>{const group=make('div');group.className='picture-tools';menu.append(group);};
   const tool=(text,label,fn)=>{
     const button=action(text,fn);
@@ -385,7 +398,7 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
     return button;
   };
   row();
-  action('Auto stretch',()=>{stretch.value=settings.strength=0;persist();});
+  action('Auto stretch',()=>{stretch.value=settings.strength=0;persist();}).classList.add('picture-original-tone');
   row();
   for(const [symbol,name,delta] of [['↶','Rotate left',270],['↷','Rotate right',90]]) {
     tool(symbol,name,()=>{settings.angle=(settings.angle+delta)%360; settings.x=settings.y=0;persist();fitFloatingWindow();});
@@ -439,6 +452,11 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
     setTimeout(()=>URL.revokeObjectURL(url),5000);
   }
   function presentation(type,ext){
+    if(finish.image()){
+      if(type==='image/jpeg')finish.export();
+      else finish.notice();
+      return;
+    }
     if(!current||desired!==published)return;
     const name=filename(ext);
     const provenance=imageProvenance(state);
@@ -454,7 +472,11 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
   }
   const jpeg=exportButton('JPEG — Share Image',()=>presentation('image/jpeg','jpg'));
   const png=exportButton('PNG — Lossless Image',()=>presentation('image/png','png'));
-  function syncExportButtons(){jpeg.disabled=png.disabled=!current||desired!==published;}
+  function syncExportButtons(){
+    const shown=Boolean(current&&desired===published);
+    jpeg.disabled=!shown||Boolean(finish?.image());
+    png.disabled=jpeg.disabled;
+  }
   const fileOptions=make('div');fileOptions.className='picture-file-exports';
   sharingTools.append(fileOptions);
   let lastDownloads='';
@@ -523,7 +545,7 @@ export function pictureFrame(host, {popout=false, geometry=()=>{}, preview=recor
   });
   layout();
   syncExportButtons();
-  return {update,detach,saveMetadata,savePresentation(format){if(format==='jpeg')presentation('image/jpeg','jpg');else if(format==='png')presentation('image/png','png');}};
+  return {update,detach,finishPhoto:finish.open,saveMetadata,savePresentation(format){if(format==='jpeg')presentation('image/jpeg','jpg');else if(format==='png')presentation('image/png','png');}};
 }
 
 export function openPictureFrame(archive=null, aspect=9/16, view=null) {

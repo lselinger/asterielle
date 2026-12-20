@@ -65,6 +65,40 @@ function checked(input) {
 function cases() {
   const passed=[];
   const test=(name,fn)=>{fn();passed.push(name);};
+  test('forecasts intersect each panel opportunity without changing goal credit',()=>{
+    const input=example([6,9],60,{names:['East panel','West panel'],windows:[[[0,16]],[[25,60]]]});
+    const east=input.projection.results.get('East panel');
+    east.opportunity={clearance:'survey',intervals:spans([[0,4],[11,16]])};
+    east.obstruction={intervals:spans([[0,4],[11,16]]).map(row=>({...row,state:'clear'}))};
+    input.weather={revision:'forecast-a',intervals:[[epoch+4*M,epoch+22*M],[epoch+34*M,epoch+54*M]]};
+    const result=previewOptimization(input);
+    assert(result.report.entries[0].opportunity_ms===5*M,'survey and weather exclude different intervals');
+    assert(result.report.entries[1].opportunity_ms===20*M,'later panel retains its favourable window');
+    assert(result.report.entries[0].goal_ms===6*M&&result.report.after.accepted_integration_ms===null,'goal and integration evidence unchanged');
+    rejects(()=>result.accept({...input,weather:{...input.weather,revision:'forecast-b'}}),'stale_proposal');
+    const accepted=result.accept(input);
+    const later={...input,draft:accepted.draft,draftVersion:5,weather:{...input.weather,revision:'forecast-c'}};
+    rejects(()=>accepted.validateForSave(later),'stale_proposal');
+    const review=reviewAcquisitionWindow(input.draft,id(1),epoch+26*M,epoch+32*M,{
+      opportunity:[[epoch+25*M,epoch+60*M]],darkness:[[epoch,epoch+60*M]],weather:input.weather.intervals,
+    });
+    assert(review.issues[0].kind==='weather'&&review.correction.start===epoch+34*M,'manual allocation explains weather');
+    rejects(()=>previewOptimization({...input,weather:{...input.weather,revision:null}}),'weather_unavailable');
+    assert(previewOptimization({...input,weather:null}).report.proposal,'geometry remains available');
+  });
+  test('angular survey keeps blocked and unknown gaps out of SMART proposals',()=>{
+    const input=example([4],40,{});
+    const row=input.projection.results.values().next().value;
+    row.opportunity={clearance:'survey',intervals:spans([[0,6],[28,38]])};
+    row.obstruction={profile_state:'measured',intervals:spans([[0,6],[6,12],[12,28],[28,38],[38,40]])
+      .map((span,i)=>({...span,state:['clear','obstructed','unknown','clear','unknown'][i]}))};
+    const proposal=previewOptimization(input);
+    assert(proposal.report.proposal,'one clear island can hold the objective');
+    validateAccepted(input,proposal.accept(input));
+    row.opportunity.intervals=[];
+    row.obstruction.intervals=[{...spans([[0,40]])[0],state:'unknown',reason:'stale_measurement'}];
+    assert(!previewOptimization(input).report.proposal,'stale survey cannot supply time');
+  });
   test('objective projection preserves historical centres, settings and exact visit windows',()=>{
     const x=example([4,6,5,7],40,{names:['Crab','Crab','Crab','CUSTOM:east'],blocks:[block(0,0,5),block(2,6,12)]});
     const {plan}=x;

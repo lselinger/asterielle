@@ -33,19 +33,19 @@ function altitudeReader(samples) {
   };
 }
 
-function science(row, window, darkness) {
+function science(row, window, darkness, weather) {
   requireInput(row?.status==='calculated' && row.opportunity,'projection_unavailable');
   if (row.samples?.length) {
     requireInput(Date.parse(row.samples[0].utc)===window[0] &&
       Date.parse(row.samples.at(-1).utc)===window[1],'projection_window_mismatch');
   }
   const clearance=row.opportunity.clearance;
-  requireInput(['unknown','measured','simulated'].includes(clearance),'invalid_clearance');
+  requireInput(['unknown','measured','simulated','survey'].includes(clearance),'invalid_clearance');
   const visibility=intervals(row.intervals);
   const skyline=clearance==='unknown' ? null :
     intervals(row.obstruction.intervals.filter(i=>i.state==='clear'));
   const opportunity=intervals(row.opportunity.intervals);
-  const limits={darkness,visibility,skyline,opportunity};
+  const limits={darkness,visibility,skyline,opportunity,weather};
   let windows=[window];
   const losses=[];
   for (const [constraint,allowed] of Object.entries(limits)) {
@@ -74,6 +74,10 @@ function prepare(input) {
   const base={...draft,blocks:[]};
   validateSchedule(base,plan.items);
   const window=range(context), darkness=intervals(projection.darknessIntervals);
+  const weather=input.weather;
+  if(weather)requireInput(weather.revision&&Array.isArray(weather.intervals)&&
+    weather.intervals.length<=72&&weather.intervals.every(([a,b])=>Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a<b),
+    'weather_unavailable');
   const entries=new Set(plan.items.map(item=>item.id));
   requireInput(entries.size===plan.items.length && Array.isArray(draft.blocks),'invalid_entries');
   const blocks=new Map(draft.blocks.map(b=>[b.entry_id,b]));
@@ -95,7 +99,7 @@ function prepare(input) {
     if (!byTarget.has(target)) {
       const row=projection.results.get(target);
       requireInput(row?.id===target,'wrong_identity');
-      byTarget.set(target,science(row,window,darkness));
+      byTarget.set(target,science(row,window,darkness,weather?.intervals));
     }
     const data=byTarget.get(target), goal=item.duration_minutes*MIN_BLOCK;
     const previous=blocks.has(id) ? range(blocks.get(id)) : null;
@@ -116,7 +120,7 @@ function prepare(input) {
     return {...data,id,target,centre,goal,request,previous,fixed:fixed.has(id),windows};
   });
   const lockedErrors=issues.filter(e=>e.entries.every(id=>fixed.has(id)));
-  return {draft,plan,jobs,window,darkness,issues,lockedErrors,blocks};
+  return {draft,plan,jobs,window,darkness,issues,lockedErrors,blocks,weather};
 }
 
 function validate(problem, draft) {
@@ -245,7 +249,7 @@ function calculate(problem) {
     goal_assessment:complete?'covered_before_overheads':impossible?'infeasible':'not_proven',
     search:{expanded:solution.expanded,pruned:solution.pruned,refinements:solution.refinements??0,coverage_counts_proven:proof,
       secondary_objectives:'best_found',target_changes:-solution.metrics[5]},
-    unmodelled:['acquisition_overhead','slew_and_settle','weather','rejection','equipment_readiness'],
+    unmodelled:['acquisition_overhead','slew_and_settle',...(problem.weather?[]:['weather']),'rejection','equipment_readiness'],
     proposal:status==='feasible_proposal'?proposed:null};
 }
 
@@ -258,7 +262,7 @@ function token(input, applied=false) {
     plan.items.map(({id,target_id,duration_minutes,assignment,capture})=>[id,target_id,duration_minutes,assignment,capture])]
     : [input.revision,plan];
   return JSON.stringify([scope,input.draftVersion,input.windowRevision,input.draft,
-    input.context,input.inputs,input.fixedEntryIds,input.projection.inputs,
+    input.context,input.inputs,input.fixedEntryIds,input.weather,input.projection.inputs,
     input.projection.darknessIntervals,[...input.projection.results]]);
 }
 function current(input,expected,applied=false) {

@@ -47,6 +47,8 @@ docs/gallery.md
 docs/images/**
 docs/our-story.md
 docs/portable-release-build.md
+docs/reference/filesystem-lifecycle.md
+docs/reference/clear-horizon.md
 docs/quick-start.md
 docs/user-guide.md
 docs/workbench.md
@@ -104,3 +106,8 @@ docs/images/knowledge-base/*.png
 docs/images/knowledge-base/README.md
 
 docs/alpha-3-release.md
+
+# Alpha.4 observer documentation and images
+docs/alpha-4-release.md
+docs/images/showcase/alpha4-*.png
+docs/images/showcase/alpha4-*.jpg

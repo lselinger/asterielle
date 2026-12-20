@@ -248,6 +248,7 @@ class Track:
 def opportunity(track, zone, result, darkness):
     """Expose reusable intervals and elapsed exposure ceilings, independent of scheduling."""
     from .observing import stamp
+    from .clear_horizon import SURVEY_SOURCE
 
     obstruction = result.get('obstruction')
     known = obstruction is not None and obstruction['clear_seconds'] is not None
@@ -264,7 +265,9 @@ def opportunity(track, zone, result, darkness):
                 intervals.append(dict(start=stamp(track.start + timedelta(seconds=left), zone),
                                       end=stamp(track.start + timedelta(seconds=right), zone),
                                       duration_seconds=round(right-left, 2)))
-    return dict(clearance=(obstruction['profile_state'] if known else 'unknown'), intervals=intervals,
+    clearance = 'survey' if known and obstruction['source'] == SURVEY_SOURCE else (
+        obstruction['profile_state'] if known else 'unknown')
+    return dict(clearance=clearance, intervals=intervals,
                 integration_ceiling_seconds=round(sum(i['duration_seconds'] for i in intervals), 2),
                 longest_interval_seconds=max((i['duration_seconds'] for i in intervals), default=0))
 
@@ -288,6 +291,7 @@ def _night_conditions(lat, lon, start, duration, elevation):
 
 @lru_cache(maxsize=96)
 def _cached_target_geometry(sky_key, ra, dec, frame, minimum, sectors, zone_key, site_json, horizon_json):
+    from .clear_horizon import Survey, assess_survey, is_survey
     from .horizon import Horizon, assess, virtual_horizon
     lat, lon, start, duration, elevation = sky_key
     track = Track(dict(ra_hours=ra, dec_degrees=dec, frame=frame),
@@ -295,10 +299,12 @@ def _cached_target_geometry(sky_key, ra, dec, frame, minimum, sectors, zone_key,
     zone = ZoneInfo(zone_key)
     site, horizon = json.loads(site_json), json.loads(horizon_json)
     simulated = isinstance(horizon, dict) and set(horizon) == {'simulation_site'}
-    skyline = virtual_horizon(horizon['simulation_site'], site) if simulated else Horizon(horizon, site)
     lunar, darkness = _night_conditions(*sky_key)
     result = track.result(zone, lunar)
-    if horizon is not None:
+    if is_survey(horizon):
+        result['obstruction'] = assess_survey(track, zone, Survey(horizon, site), result['samples'])
+    elif horizon is not None:
+        skyline = virtual_horizon(horizon['simulation_site'], site) if simulated else Horizon(horizon, site)
         result['obstruction'] = assess(track, zone, skyline, result['samples'])
         if simulated:
             result['obstruction'].update(profile_state='simulated', source='holodeck_skyline',
@@ -316,7 +322,10 @@ def calculate(site, session, targets, *, horizon=None):
     lat, lon, zone, start, duration, minimum, sectors = session_inputs(site, session)
     from .observing import stamp
     from .horizon import Horizon, virtual_horizon
-    if isinstance(horizon, dict) and set(horizon) == {'simulation_site'}:
+    from .clear_horizon import Survey, is_survey
+    if is_survey(horizon):
+        Survey(horizon, site)
+    elif isinstance(horizon, dict) and set(horizon) == {'simulation_site'}:
         virtual_horizon(horizon['simulation_site'], site)
     else:
         Horizon(horizon, site)
@@ -373,7 +382,7 @@ def calculate(site, session, targets, *, horizon=None):
         'data_valid_until_utc': Time(last,format='mjd').utc.isot,
         'assumptions': [f'Geometric altitude; no atmospheric refraction; site height {site.get("elevation_m",0)} m ({"provided" if "elevation_m" in site else "assumed"}); no terrain/horizon dip model.',
                         'J2000 catalogue positions interpreted as FK5 J2000; source centre accuracy is not independently qualified.',
-                        ('Darkness and skyline clearance are intersected. Weather and device limits were not evaluated.' if horizon is not None else 'Obstruction clearance is unknown without a skyline profile.'),
+                        ('Darkness and environmental clearance are intersected. Weather and device limits were not evaluated.' if horizon is not None else 'Obstruction clearance is unknown without a skyline profile.'),
                         'Moon position and target separation are topocentric. Illumination is the geocentric lit fraction; sky brightness is not estimated.',
                         'Pinned IERS predictions require finite reported UT1 uncertainty <=0.1 s, polar motion <=0.1 arcsec and unexpired leap data; no extrapolation/downloads. These are reported uncertainties, not hard accuracy guarantees.'],
     }

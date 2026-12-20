@@ -3,18 +3,18 @@
 import {altitudeShape as shape,altitudeX,altitudeSolarBands} from '/night-timeline.js';
 import {trajectoryPlot, planTargetStyles, coversOpportunity, obstructionSegments, bounds, sampleAltitude, altitudeProjector, altitudeTicks} from '/celestial-trajectory.js';
 import {createSmartPreview} from '/smart-preview.js';
-import {formatDuration,observingObjectives,SELECTION_KEY,scheduleConflicts,scheduleGaps,reviewAcquisitionWindow,repackSchedule,scheduleIntervals} from '/planner-model.js';
+import {formatDuration,observingObjectives,SELECTION_KEY,scheduleConflicts,scheduleGaps,reviewAcquisitionWindow,repackSchedule,scheduleIntervals,scheduleContext} from '/planner-model.js';
 // Exclusive single-telescope proposed occupancy; astronomy is supplied by visibility.py.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const blockDuration=seconds=>formatDuration(seconds).replaceAll(' min','m').replaceAll(' h','h');
 const utc=ms=>new Date(ms).toISOString(),ms=stamp=>Date.parse(stamp);
 const intervals=rows=>(rows||[]).map(i=>[ms(i.start.utc),ms(i.end.utc)]);
 const seconds=(rows,a,b)=>rows.reduce((n,i)=>n+Math.max(0,Math.min(b,i[1])-Math.max(a,i[0])),0)/1000;
-export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowUI,getConstraints,getGeometry,calculate,openTarget,getCalculationState,getPlanWriteState,getOptimizationProjection}){
+export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowUI,getConstraints,getGeometry,calculate,openTarget,getCalculationState,getPlanWriteState,getOptimizationProjection,verifyPlanning,weather}){
  const host=document.getElementById('whole-night-overview');let planId=null,draft=null,order=[],dirty=false,key='',message='',gesture=null,refreshGraph=()=>{},cursorTime=null,view='compare',zoom=1,adjustmentsOpen=false,selectedEntry=null,fullRange=false,attempt=null;
  try{selectedEntry=localStorage.getItem(SELECTION_KEY);}catch{}
  if(selectedEntry)host.dataset.selectedEntry=selectedEntry;
- function context(){const r=windowUI.snapshot().resolved,s=getSite(),c=getConstraints();return r&&s&&Number.isFinite(c.minimum_altitude)?{site:{latitude:s.latitude,longitude:s.longitude,timezone:s.timezone,...(s.elevation_m===undefined?{}:{elevation_m:s.elevation_m})},start_utc:utc(ms(r.start.utc)),end_utc:utc(ms(r.end.utc)),minimum_altitude:c.minimum_altitude,sectors:c.sectors}:null;}
+ function context(){const r=windowUI.snapshot().resolved,s=getSite(),c=getConstraints();return r&&s&&Number.isFinite(c.minimum_altitude)?scheduleContext(s,r.start.utc,r.end.utc,c):null;}
  function solarForWindow(){const solar=windowUI.snapshot().solar,ctx=context();return solar&&ctx&&ms(ctx.start_utc)>=ms(solar.range_start.utc)&&ms(ctx.end_utc)<=ms(solar.range_end.utc)?solar:null;}
  const matches=()=>JSON.stringify(draft?.context)===JSON.stringify(context());
  let renderObjectives=[],visitNames=new Map();
@@ -35,7 +35,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  function optimizationSnapshot({saving=false}={}){
   const write=getPlanWriteState();
   return {...write,...getOptimizationProjection(),plan:getPlan(),draft,context:context(),
-    draftVersion,gesture:!!gesture,externalPending:write.externalPending||
+    weather:weather.mode(),draftVersion,gesture:!!gesture,externalPending:write.externalPending||
       (!saving&&persisting)||!getCalculationState().current};
  }
  function markEdited(){
@@ -43,7 +43,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   optimizationUndo=null;
  }
  const smart=createSmartPreview({
-  snapshot:optimizationSnapshot,inspect:optimizationVisual,targetName:name,exactRange,
+  snapshot:optimizationSnapshot,verify:verifyPlanning,inspect:optimizationVisual,targetName:name,exactRange,
   focusReturn:()=>document.querySelector('[data-smart-optimize]')?.focus({preventScroll:true}),
   applyDraft(edit){
    const prior={dirty,order:[...order],inputs:new Map(inputs),attempt,message};
@@ -77,17 +77,21 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  }
  function exactRange([a,b]){return exactTime(a)+' → '+exactTime(b);}
  const issueNames={window:'Observing window',darkness:'Astronomical darkness (Sun ≤ −18°)',
-  altitude:'Minimum altitude and selected directions',skyline:'Known skyline clearance',opportunity:'Calculated usable interval'};
+  altitude:'Minimum altitude and selected directions',skyline:'Known skyline clearance',opportunity:'Calculated usable interval',
+  weather:'Favourable forecast hours'};
  function windowReview(id,a,b){
   if(!matches()||!draft)return {message:context()?'Review the schedule against the current observing window.':'Set an observing window to allocate time.'};
   if(!Number.isSafeInteger(a)||!Number.isSafeInteger(b)||b-a<60000||b-a>2880*60000)return {message:'Enter a start offset and a duration from 1 minute to 48 hours.'};
   const item=getPlan()?.items.find(entry=>entry.id===id),row=getGeometry()?.get(item?.target_id);
   const darkness=getCalculationState().darknessIntervals,knownSkyline=row?.opportunity?.clearance&&row.opportunity.clearance!=='unknown';
+  const atmosphere=weather.mode();
+  if(atmosphere&&!atmosphere.revision)return {message:'Review a fresh Weather outlook or use geometry-only planning.'};
   const review=reviewAcquisitionWindow(draft,id,a,b,{
    opportunity:row?.opportunity?scheduleIntervals(row.opportunity.intervals):null,
    visibility:row?.status==='calculated'?scheduleIntervals(row.intervals):null,
    darkness:darkness?scheduleIntervals(darkness):null,
    skyline:knownSkyline?scheduleIntervals(row.obstruction.intervals.filter(i=>i.state==='clear')):null,
+   weather:atmosphere?.intervals,
   });
   function describe(issue){
    if(issue.kind==='overlap')return 'Overlaps '+issue.blocks.map(block=>name(block.entry_id)+' ('+exactRange([ms(block.start_utc),ms(block.end_utc)])+')').join(', ')+'.';
@@ -227,14 +231,20 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   const mode={initial:allocation?[ms(allocation.start_utc),ms(allocation.end_utc)]:null,showReview:(host,a,b,apply)=>scheduleFeedback(host,windowReview(id,a,b),apply),onApply:(a,b)=>getPlan()?.id===originalPlan?setBlock(id,a,b,{editor:true}):rejectAllocation('Allocation not applied: return to the original plan; a different plan is now selected.'),error:()=>message,onReturn:()=>{host.scrollIntoView({block:'start'});(host.querySelector(view==='schedule'?`[data-column-entry="${id}"]`:`[data-curve-legend="${id}"]`)||host.querySelector(`[data-inspect-entry="${id}"]`))?.focus({preventScroll:true});}};
   openTarget(target,item.duration_minutes,()=>getPlan()?.items.find(i=>i.id===id)?.duration_minutes,mode);
  }
- function warnings(item,b){if(!b){const r=getGeometry()?.get(item.target_id);return r?.status==='calculated'?`Unscheduled · retained in plan. ${formatDuration(r.visibility_seconds)} calculated visibility; longest ${formatDuration(r.longest_interval_seconds)}. Visibility is not allocated time; physical clearance requires the entered skyline.`:'Unscheduled · retained in plan. Visibility uncalculated/unavailable; clearance unknown.';}const a=ms(b.start_utc),z=ms(b.end_utc),duration=(z-a)/1000,r=getGeometry()?.get(item.target_id),solar=solarForWindow();const out=[];
+ function warnings(item,b){if(!b){const r=getGeometry()?.get(item.target_id);return r?.status==='calculated'?`Unscheduled · retained in plan. ${formatDuration(r.visibility_seconds)} calculated visibility; longest ${formatDuration(r.longest_interval_seconds)}. Visibility is not allocated time; physical clearance depends on the entered environmental measurements.`:'Unscheduled · retained in plan. Visibility uncalculated/unavailable; clearance unknown.';}const a=ms(b.start_utc),z=ms(b.end_utc),duration=(z-a)/1000,r=getGeometry()?.get(item.target_id),solar=solarForWindow();const out=[];
   if(item.duration_minutes*60>duration)out.push('Integration goal exceeds allocated wall time; goal unchanged');
   if(!matches())out.push('Site/date/availability/limits changed: review context before saving');
   if(r?.status!=='calculated')out.push('Visibility uncalculated/unavailable');
   else{const usable=seconds(intervals(r.intervals),a,z);if(r.horizon_events?.some(e=>e.kind==='set'&&ms(e.utc)>a&&ms(e.utc)<z))out.push('Target sets during this block');if(r.samples?.length){let above=r.samples[0].altitude_degrees>=0,cursor=ms(r.samples[0].utc),visible=[];for(const e of r.horizon_events||[]){if(above)visible.push([cursor,ms(e.utc)]);above=e.kind==='rise';cursor=ms(e.utc);}if(above)visible.push([cursor,ms(r.samples.at(-1).utc)]);const geometric=seconds(visible,a,z);if(geometric<duration-.5)out.push(geometric<.5?'Below geometric horizon during block':'Part of block is below geometric horizon');}if(usable<duration-.5)out.push(r.horizon_state==='below_throughout'?'Below geometric horizon during availability':'Part below minimum altitude / outside selected directions, possibly below horizon or setting');out.push(`${formatDuration(usable)} calculated visibility in block`);
-   if(r.obstruction?.profile_state==='measured'){const clear=seconds(intervals(r.obstruction.intervals.filter(i=>i.state==='clear')),a,z);out.push(clear<duration-.5?'Entered skyline: part blocked, uncertain or unmeasured': 'Above entered skyline within calculation limits');}else out.push('Physical obstruction clearance unknown');}
+   const surveyed=r.opportunity?.clearance==='survey';
+   if(r.obstruction?.profile_state==='measured'||surveyed){
+    const clear=seconds(intervals(r.obstruction.intervals.filter(i=>i.state==='clear')),a,z);
+    if(surveyed)out.push(clear<duration-.5?'Angular survey: part blocked, uncertain or unmeasured':'Clear within entered angular survey limits');
+    else out.push(clear<duration-.5?'Entered skyline: part blocked, uncertain or unmeasured':'Above entered skyline within calculation limits');
+   }else out.push('Physical obstruction clearance unknown');}
   if(solar?.status==='calculated'){const dark=seconds(intervals(solar.thresholds.astronomical.below_intervals),a,z);if(dark<duration-.5)out.push('Extends into twilight/daylight');}else out.push('Darkness unavailable or not fully covered by the calculated noon-to-noon range');
-  return out.join(' · ')+'. No Moon/weather or measured overhead estimate.';
+  out.push(weather.statusAt((a+z)/2));
+  return out.join(' · ')+'. Moon limits and overhead are not included.';
  }
  let styleFor=planTargetStyles([]);
  function targetStyle(id){return styleFor(getPlan().items.find(item=>item.id===id)?.target_id||id);}
@@ -315,6 +325,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
    if(!valid.length){readout.textContent='Altitude curves appear after site/time calculation. No telescope time is allocated automatically.';return;}
    const time=ms(valid[0].sample.utc);if(editable)cursorTime=time;crosshair.setAttribute('x1',x(time));crosshair.setAttribute('x2',x(time));crosshair.setAttribute('visibility','visible');readout.replaceChildren(node('strong',`${label(time)} · calculated sample`));
    const values=node('span',valid.map(({id,sample})=>`${targetLabel(getTarget(getPlan().items.find(item=>item.id===id)?.target_id))}: ${sample.altitude_degrees.toFixed(1)}°`).join(' · '));readout.append(values);
+   readout.append(node('span',weather.statusAt(time)));
    const occupied=bound()?schedule().blocks.filter(b=>ms(b.start_utc)<=time&&ms(b.end_utc)>time):[];readout.append(node('span',!bound()?'Schedule context needs review':occupied.length>1?'Scheduled conflict: '+occupied.map(b=>name(b.entry_id)).join(' + '):occupied.length?'Telescope assigned to '+name(occupied[0].entry_id):'Telescope idle · no time assigned at this instant'));
   }
   svg.addEventListener('pointermove',event=>{const r=svg.getBoundingClientRect();describe(a+Math.max(0,Math.min(1,((event.clientX-r.left)/r.width*900-58)/820))*(z-a));});
@@ -455,7 +466,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
     if(version!==draftVersion||!matches()||allocationIssues().length)
      throw Error('The draft or observing limits changed while saving. Review it and save again.');
     if(undo)undo.edit.validateForSave(optimizationSnapshot({saving:true}));
-   }))return {ok:false,message:'The schedule could not be saved. '+(document.getElementById('planner-status')?.firstChild?.textContent||'Review the current plan and try again.')};
+   },verifyPlanning))return {ok:false,message:'The schedule could not be saved. '+(document.getElementById('planner-status')?.firstChild?.textContent||'Review the current plan and try again.')};
   } finally {persisting=false;}
   if(draftVersion!==version)return {ok:false,message:'The earlier schedule saved. Review the newer edits before leaving.'};
   optimizationUndo=null;dirty=false;key='';message='Schedule saved locally.';sync();updateDraftState();
@@ -490,10 +501,13 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   };
   const site=getSite();
   const clearance=rows.map(row=>row.opportunity?.clearance);
-  const skyline=clearance.includes('unknown')?'Unmeasured or incomplete':clearance.includes('simulated')?'Modelled · Holodeck':clearance.includes('measured')?'Measured':'Unavailable';
+  const survey=rows.find(row=>row.opportunity?.clearance==='survey')?.obstruction;
+  const skyline=survey?(survey.profile_state==='measured'?
+   (survey.survey_provenance==='controlled_fixture'?'Controlled survey · Holodeck':'Angular survey'):
+   'Survey · '+survey.profile_state.replaceAll('_',' ')):clearance.includes('unknown')?'Unmeasured or incomplete':clearance.includes('simulated')?'Modelled · Holodeck':clearance.includes('measured')?'Measured':'Unavailable';
   const sitePanel=panel('Site & horizon','⌖');
   sitePanel.append(node('strong',site?.name||'No planning site'));
-  facts(sitePanel,[['Time zone',site?.timezone||'Unknown'],['Minimum altitude',ctx?`${ctx.minimum_altitude}°`:'Unknown'],['Skyline',skyline]]);
+  facts(sitePanel,[['Time zone',site?.timezone||'Unknown'],['Minimum altitude',ctx?`${ctx.minimum_altitude}°`:'Unknown'],['Environmental visibility',skyline]]);
   if(site?.simulation_site)sitePanel.append(node('small','Simulated site · no live conditions','muted'));
   const sky=panel('Moon & sky','◐');
   const row=geometry?.get(plan.items.find(item=>item.id===(selectedEntry||order[0]))?.target_id);
@@ -521,7 +535,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
    undo.type='button';undo.dataset.smartUndo='';undo.onclick=undoOptimization;
    actions.append(undo);
   }
-  check.append(readiness,actions,node('small','Planning geometry only · weather and equipment readiness unverified','muted'));
+  check.append(readiness,actions,node('small',weather.summary(),'muted'));
  }
  function render(){
   smart.invalidate();
@@ -710,17 +724,24 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
      const start=base+Math.round(startField.valueAsNumber*60000);
      return [start,start+Math.round(duration.valueAsNumber*60000)];
     };
-    const apply=button('Apply block edit',()=>{
+    const apply=button('Apply block edit',async()=>{
      const range=times();
      if(!windowReview(id,...range).valid){
       attempt=range.every(Number.isFinite)?{start:range[0],end:range[1]}:null;
       refreshGraph();feedback.scrollIntoView({block:'nearest'});return;
      }
-     setBlock(id,...range,{editor:true});
+     await applyEditorBlock(...range);
     });
     apply.dataset.applyBlock=id;apply.dataset.scheduleFocus='apply-'+id;
-    const correct=(start,end)=>{
-     if(setBlock(id,start,end,{editor:true}))return;
+    async function applyEditorBlock(start,end){
+     const version=draftVersion;
+     try{await verifyPlanning();}
+     catch(error){rejectAllocation(error.message);return false;}
+     if(!apply.isConnected||draftVersion!==version)return false;
+     return setBlock(id,start,end,{editor:true});
+    }
+    const correct=async(start,end)=>{
+     if(await applyEditorBlock(start,end)||!apply.isConnected)return;
      scheduleFeedback(feedback,windowReview(id,...times()),correct);
     };
     const update=()=>scheduleFeedback(feedback,windowReview(id,...times()),correct);
@@ -752,7 +773,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
 
  }
  function sync(){const plan=getPlan(),ctx=context();if(!plan){host.hidden=true;planId=null;gesture=null;markEdited();smart.invalidate();return;}
-  const next=JSON.stringify([plan,ctx,getCalculationState(),windowUI.snapshot().solar,getGeometry()?[...getGeometry()].map(([id,r])=>[id,r]):null]);if(next===key){refreshGraph();return;}key=next;
+  const next=JSON.stringify([plan,ctx,getCalculationState(),weather.mode(),weather.summary(),windowUI.snapshot().solar,getGeometry()?[...getGeometry()].map(([id,r])=>[id,r]):null]);if(next===key){refreshGraph();return;}key=next;
   if(planId!==plan.id){markEdited();inputs.clear();gesture=null;planId=plan.id;draft=plan.schedule?structuredClone(plan.schedule):ctx?{version:1,context:structuredClone(ctx),blocks:[]}:null;order=plan.items.map(i=>i.id);dirty=false;message=plan.schedule?'Saved proposed schedule.':'Targets stay unscheduled until you allocate them.';}
   else{if(ctx&&!plan.schedule&&!dirty&&!draft?.blocks.length)draft={version:1,context:structuredClone(ctx),blocks:[]};if(!draft&&ctx&&!plan.schedule)draft={version:1,context:structuredClone(ctx),blocks:[]};const ids=plan.items.map(i=>i.id);order=order.filter(id=>ids.includes(id));for(const id of ids)if(!order.includes(id))order.push(id);if(draft)draft.blocks=draft.blocks.filter(b=>ids.includes(b.entry_id));if(!dirty&&plan.schedule){draft=structuredClone(plan.schedule);order=ids;}}
   // No old allocations remain to reconcile. Adopt current context without losing

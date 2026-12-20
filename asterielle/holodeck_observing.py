@@ -31,6 +31,13 @@ class SimulatedSky:
     def rig(self):
         return self.observation.telescope._context.virtual
 
+    @staticmethod
+    def reserve(root, width, height):
+        from .observatory_storage import fits_bytes, integration_budget, require_capacity
+
+        require_capacity((root, integration_budget(width, height, rejection_map=False)
+                          + fits_bytes(width * height * 2, 3) + 65536, 8))
+
     def admit(self, action, settings):
         o, rig = self.observation, self.rig
         if (o.imaging.snapshot().get('session') or {}).get('state') in ACTIVE:
@@ -45,7 +52,8 @@ class SimulatedSky:
             from .https_certificates import private_directory
 
             os.close(private_directory(o.virtual_root))
-            o.storage.require_products_space(o.virtual_root)
+            from .holodeck import SCIENCE_SHAPE
+            self.reserve(o.virtual_root, *SCIENCE_SHAPE)
 
     def connect(self):
         from .holodeck_transport import CameraPeer
@@ -237,14 +245,25 @@ class SimulatedSky:
         previews = None
         destination = o.virtual_root / 'recorded-sky' / o.state['id']
         destination.mkdir(mode=0o700, parents=True)
+        from .recorded_sky import INTENT, _replace
+
+        request = o.state.get('plan_visit_request')
+        visit_intent = {key: request[key] for key in ('plan', 'entry')} if request else None
+        _replace(destination / INTENT, json.dumps(dict(id=destination.name, source='synthetic_fixture',
+                                                       dataset=target, visit=visit_intent), allow_nan=False).encode())
         originals = destination / 'exposures'
         originals.mkdir(mode=0o700)
 
         stack = Stack()
         renderer = DisplayRenderer()
         rig.exposing = True
+        error = None
+        from .holodeck import SCIENCE_SHAPE
+        from .recorded_sky import save_integration
+        from .observatory_storage import FinalizationSpaceError
         try:
             while not o.stop.is_set() and (goal is None or stack.requested_integration < goal):
+                self.reserve(destination, *SCIENCE_SHAPE)
                 o.publish(status='Acquiring virtual exposure')
                 pixels = self.camera_peer.capture(
                     0, seconds, .45, lambda: rig.pixels(rig.frame(
@@ -270,10 +289,10 @@ class SimulatedSky:
                     stack.add(Exposure(path, stamp, None, filter=rig.filter, requested_seconds=seconds),
                               lambda stage: o.publish(status=stage), metrics)
                     consecutive_rejections = 0
-                except UnusableFrame as error:
+                except UnusableFrame as rejection:
                     rejected += 1
                     consecutive_rejections += 1
-                    o.publish(status=str(error))
+                    o.publish(status=str(rejection))
                 with (destination / 'frames.jsonl').open('a') as stream:
                     stream.write(json.dumps(dict(source='synthetic_fixture', observed_at=stamp,
                         requested_seconds=seconds, filter=rig.filter,
@@ -292,6 +311,13 @@ class SimulatedSky:
                                      elapsed_real_seconds=round(monotonic()-started,1)))
                 if consecutive_rejections >= 6:
                     raise RuntimeError('Six successive virtual frames were rejected. Check the selected conditions and focus.')
+        except (OSError, ValueError, RuntimeError) as failure:
+            error = str(failure) if isinstance(failure, RuntimeError) else None
+            if isinstance(failure, FinalizationSpaceError):
+                error = str(failure)
+            if not error:
+                error = 'Could not preserve every simulated exposure. Check storage and review saved originals.'
+            raise
         finally:
             rig.exposing = False
             rig.tracking = False
@@ -300,14 +326,20 @@ class SimulatedSky:
             if count:
                 products.append('frames')
             if stack.accepted:
-                stack.save(destination / 'integrated.fits', target['name'], source='synthetic_fixture')
-                (destination / 'stack.jpg').write_bytes(previews['artistic'])
-                (destination / 'stack-actual.jpg').write_bytes(previews['actual'])
-                products.extend(('preview','actual','fits'))
+                try:
+                    save_integration(stack, destination, target['name'], previews, source='synthetic_fixture')
+                    products.append('fits')
+                    if previews:
+                        _replace(destination / 'stack.jpg', previews['artistic'])
+                        _replace(destination / 'stack-actual.jpg', previews['actual'])
+                        products.extend(('preview', 'actual'))
+                except (OSError, ValueError, RuntimeError) as failure:
+                    error = (str(failure) if isinstance(failure, FinalizationSpaceError) else
+                             'Could not finish the simulated stack. Free space and process the retained FITS again.')
             if not settings['save_subs'] and not any(originals.iterdir()):
                 originals.rmdir()
             report = dict(id=o.state['id'], dataset=target, ended_at=rig.now().isoformat(),
-                          source='synthetic_fixture', outcome='stopped' if o.stop.is_set() else
+                          source='synthetic_fixture', error=error, outcome='failed' if error else 'stopped' if o.stop.is_set() else
                           'completed' if goal and stack.requested_integration >= goal else 'incomplete',
                           pointing=o.state.get('field_solution'), focus=o.state.get('focus_evidence'),
                           scenario=rig.scenario, transport=self.camera_peer.receipt(), stats=dict(captured=count, accepted=stack.accepted, rejected=rejected,
@@ -317,9 +349,12 @@ class SimulatedSky:
                 visit = o.verified_plan_visit()
             if visit:
                 report['plan_visit'] = visit
-            from .recorded_sky import _replace
             report['project_site'] = rig.site.get('name')
-            _replace(destination / 'session.json', json.dumps(report, allow_nan=False).encode())
+            try:
+                _replace(destination / 'session.json', json.dumps(report, allow_nan=False).encode())
+            except OSError as failure:
+                o.publish(recorded_products=[kind for kind in products if kind != 'report'], recorded_outcome='failed')
+                raise RuntimeError('Could not save the Holodeck session report. Free space and review the retained originals in Sessions & Images.') from failure
             if visit and target['id'].startswith('FIELD:'):
                 from .projects import LOG, observing_projects
                 try:
@@ -332,6 +367,8 @@ class SimulatedSky:
             else:
                 o.observing_step('capture','interrupted')
             o.publish(recorded_products=products, recorded_outcome=report['outcome'])
+            if error:
+                raise RuntimeError(error)
 
     def publish_recovery(self, **receipt):
         # The same retry helper produces the receipt for live acquisition.

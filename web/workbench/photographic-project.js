@@ -128,7 +128,7 @@ export function createPhotographicProject(root,request) {
       else image.removeAttribute('src');
     }
     const metrics=el('strong',simulated?formatDuration(requested-remaining)+' of '+formatDuration(requested)+' simulated goal time met':
-      formatDuration(requested)+' requested · '+formatDuration(remaining)+' remaining','wb-project-metric');
+      formatDuration(requested-remaining)+' finalized physical integration · '+formatDuration(remaining)+' remaining','wb-project-metric');
     body.replaceChildren(metrics);
     if(simulated){
       const progress=el('progress');
@@ -192,7 +192,7 @@ export function createPhotographicProject(root,request) {
       row.append(el('strong',field(goal.panel)+' · '+names[goal.filter]+' · '+goal.seconds+' s per frame'));
       const evidence=project.historical_exposures[goal.id];
       const text=formatDuration(goal.requested)+' requested · '+(goal.remaining?
-        formatDuration(goal.remaining)+' remaining':'Simulated time goal met');
+        formatDuration(goal.remaining)+' remaining':simulated?'Simulated time goal met':'Physical integration goal met');
       row.append(el('span',text));
       if(simulated)row.append(el('small',formatDuration(goal.simulated)+' simulated accepted'+
         (goal.surplus?' · '+formatDuration(goal.surplus)+' surplus':'')));
@@ -204,7 +204,8 @@ export function createPhotographicProject(root,request) {
             (evidence.accepted_us?' · '+formatDuration(evidence.accepted_us/1e6)+' measured time':'')+
             (evidence.disputed?' · '+count(evidence.disputed,'disputed','disputed'):'')+' · Goal credit pending';
         }
-        row.append(el('small',historical),el('small','Exposure coverage '+range(savedCoverage.get(goal.field+'|'+goal.filter))+
+        row.append(el('small',formatDuration(goal.physical||0)+' finalized physical integration'),
+          el('small',historical),el('small','Exposure coverage '+range(savedCoverage.get(goal.field+'|'+goal.filter))+
           (reference.has(goal.panel)?' · Reference '+range(reference.get(goal.panel)):'')));
       }
       list.append(row);

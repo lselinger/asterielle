@@ -91,9 +91,9 @@
 #coverage-layer .coverage-uncertain { fill-opacity:.47; }
 .coverage-key { white-space:nowrap; margin-inline-end:.55rem; }
 .coverage-key::before { content:''; display:inline-block; background:var(--coverage-color); width:.55em; height:.55em; margin-inline-end:.3em; }
-:root[data-theme="red-night-vision"] .coverage-covered { --coverage-color:#ff654b; }
-:root[data-theme="red-night-vision"] .coverage-gap { --coverage-color:#7d2f27; }
-:root[data-theme="red-night-vision"] .coverage-uncertain { --coverage-color:#ff9d83; }
+:root[data-theme="red-night-vision"] .coverage-covered { --coverage-color:#91bbab; }
+:root[data-theme="red-night-vision"] .coverage-gap { --coverage-color:#b76e71; }
+:root[data-theme="red-night-vision"] .coverage-uncertain { --coverage-color:#d9b77c; }
 .framing-chart .framing-help { padding: 0 .7rem .5rem; }
 .framing-help { font-size: .82rem; opacity: .9; margin: .45rem 0; }
 .framing-inspector { padding: .9rem; align-self: start; }
@@ -189,7 +189,7 @@
 #personal-sky-status { overflow-wrap:anywhere; }
 .has-photography .framing-grid-lines { opacity:.22; }
 .has-photography .framing-axes { padding:.1rem .3rem; background:#050810ab; border-radius:.25rem; }
-:root[data-theme="red-night-vision"] :is(#sky-photo,#personal-sky-photo) { filter:url(#sky-photo-red); }
+:root[data-theme="red-night-vision"] :is(#sky-photo,#personal-sky-photo) { filter:brightness(.65); }
 #nearby-outlines { fill:none; stroke:var(--framing-paper); pointer-events:none; opacity:.7; }
 #nearby-outlines polygon { stroke-dasharray:3 5; }
 #nearby-labels { position:absolute; inset:0; pointer-events:none; }

@@ -22,7 +22,11 @@ def history_service(handler, projects):
 
 
 def service(handler):
-    return Projects(handler.library().compositions, virtual_data_root(handler.settings().directory))
+    from .storage import Paths
+    directory = handler.settings().directory
+    legacy = directory / 'recorded-sky'
+    physical_root = legacy if legacy.exists() else Paths.read(directory).data / 'recorded-sky'
+    return Projects(handler.library().compositions, virtual_data_root(directory), physical_root)
 
 
 def failure(handler, error):
@@ -152,7 +156,7 @@ def post(handler):
                 from .personal_sky import store
                 require(any(value['reference']==r['id'] for r in store(handler).list()),
                         'The private reference photograph is unavailable.')
-            if action in ('prepare','resume'):
+            if action in ('prepare','resume','bind-programme'):
                 context = ObservatoryContext.read_saved(handler.settings().directory)
                 mode = 'simulator' if context['mode']=='simulator' else 'physical'
                 require(value.get('mode')==mode, 'Switch to the project’s observing mode before continuing.')

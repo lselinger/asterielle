@@ -165,10 +165,8 @@ body.freeform-workbench:not(.standalone-remote) #save-status:not(:empty){font-si
 .wb-destinations .wb-destination:hover{background:var(--surface-hover,var(--elevated))}
 .wb-destinations .wb-destination:focus-visible{outline:2px solid var(--focus,var(--accent));outline-offset:-2px}
 
-/* Night Vision changes the presentation layer only. Canvas exports read the original pixels. */
-:root[data-theme=red-night-vision] :is(img,video,.picture-stage canvas):not([data-full-colour] :is(img,video,canvas)){
- filter:grayscale(1) sepia(1) saturate(5) hue-rotate(320deg) brightness(.48) !important;
- transition:none !important
+/* Dim active photographic displays while preserving their colour and exported pixels. */
+:root[data-theme=red-night-vision] :is(.picture-stage canvas,#native-viewport img):not([data-bright-image] :is(img,canvas)){
+ filter:brightness(.65);
 }
-:root[data-theme=red-night-vision] :is(img,video,.picture-stage canvas){transition:none !important}
-:root:not([data-theme=red-night-vision]) .night-colour-toggle{display:none !important}
+:root:not([data-theme=red-night-vision]) .night-brightness-toggle{display:none !important}

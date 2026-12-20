@@ -324,6 +324,8 @@ class Motion:
             return not service._stopped and service._live.owns(record)
 
         def position(pose):
+            if callback := getattr(intent, 'position', None):
+                callback(pose)
             observing.publish(steering_position={key: pose[key] for key in ('altitude', 'azimuth')},
                               status='Steering mount')
 

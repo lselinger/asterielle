@@ -72,6 +72,18 @@ def preflight(root, release, args):
         if metadata.version(name) != artifact['version']:
             raise ValueError(f'Bundled dependency version mismatch: {name}')
     packaged_crypto(root, release)
+    if 'smart_runtime' in release:
+        from .smart_runner import probe, runtime
+        worker = runtime()
+        if worker is None:
+            raise ValueError('Bundled SMART worker is missing. Extract a complete copy of the bundle.')
+        with worker.open('rb') as stream:
+            if file_digest(stream, 'sha256').hexdigest() != release['smart_runtime']['binary_sha256']:
+                raise ValueError('Bundled SMART worker checksum mismatch.')
+        try:
+            probe()
+        except (OSError, RuntimeError, ValueError) as error:
+            raise ValueError('Bundled SMART worker could not start. Check the supported Linux versions.') from error
     import astropy.coordinates
     import erfa
     import numpy

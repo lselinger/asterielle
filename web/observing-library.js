@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {libraryFrame,pictureFrame} from '/picture-frame.js';
 import {datasetPath,nativePicture,recordedPicture,exposurePicture,sessionPath,imageProvenance} from '/picture-sources.js';
+import {finishSession} from '/photographic-finish.js';
 import {formatDuration} from '/planner-model.js';
 
 const node=(tag,text)=>{const element=document.createElement(tag);element.textContent=text??'';return element;};
@@ -11,7 +12,7 @@ const date=stamp=>stamp?new Date(stamp).toLocaleDateString():null;
 
 function sessionLabel(row) {
   const {accepted,integration_seconds}=row.stats;
-  const status={completed:'Completed',stopped:'Stopped · partial',failed:'Failed'}[row.outcome];
+  const status={completed:'Completed',stopped:'Stopped · partial',failed:'Failed',interrupted:'Interrupted'}[row.outcome];
   return [status,imageProvenance(row).label,row.filter,
     row.exposure_seconds?row.exposure_seconds+' s subs':null,
     accepted!=null?accepted+' accepted':null,integration_seconds?formatDuration(integration_seconds)+(row.source==='synthetic_fixture'?' simulated integration':' integrated'):null,
@@ -80,7 +81,9 @@ export async function installObservingLibrary(host) {
   const controls=node('div'), exposures=node('div'), empty=node('p','Choose a session with an image.');
   controls.className='imaging-actions';
   const stage=node('div');stage.className='library-picture';
-  const frame=pictureFrame(stage,{preview:libraryFrame});
+  const finishLauncher=button('Finish photograph',()=>frame.finishPhoto());
+  finishLauncher.className='library-finish';
+  const frame=pictureFrame(stage,{preview:libraryFrame,finishTrigger:finishLauncher});
   detail.append(title,session,metadata,controls,exposures,empty,stage);
   layout.append(targets,detail);host.replaceChildren(link('Native preservation and storage','/settings#storage'),layout);
   let group, selected=null, savedSession=null;
@@ -109,10 +112,12 @@ export async function installObservingLibrary(host) {
     metadata.textContent=description||next?.description||'';
     frame.update(next||{});
     controls.querySelector('.library-open-frame')?.remove();
+    finishLauncher.remove();
     controls.querySelector('.library-export')?.remove();
     if(display){
       const open=button('Open in Picture Frame',()=>frame.detach());open.className='library-open-frame';
       controls.append(open);
+      if(finishSession(next))controls.append(finishLauncher);
     }
     const items=(next?.downloads||[]).map(file=>{const a=link(file.label,file.url);a.download='';return a;});
     if(display)items.unshift(button('JPEG — Share Image',()=>frame.savePresentation('jpeg')),
@@ -169,9 +174,10 @@ export async function installObservingLibrary(host) {
       }
       const row=rows.find(candidate=>candidate.id===session.value);
       if(['alpaca','synthetic_fixture'].includes(row?.source)&&row.has_originals){
+        if (row.error) exposures.append(node('p', 'Download the saved originals to process them offline after storage is available.'));
         exposures.append(selectOriginals(sessionPath(row.id,'originals'),file=>show(exposurePicture({id:row.id,name:next.name,source:row.source},file,true))));
       }
-      show(row?recordedPicture(row):null,row?[sessionLabel(row),row.observed_at?'Captured '+date(row.observed_at):null].filter(Boolean).join(' · '):'Choose an original exposure or replay this collection.');
+      show(row?recordedPicture(row):null,row?[sessionLabel(row),row.observed_at?'Captured '+date(row.observed_at):null,row.error].filter(Boolean).join(' · '):'Choose an original exposure or replay this collection.');
     };
     session.onchange=()=>{
       savedSession={target:next.id,id:session.value};

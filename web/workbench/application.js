@@ -386,13 +386,14 @@ function liveView(){
  exposure.append(...[.05,.2,1].map(seconds=>new Option(`${seconds} s`,seconds)));
  const camera=el('select');camera.setAttribute('aria-label','Preview camera');
  camera.append(new Option('Telephoto','0'),new Option('Wide Angle','1'));
+ camera.onchange=paint;
  const cameraSettings=el('details',undefined,'wb-camera-settings');
  const exposureLabel=el('label','Exposure');exposureLabel.append(exposure);
  cameraSettings.append(el('summary','Camera settings'),exposureLabel);
  const take=button('Take Telephoto Snapshot',async()=>{
   if(take.disabled)return;
   snapshotPending=true;snapshotError='';paint();
-  try{await api('/api/observe/v1',{action:'field_snapshot',seconds:Number(exposure.value),clear_of_sun:solar.checked});await refresh();}
+  try{await api('/api/observe/v1',{action:'field_snapshot',camera:Number(camera.value),seconds:Number(exposure.value),clear_of_sun:solar.checked});await refresh();}
   catch(error){snapshotError=error.message;}
   finally{snapshotPending=false;paint();}
  });
@@ -591,14 +592,15 @@ function liveView(){
   readFocus.disabled=readFilter.disabled=focusMinus.disabled=focusPlus.disabled=!accessoryReady;
   readFilter.hidden=Boolean(fw);
   readFilter.title=previewing?'Stop preview to check or change the filter.':'Read the available filters from the telescope.';
-  focusMinus.title=previewing&&!virtual?'Stop preview to adjust focus.':'Move focus −10 steps';
-  focusPlus.title=previewing&&!virtual?'Stop preview to adjust focus.':'Move focus +10 steps';
+  focusMinus.title=previewing&&!virtual?'Stop preview to adjust telephoto focus.':'Move telephoto focus −10 steps';
+  focusPlus.title=previewing&&!virtual?'Stop preview to adjust telephoto focus.':'Move telephoto focus +10 steps';
   focus.textContent=fo?`Focus position ${fo.position}`:'';
   filterLabel.hidden=!fw;filters.disabled=!accessoryReady;
   filterLabel.title=previewing&&!virtual?'Stop preview to change the filter.':'';
   if(!controlPending&&fw)filters.value=fw.name;
   confirm.hidden=virtual||!steerable||solar.checked;
   cameraAction.hidden=!available;
+  take.textContent=Number(camera.value)===1?'Take Wide Angle Snapshot':'Take Telephoto Snapshot';
   take.disabled=!steerable||(!virtual&&!solar.checked)||snapshotPending;
   startPreview.hidden=previewing;stopPreview.hidden=!previewing;
   startPreview.disabled=!steerable||(!virtual&&!solar.checked)||snapshotPending;
@@ -619,7 +621,7 @@ function liveView(){
  const captureControls=el('div',undefined,'wb-manual-capture');
  captureControls.append(savePhoto,stopMotion);
  const steering=el('div',undefined,'wb-manual-controls');steering.append(focusControls,movement,captureControls);
- const detail=el('details',undefined,'wb-manual-details');detail.append(el('summary','Focus details'),focus,readFocus);
+ const detail=el('details',undefined,'wb-manual-details');detail.append(el('summary','Telephoto focus details'),focus,readFocus);
  viewfinder.prepend(cameraAction,confirm);
  const controls=el('section',undefined,'wb-remote-operations');
  controls.append(independent,steering,savedLinks,detail);

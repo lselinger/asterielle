@@ -65,6 +65,8 @@ docs/clean-slate.md
 packaging/*
 requirements/*
 scripts/build_portable.py
+scripts/smart-runtime.c
+packaging/smart-runtime.json
 scripts/build-alpha-opencv.sh
 CHANGELOG.md
 docs/alpha-1.2.1.md
@@ -131,6 +133,12 @@ tests/test_personal_sky.py
 scripts/run_smart.py
 scripts/smart_fixtures.py
 tests/test_target_gallery.py
+tests/test_photographic_finish.py
+tests/test_clean_orbit.py
+tests/test_clear_horizon.py
+tests/test_survey_store.py
+tests/test_assisted_survey.py
+tests/test_sky_dome.py
 tests/test_open_skies.py
 
 # Cohesion presentation
@@ -141,6 +149,10 @@ docs/images/cohesion-plan-active.webp
 docs/images/cohesion-split.webp
 docs/images/cohesion-trajectory-views.gif
 tests/test_visit_revisions.py
+tests/test_magic.py
+tests/test_stardust.py
+tests/test_pulse_opportunity.py
+tests/test_enchantment.py
 
 # Alpha.3 observer knowledge base
 docs/index.md
@@ -196,3 +208,10 @@ docs/images/sessions-images.webp
 docs/images/showcase/*
 
 docs/alpha-3-release.md
+
+docs/alpha-4-release.md
+
+# Alpha.4 regression sources
+tests/test_environment.py
+tests/test_night_programme.js
+tests/test_wish.py

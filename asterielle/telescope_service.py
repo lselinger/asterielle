@@ -373,6 +373,8 @@ class TelescopeService:
             if self._resetting or (self.directory/'reset.pending.json').exists() or (self.directory/'reset.pending.json').is_symlink():
                 raise RuntimeError('Configuration reset is in progress; reload afterward')
         observing=getattr(self,'immediate_observing',None)
+        if getattr(observing,'magic_owner',None) is not None and action!='session_view':
+            raise PermissionError('MAGIC owns observing equipment. Use MAGIC Pause or Stop.')
         if action == 'session_check_stop' and set(value) == {'action', 'id'} and observing:
             observing.action({'action': 'field_check_stop'}, equipment_profile=value['id'])
             return self.snapshot()

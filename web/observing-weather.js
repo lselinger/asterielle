@@ -2,15 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 /* Forecast presentation only; optional values remain absent, never zero-filled. */
 const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
-export function observingWeather(host,weather,zone,{compact=false}={}){
+export function observingWeather(host,weather,zone,{compact=false,showHours=true}={}){
  const values=weather.values||{};
- const fields=[['cloud_cover','Cloud cover',0],['temperature_2m','Outdoor temperature',1],['wind_speed_10m','Wind · 10 m',0],['wind_gusts_10m','Gusts · 10 m',0],['relative_humidity_2m','Humidity',0],['dew_point_2m','Dew point',1]];
+ const fields=[['cloud_cover','Cloud cover',0],['temperature_2m','Outdoor temperature',1],['wind_speed_10m','Wind · 10 m',0],['wind_gusts_10m','Gusts · 10 m',0],['relative_humidity_2m','Humidity',0],['dew_point_2m','Dew point',1],['precipitation','Modelled precipitation',1]];
  const cloud=values.cloud_cover;
  if(cloud?.availability==='available'){
   const lead=node('div');lead.className='weather-clear';lead.append(node('strong',`${(100-cloud.value).toFixed(0)}%`),node('span','Clear-sky fraction · 100% − cloud cover'),node('small','Forecast estimate, not transparency or astronomical seeing.'));host.append(lead);
  }
  for(const [key,label,digits]of fields){const p=values[key];if(p?.availability!=='available')continue;const item=node('div');item.append(node('strong',`${p.value.toFixed(digits)}${p.unit}`),node('small',label));host.append(item);}
- const hours=weather.series||[];if(!hours.length)return;
+ const hours=(weather.series||[]).slice(0,12);if(!showHours||!hours.length)return;
  const time=at=>new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:'2-digit',minute:'2-digit'}).format(new Date(at));
  const wrap=node('div');wrap.className='weather-hourly';wrap.append(node('h4','Next hours · cloud-cover forecast'),node('p',`Times in ${zone}. Missing values are left blank; all values are model forecasts.`));
  if(hours.some(h=>Number.isFinite(h.cloud_cover))){

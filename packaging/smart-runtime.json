@@ -1,0 +1,8 @@
+{
+  "license": "MIT",
+  "source": "quickjs-2026-06-04.tar.xz",
+  "source_sha256": "b376e839b322978313d929fd20663b11ba58b75df5a46c126dd19ea2fa70ad2a",
+  "source_url": "https://bellard.org/quickjs/quickjs-2026-06-04.tar.xz",
+  "unicode_data_version": "17.0.0",
+  "version": "2026-06-04"
+}

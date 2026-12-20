@@ -15,7 +15,7 @@
  min-width:0;color:var(--pulse-ink);background:var(--pulse-surface);font:13px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums;
 }
 :root[data-theme=red-night-vision] .pulse-instrument{
- --pulse-green:#d4827d;--pulse-amber:#dd9280;--pulse-error:#ff9c97;--pulse-accent:var(--accent,#d87972);
+ --pulse-green:#99bca3;--pulse-amber:#d6b683;--pulse-error:#d78383;--pulse-accent:var(--accent,#d87972);
 }
 .pulse-window .pulse-instrument{max-width:1600px;margin:auto;border:1px solid var(--pulse-edge);border-radius:12px;overflow:hidden}
 .pulse-head,.pulse-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:11px 13px;border-bottom:1px solid var(--pulse-edge)}
@@ -104,3 +104,19 @@
 :root:not([data-theme=red-night-vision]) .pulse-io{--pulse-accent:#9ab9db}
 .pulse-io .pulse-chart path+path{stroke:var(--pulse-silver);stroke-dasharray:3 2}
 .pulse-io .pulse-chart-key span:nth-child(2)::before{background:none;border-top:2px dashed var(--pulse-silver)}
+
+/* Categorical forecast guidance shares Pulse's existing compact telemetry. */
+.pulse-opportunity{display:flex;gap:10px;align-items:center;min-width:0;padding:8px 12px;border-bottom:1px solid var(--pulse-edge);background:var(--pulse-surface)}
+.pulse-opportunity svg{width:86px;height:52px;flex:none;overflow:visible}
+.pulse-opportunity svg path:not(.opportunity-needle){fill:none;stroke-width:7;stroke-linecap:butt}
+.opportunity-red{stroke:var(--pulse-error)}.opportunity-amber{stroke:var(--pulse-amber)}.opportunity-green{stroke:var(--pulse-green)}
+.pulse-opportunity .opportunity-needle{fill:none;stroke:var(--pulse-ink);stroke-width:2;stroke-linecap:round}
+.pulse-opportunity circle{fill:var(--pulse-ink)}.opportunity-body{min-width:0;flex:1}
+.opportunity-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 9px}
+.opportunity-top strong{font:700 11px var(--pulse-mono);text-transform:uppercase;color:var(--pulse-accent)}
+.opportunity-status,.opportunity-time,.opportunity-detail{font:11px/1.35 var(--pulse-mono);color:var(--pulse-silver)}
+.opportunity-time,.opportunity-detail{margin:2px 0}.opportunity-controls{display:flex;align-items:center;gap:6px}
+.pulse-opportunity input[type=range]{min-width:30px;max-width:180px;width:100%;padding:0;min-height:44px}
+.opportunity-controls .pulse-button{min-height:44px}.opportunity-link{font-size:11px}
+.pulse-instrument[data-scale=compact] .opportunity-detail{font-size:10px}
+@media(max-width:420px){.pulse-opportunity{padding:7px;gap:6px}.pulse-opportunity svg{width:70px}}

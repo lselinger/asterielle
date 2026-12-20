@@ -244,7 +244,7 @@ class Stack:
             self.refinement = {'state': 'unavailable'}
             raise
 
-    def add(self, exposure, stage, metrics):
+    def add(self, exposure, stage, metrics, *, reserve=None):
         stage('Decoding FITS')
         identity = self.identity(exposure.path) if self.registrations is not None else None
         with fits.open(exposure.path, mode='readonly', do_not_scale_image_data=True, memmap=True) as hdus:
@@ -260,6 +260,8 @@ class Stack:
         if self.signature is not None and self.signature != signature:
             raise UnusableFrame('Sensor geometry, Bayer pattern, filter or exposure differs from the reference.')
         height, width = raw.shape
+        if reserve is not None:
+            reserve(width, height)
         rgb = cv2.demosaicing(raw, BAYER[pattern])
         del raw
         # OpenCV's bilinear demosaic replicates its outermost row and column.

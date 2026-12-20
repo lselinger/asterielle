@@ -2,7 +2,7 @@
 
 [Knowledge Base](../index.md)
 
-The versioned application repository is authoritative. The Wiki is a derivative of an approved release snapshot and must not become a second editing location. The Alpha.3 guides remain a review candidate until technical, scientific and observer reviews are recorded.
+The versioned application repository is authoritative. The Wiki is a derivative of an approved release snapshot and must not become a second editing location. Review the documentation against the intended release and record technical, scientific and observer acceptance before publication.
 
 ## Change and review
 

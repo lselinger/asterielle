@@ -17,7 +17,11 @@ PAGES = [
  'docs/user-guide/holodeck.md','docs/user-guide/administration.md','docs/troubleshooting/recovery.md',
  'docs/reference/terms.md','docs/field-guides/index.md','docs/field-guides/prepare-observe.md',
  'docs/field-guides/framing-continuation.md','docs/reference/documentation-process.md',
- 'docs/reference/showcase-opportunities.md','docs/reference/synthetic-examples.md']
+ 'docs/reference/showcase-opportunities.md','docs/reference/synthetic-examples.md',
+ 'docs/reference/wish.md','docs/reference/night-choreographer.md','docs/reference/magic.md',
+ 'docs/reference/weather-intelligence.md','docs/reference/clear-horizon.md',
+ 'docs/reference/filesystem-lifecycle.md','docs/field-guides/first-light.md',
+ 'docs/alpha-4-release.md']
 NAMES = {p: ('Home' if p == 'docs/index.md' else p[5:-3].replace('/','--')) + '.md' for p in PAGES}
 LINK = re.compile(r'(!?\[[^\]]*\]\()([^\s)]+)(\))')
 

@@ -359,6 +359,7 @@ export function formatDuration(seconds){
 
 // Browser-local planning context only. Never execution permission or device state.
 export const WINDOW_KEY='openseestar.observing-windows.v1';
+export const windowIntentKey=(id,site)=>id&&site?.simulation_site?id+'@holodeck:'+site.simulation_site:id;
 const signature=site=>{
  if(!site?.simulation_site)return JSON.stringify(site??null);
  const {simulated_at,...location}=site;return JSON.stringify(location);
@@ -388,6 +389,13 @@ export async function loadPlanContext(api,params,{resolveWindow=true}={}){
  return {plan,item,window,allocation:plan.schedule?.blocks.find(b=>b.entry_id===item.id)||null};
 }
 
+
+export function scheduleContext(site,start,end,constraints){
+ const iso=value=>new Date(value).toISOString();
+ return {site:{latitude:site.latitude,longitude:site.longitude,timezone:site.timezone,
+   ...(site.elevation_m===undefined?{}:{elevation_m:site.elevation_m})},
+   start_utc:iso(start),end_utc:iso(end),minimum_altitude:constraints.minimum_altitude,sectors:constraints.sectors};
+}
 
 // Schedule blocks are proposals. They do not issue telescope commands.
 export function validateSchedule(schedule,items){
@@ -441,13 +449,13 @@ export function scheduleIntervals(rows) {
 }
 
 // These inputs are the qualified calculator's UTC boundaries in milliseconds.
-export function reviewAcquisitionWindow(schedule, entry, start, end, {opportunity, darkness, visibility, skyline}) {
+export function reviewAcquisitionWindow(schedule, entry, start, end, {opportunity, darkness, visibility, skyline, weather}) {
  const window=[Date.parse(schedule.context.start_utc),Date.parse(schedule.context.end_utc)];
  const otherBlocks=schedule.blocks.filter(block=>block.entry_id!==entry);
  const overlap=otherBlocks.filter(block=>Date.parse(block.start_utc)<end&&Date.parse(block.end_utc)>start);
  const contains=rows=>continuousIntervals(rows).some(([a,b])=>a<=start&&end<=b);
  const checks=[
-  ['window',[window]],['darkness',darkness],['altitude',visibility],['skyline',skyline],['opportunity',opportunity],
+  ['window',[window]],['darkness',darkness],['altitude',visibility],['skyline',skyline],['opportunity',opportunity],['weather',weather],
  ];
  const issues=checks.filter(([,rows])=>rows&&!contains(rows)).map(([kind,rows])=>({kind,rows:continuousIntervals(rows)}));
  if(overlap.length)issues.unshift({kind:'overlap',blocks:overlap});
@@ -455,7 +463,7 @@ export function reviewAcquisitionWindow(schedule, entry, start, end, {opportunit
  if(!issues.length)return {issues,correction:null};
 
  const gaps=scheduleGaps({...schedule,blocks:otherBlocks});
- const allowed=[opportunity,darkness,visibility,skyline].filter(Boolean);
+ const allowed=[opportunity,darkness,visibility,skyline,weather].filter(Boolean);
  const usable=continuousIntervals(allowed.reduce(intersectIntervals,gaps));
  const requested=end-start;
  // Compare by retained duration first, then distance from the requested start.

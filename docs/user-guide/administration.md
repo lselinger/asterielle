@@ -1,6 +1,6 @@
 # Observatory administration
 
-[Knowledge Base](../index.md) · Alpha.3 candidate guide
+[Knowledge Base](../index.md) · Alpha.4 guide
 
 ## What and why
 
@@ -21,3 +21,7 @@ Settings brings site, storage, network, trust and appearance choices together wi
 ## What this makes possible
 
 A deliberate review makes it easier to distinguish what is running now from what will take effect on restart. See [Private network access](../lan-access.md) for certificate and trust procedures.
+
+## Storage and recovery
+
+Open **Storage** from the navigation to inspect the observatory capacity, capture destination and estimated finalization allowance. The allowance is an estimate that can change as space changes. If space is insufficient, stop and preserve existing exposures, make room on the affected destination and retry finalization after checking the saved session. Do not delete original FITS, scientific integrations, project records or uncertain products merely because they are old. Back up the profile and photographic data before upgrades. See [recovery](../troubleshooting/recovery.md) and the [filesystem lifecycle](../reference/filesystem-lifecycle.md).

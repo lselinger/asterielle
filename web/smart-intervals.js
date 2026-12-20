@@ -5,6 +5,7 @@
 export const MIN_BLOCK = 60000;
 const EXACT_LIMIT = 12;
 const BEAM_WIDTH = 128;
+const PROGRAMME_BEAM = 48;
 
 function firstFit(windows, cursor, duration) {
   for (const [lo, hi] of windows) {
@@ -88,15 +89,29 @@ function refine(blocks, reverse) {
 // dominates a later one for all future feasibility decisions. Partial visits
 // can be shrunk to the editor minimum for this proof. Geometry and partial
 // duration are secondary heuristics, never part of the proof.
-function frontier(jobs, fixedTargets, start, consider) {
+function frontier(jobs, fixedTargets, start, consider, policy) {
   const ids = new Map([...fixedTargets].map((id,i) => [id,i]));
   const bit = i => 1n << BigInt(i);
   const keys = jobs.map((job,i) => {
     if (!ids.has(job.target)) ids.set(job.target, ids.size);
     return {job, entry:bit(i), target:bit(ids.get(job.target))};
   });
-  let states = [{mask:0n, targets:bit(fixedTargets.size)-1n, distinct:0, full:0, end:start}];
+  let states = [{mask:0n, targets:bit(fixedTargets.size)-1n, distinct:0, full:0, end:start, usage:new Map()}];
   let expanded = 0, pruned = 0;
+  function pathOf(state) {
+    const path = [];
+    for (let s=state; s.prev; s=s.prev) path.push({job:s.job,start:s.start,end:s.end});
+    return path.reverse();
+  }
+  function rank(a,b) {
+    if (policy) {
+      a.score??=policy.score(pathOf(a)); b.score??=policy.score(pathOf(b));
+      if (better(a.score,b.score)) return -1;
+      if (better(b.score,a.score)) return 1;
+      return a.end-b.end;
+    }
+    return b.distinct-a.distinct || b.full-a.full || a.end-b.end;
+  }
   for (let depth = 1; depth <= jobs.length && states.length; depth++) {
     const next = new Map();
     for (const state of states) {
@@ -104,26 +119,34 @@ function frontier(jobs, fixedTargets, start, consider) {
       for (const {job,entry,target} of keys) {
         if (state.mask & entry) continue;
         const mask = state.mask | entry;
-        for (const duration of job.goal === MIN_BLOCK ? [MIN_BLOCK] : [job.goal,MIN_BLOCK]) {
-          const a = firstFit(job.windows, state.end, duration);
+        const cursor = state.end + (policy ? policy.gap(state.job,job) : 0);
+        const occupied = state.usage.get(job.group)??0;
+        const budget = policy ? Math.min(job.goal,job.budget-occupied) : job.goal;
+        const durationLimit = policy ? policy.longest(job,cursor,budget) : budget;
+        if (durationLimit<MIN_BLOCK) continue;
+        const durations = durationLimit === MIN_BLOCK ? [MIN_BLOCK] : [durationLimit,MIN_BLOCK];
+        for (const duration of durations) {
+          const a = firstFit(job.windows, cursor, duration);
           if (a === null) continue;
           const end = a + duration, full = state.full + Number(duration === job.goal);
-          const key = (mask << 7n) | BigInt(full); // planner admits at most 100 entries
+          const usage = policy ? new Map(state.usage).set(job.group,occupied+duration) : state.usage;
+          const key = policy ? [mask,job.id,[...usage].sort()].join('|') : (mask << 7n) | BigInt(full);
           const prior = next.get(key);
-          if (prior && prior.end <= end) continue;
-          next.set(key, {mask,full,end,targets:state.targets|target,
-            distinct:state.distinct+Number(!(state.targets & target)), prev:state, job, start:a});
+          const candidate={mask,full,end,targets:state.targets|target,usage,
+            distinct:state.distinct+Number(!(state.targets & target)), prev:state, job, start:a};
+          if (prior && (policy ? rank(prior,candidate)<=0 : prior.end<=end)) continue;
+          next.set(key,candidate);
         }
       }
     }
     states = [...next.values()];
-    const rank = (a,b) => b.distinct-a.distinct || b.full-a.full || a.end-b.end;
-    if (jobs.length > EXACT_LIMIT && states.length > BEAM_WIDTH) {
-      // Preserve both quick-finishing and full-goal paths on crowded nights.
-      const half = BEAM_WIDTH/2;
+    const width=policy?PROGRAMME_BEAM:BEAM_WIDTH;
+    if ((policy || jobs.length > EXACT_LIMIT) && states.length > width) {
+      // Preserve both quick-finishing and high-scoring paths.
+      const half = width/2;
       const keep = new Set(states.sort(rank).slice(0,half));
       for (const s of states.sort((a,b) => a.end-b.end || rank(a,b))) {
-        if (keep.size === BEAM_WIDTH) break;
+        if (keep.size === width) break;
         keep.add(s);
       }
       pruned += states.length-keep.size;
@@ -132,11 +155,7 @@ function frontier(jobs, fixedTargets, start, consider) {
     if (!states.length) break;
     // Materialize a few tied witnesses, not every subset.
     const ranked = [...states].sort(rank);
-    for (const best of ranked.slice(0,6)) {
-      const path = [];
-      for (let s=best; s.prev; s=s.prev) path.push({job:s.job,start:s.start,end:s.end});
-      consider(path.reverse());
-    }
+    for (const best of ranked.slice(0,6)) consider(pathOf(best));
   }
   return {expanded,pruned};
 }
@@ -181,26 +200,29 @@ function recoverSlack(jobs, fixed, start, score, consider) {
   return visited;
 }
 
-export function solveIntervals(entries, start, validDraft) {
+export function solveIntervals(entries, start, validDraft, policy=null) {
   const prior = entries.filter(j=>j.previous).map(job =>
     ({job,start:job.previous[0],end:job.previous[1]})).sort((a,b)=>a.start-b.start);
   const fixed = prior.filter(b=>b.job.fixed);
   const jobs = entries.filter(j=>!j.fixed && j.windows.some(([a,b])=>b-a>=MIN_BLOCK));
-  let best = validDraft ? prior : fixed, score = metrics(best);
-  const done = () => score[2] === entries.length;
+  const measure = policy?.score ?? metrics;
+  let best = validDraft ? prior : fixed, score = measure(best);
+  const done = () => !policy && score[2] === entries.length;
   const result = proof => ({blocks:best, metrics:score, ...proof});
   if (done()) return result({expanded:0,pruned:0,unchanged:true});
 
   function assess(rows) {
-    const value = metrics(rows);
+    const value = measure(rows);
     if (better(value,score)) { best=rows; score=value; }
   }
   function consider(path) {
     const rows = [...fixed,...path].sort((a,b)=>a.start-b.start);
-    if (rows.length < score[0]) return;
+    if (!policy && rows.length < score[0]) return;
     assess(rows);
-    assess(refine(rows,false));
-    assess(refine(rows,true));
+    if (!policy) {
+      assess(refine(rows,false));
+      assess(refine(rows,true));
+    }
   }
   // Deterministic incumbents. If any witness meets every goal, the primary
   // upper bound has already been reached, independent of target count.
@@ -212,6 +234,7 @@ export function solveIntervals(entries, start, validDraft) {
     j=>j.previous?.[0] ?? Infinity, j=>grouped.get(j.target),
     j=>Math.max(...j.windows.map(([a,b])=>b-a))-j.goal,
   ];
+  if (policy) orders.push(j=>j.rank, j=>-j.priority, j=>j.weather==='favourable'?0:1);
   const tried=new Set();
   for (const key of orders) {
     const order = [...jobs].sort((a,b)=>key(a)-key(b));
@@ -221,15 +244,19 @@ export function solveIntervals(entries, start, validDraft) {
     for (const mode of ['full','minimum','longest']) {
       const path = [];
       let cursor=start;
+      const usage = new Map();
       for (const job of order) {
-        let duration=mode==='minimum' ? MIN_BLOCK : job.goal;
-        if (mode==='longest') {
-          duration=Math.min(job.goal,Math.max(0,...job.windows.map(([a,b])=>b-Math.max(a,cursor))));
-          if (duration<MIN_BLOCK) continue;
-        }
-        const a=firstFit(job.windows,cursor,duration);
+        const earliest=cursor+(policy?policy.gap(path.at(-1)?.job,job):0);
+        const occupied=usage.get(job.group)??0;
+        const budget=policy?Math.min(job.goal,job.budget-occupied):job.goal;
+        let duration=mode==='minimum' ? Math.min(budget,MIN_BLOCK) : budget;
+        if (mode==='longest') duration=policy?policy.longest(job,earliest,budget):
+          Math.min(budget,Math.max(0,...job.windows.map(([a,b])=>b-Math.max(a,earliest))));
+        if (duration<MIN_BLOCK) continue;
+        const a=firstFit(job.windows,earliest,duration);
         if (a!==null) {
           cursor=a+duration;
+          if (policy) usage.set(job.group,occupied+duration);
           path.push({job,start:a,end:cursor});
         }
       }
@@ -237,7 +264,7 @@ export function solveIntervals(entries, start, validDraft) {
     }
   }
   if (done()) return result({expanded:0,pruned:0});
-  const proof = frontier(jobs,new Set(fixed.map(b=>b.job.target)),start,consider);
-  proof.refinements=recoverSlack(jobs,fixed,start,()=>score,consider);
+  const proof = frontier(jobs,new Set(fixed.map(b=>b.job.target)),start,consider,policy);
+  proof.refinements=policy?0:recoverSlack(jobs,fixed,start,()=>score,consider);
   return result(proof);
 }

@@ -21,7 +21,7 @@ function install(){
  let state={schema_version:1,sidebar:'auto',chrome:'atmosphere',artwork:true},readOnly=false;
  try{const saved=JSON.parse(localStorage.getItem(KEY));if(saved){if(saved.schema_version!==1||!['auto','compact','expanded'].includes(saved.sidebar)||!['atmosphere','quiet'].includes(saved.chrome)||typeof saved.artwork!=='boolean')throw Error();state=saved;}}catch{readOnly=true;}
  const page=location.pathname==='/planner'?'planner':location.pathname==='/imaging'?'imaging':location.pathname==='/settings'?'settings':'observatory';
- const labels={observatory:'Observatory',observe:'Observe',explore:'Explore Sky',plan:'Mission Control',framing:'Picture Perfect',projects:'Projects',capture:'Capture Planning',terrestrial:'Terrestrial',storage:'Storage',control:'Remote control',images:'Sessions & Images',equipment:'Equipment',setup:'Setup & Alignment',settings:'Settings',diagnostics:'Diagnostics'};
+ const labels={observatory:'Observatory',observe:'Observe',explore:'Explore Sky',plan:'Mission Control',wish:'WISH',magic:'MAGIC',framing:'Picture Perfect',projects:'Projects',capture:'Capture Planning',terrestrial:'Terrestrial',storage:'Storage',control:'Remote control',images:'Sessions & Images',equipment:'Equipment',setup:'Setup & Alignment',settings:'Settings',diagnostics:'Diagnostics'};
  function links(){
   const nav=node('nav');nav.setAttribute('aria-label','Main navigation');
   const tools=node('details','shell-tools'),summary=node('summary');summary.setAttribute('aria-label','Tools & settings');summary.append(instrumentIcon('settings',{tile:true}),node('span','nav-label','Tools & settings'));tools.append(summary);
@@ -120,6 +120,7 @@ function install(){
 export function taskView(){
  const hash=location.hash.slice(1),path=location.pathname;
  if(path==='/observe')return 'observe';
+ if(path==='/magic')return 'magic';
  if(path==='/planner')return ['plan','plan-title','site-title','transfer-title','visibility-title'].includes(hash)?'plan':'explore';
  if(path==='/imaging')return ['images','sessions-title','imaging-preview-title','imaging-saved'].includes(hash)?'images':hash==='control'?'control':'capture';
  if(path==='/settings')return 'settings';

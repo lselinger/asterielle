@@ -106,8 +106,9 @@ def digest(value):
 
 
 class Projects:
-    def __init__(self, compositions, virtual_root):
+    def __init__(self, compositions, virtual_root, physical_root=None):
         self.compositions = compositions
+        self.physical_root = physical_root
         self.virtual_root = virtual_root
 
     @contextmanager
@@ -233,13 +234,38 @@ class Projects:
 
     def summary(self, db, project, document):
         totals = self.totals(db, project['id'])
-        goals = [dict(g, simulated=totals.get(g['id'], 0),
+        credit = 'simulated' if project['mode']=='simulator' else 'physical'
+        goals = [dict(g, simulated=totals.get(g['id'], 0) if credit=='simulated' else 0,
+                      physical=totals.get(g['id'], 0) if credit=='physical' else 0,
                       remaining=max(0,g['requested']-totals.get(g['id'],0)),
                       surplus=max(0,totals.get(g['id'],0)-g['requested'])) for g in document['goals']]
         from .project_history import history_summary
         historical = history_summary(db,project['id']) if project['mode']=='physical' else {}
         return dict(**project, **{k:v for k,v in document.items() if k not in ('name','goals')},
                     composition_name=document['name'], goals=goals, historical_exposures=historical)
+
+    @staticmethod
+    def withdrawn_count(db, project):
+        # Reindexing retains the old digest when it withdraws finalized credit.
+        # A receipt sent directly to review has never contributed to this count.
+        return db.execute(
+            "SELECT count(*) FROM project_sessions WHERE project=? AND status='review' AND digest IS NOT NULL",
+            (project,)).fetchone()[0]
+
+    def physical_evidence(self, projects, sessions):
+        """Read the authorization counters and exact credited receipts in one snapshot."""
+        with self.db() as db:
+            if db is None:
+                raise ValueError('Physical project evidence is unavailable.')
+            withdrawn = {key:self.withdrawn_count(db, key) for key in projects}
+            receipts = {}
+            for session in sessions:
+                row = db.execute(
+                    "SELECT project,goal,credit FROM project_sessions WHERE id=? AND status='final'",
+                    (session,)).fetchone()
+                if row:
+                    receipts[session] = tuple(row)
+            return withdrawn, receipts
 
     def detail(self, key, offset=0, version=None):
         with self.db() as db:
@@ -248,6 +274,8 @@ class Projects:
             document = self.version(db,key,version)
             self.geometry(document['root'], document['digest'])
             result = self.summary(db, project, document)
+            if project['mode']=='physical':
+                result['withdrawn_receipts'] = self.withdrawn_count(db, key)
             checkpoint = db.execute('SELECT totals FROM project_checkpoints WHERE project=? AND version=?',(key,version)).fetchone()
             closing = json.loads(checkpoint[0]) if checkpoint else None
             for goal in result['goals']:
@@ -302,6 +330,8 @@ class Projects:
                 result = self.create_or_edit(db, action, value, record)
             elif action == 'prepare':
                 result = self.prepare(db, request_id, value)
+            elif action == 'bind-programme':
+                result = self.bind_programme(db, value)
             elif action == 'resume':
                 result = self.resume(db,value)
             elif action == 'confirm':
@@ -313,7 +343,7 @@ class Projects:
             db.execute('INSERT INTO project_requests VALUES (?,?,?)', (request_id, signature, encoded(result)))
             return result
 
-    def prepare(self, db, key, value):
+    def prepare(self, db, key, value, *, programme=False):
         exact(value, 'project version generation plan rows mode')
         project = self.project(db, uuid(value['project']))
         self.assert_version(project, value, True)
@@ -324,22 +354,22 @@ class Projects:
         self.geometry(doc['root'], doc['digest'])
         goals = {g['id']:g for g in doc['goals']}
         totals = self.totals(db, project['id'])
-        seen, visits = set(), []
+        used, visits = {}, []
         require(type(value['rows']) is list and 1 <= len(value['rows']) <= 100, 'Choose up to 100 visits.')
         db.execute('INSERT INTO project_batches VALUES (?,?,?,?,?,0)',
                    (key, project['id'], plan, project['version'], project['generation']))
         for row in value['rows']:
-            exact(row, 'goal minutes excess')
+            exact(row, 'goal minutes excess entry' if programme else 'goal minutes excess')
             goal_id = uuid(row['goal'])
-            require(goal_id in goals and goal_id not in seen)
-            seen.add(goal_id)
+            require(goal_id in goals and (programme or goal_id not in used))
             goal = goals[goal_id]
             minutes = integer(row['minutes'],1,720)
-            remaining = goal['requested']-totals.get(goal_id,0)
+            remaining = goal['requested']-totals.get(goal_id,0)-used.get(goal_id,0)
             require(type(row['excess']) is bool and remaining>0 and
-                    (minutes*60<=remaining or remaining<60 and minutes==1 and row['excess']),
+                    (minutes*60<=remaining or not programme and remaining<60 and minutes==1 and row['excess']),
                     'Review the current remaining time and whole-minute request.')
-            entry = str(uuid4())
+            used[goal_id] = used.get(goal_id,0)+minutes*60
+            entry = identifier(row['entry']) if programme else str(uuid4())
             visit = dict(id=entry, target_id=goal['field'], duration_minutes=minutes, notes='', assignment=None,
                          capture=dict(filter=goal['filter'], seconds=goal['seconds']))
             binding = dict(goal=goal_id, field=goal['centre'], filter=goal['filter'], seconds=goal['seconds'],
@@ -347,6 +377,38 @@ class Projects:
             db.execute('INSERT INTO project_links VALUES (?,?,?,?,?)', (plan,entry,'',key,encoded(binding)))
             visits.append(visit)
         return dict(batch=key, visits=visits)
+
+    def bind_programme(self, db, value):
+        # The planner saves this reviewed night first. Reuse the existing pinned
+        # binding and confirmation rules in one transaction across its projects.
+        exact(value, 'plan mode groups')
+        plan = identifier(value['plan'])
+        require(type(value['groups']) is list and 1 <= len(value['groups']) <= 12)
+        projects, entries = set(), set()
+        linked = []
+        for group in value['groups']:
+            exact(group, 'project version generation rows')
+            project = uuid(group['project'])
+            require(project not in projects, 'Combine visits for each project in a single handoff.')
+            projects.add(project)
+            require(type(group['rows']) is list and 1 <= len(group['rows']) <= 96)
+            rows, expected = [], []
+            for row in group['rows']:
+                exact(row, 'goal visit')
+                visit = row['visit']
+                entry = identifier(visit['id'])
+                require(entry not in entries and len(entries) < 96, 'Repeated or excessive programme visits.')
+                entries.add(entry)
+                rows.append(dict(goal=row['goal'], minutes=visit['duration_minutes'], excess=False, entry=entry))
+                expected.append(visit)
+            revision = {k:group[k] for k in ('version', 'generation')}
+            batch = self.prepare(db, uuid4().hex,
+                dict(project=project, **revision, plan=plan, mode=value['mode'], rows=rows), programme=True)
+            require(batch['visits'] == expected,
+                    'The stored programme visits differ from the pinned project fields or capture settings.')
+            self.confirm(db, dict(batch=batch['batch'], plan=plan, visits=expected, **revision))
+            linked.extend(row['id'] for row in expected)
+        return dict(plan=plan, linked=linked)
 
     def resume(self, db, value):
         exact(value, 'batch plan version generation mode excess')
@@ -484,12 +546,13 @@ class Projects:
                 db.execute('INSERT INTO project_links VALUES (?,?,?,?,?)',(*key,batch,encoded(dict(binding,visit=visit,split_child=True))))
         return dict(linked=True)
 
-    def pin_session(self, key, link, target):
+    def pin_session(self, key, link, target, *, physical=False):
         with self.db() as db:
             found = self.binding(db,key) if db else None
-        if found is None or found['mode'] != 'simulator':
-            return
-        if any(found[k]!=link[k] for k in ('field','filter','seconds')):
+        mode = 'physical' if physical else 'simulator'
+        if (found is None or found['mode'] != mode
+                or any(found[k]!=link[k] for k in ('field','filter','seconds'))):
+            require(not physical, 'Physical project visit association could not be verified.')
             return
         record = self.geometry(found['root'], found['digest'])
         require(target['id'] in {p['field_id'] for p in record.get('mosaic',{}).get('panels',[record])},
@@ -499,41 +562,52 @@ class Projects:
                        (uuid(link['session']),found['project'],found['goal'],encoded(dict(found,link=link))))
 
     def index(self, session):
-        """Index only a pinned server-side simulated session, by exact ID."""
+        """Index a pinned server-side session in its own evidence domain, by exact ID."""
         with self.db() as db:
             row = db.execute('SELECT * FROM project_sessions WHERE id=?',(uuid(session),)).fetchone() if db else None
         if row is None:
             return
-        root = self.virtual_root/'recorded-sky'
+        binding = json.loads(row['binding'])
+        link = binding['link']
+        physical = binding['mode']=='physical'
+        root = self.physical_root if physical else self.virtual_root/'recorded-sky'
+        if root is None:
+            return
         from .recorded_sky import open_registered
         try:
             with open_registered(root/session/'session.json') as stream:
-                body = stream.read(65537)
-            require(len(body)<=65536)
+                limit = 262144 if physical else 65536
+                body = stream.read(limit + 1)
+            require(len(body)<=limit)
             signature = hashlib.sha256(body).hexdigest()
-            qualification = root/'qualification-sessions.json'
-            try:
-                with open_registered(qualification) as stream:
-                    entries = json.loads(stream.read(65537))
-                require(type(entries) is list)
-            except FileNotFoundError:
-                entries = []
-            report, binding = json.loads(body), json.loads(row['binding'])
-            link, stats = binding['link'], report['stats']
-            require(session not in entries and report['id']==session and report['source']=='synthetic_fixture'
-                    and report.get('plan_visit')==link and report['outcome'] in ('completed','stopped','incomplete'))
-            require([report['dataset'][k] for k in ('id','ra_hours','dec_degrees','frame')]==link['field'])
+            report = json.loads(body)
+            stats = report['stats']
             accepted, rejected = (integer(stats[k],0,10**7) for k in ('accepted','rejected'))
             captured = integer(stats.get('captured',accepted+rejected),accepted+rejected,10**7)
-            seconds = accepted*binding['seconds']
-            require(type(stats['integration_seconds']) in (int,float) and stats['integration_seconds']==seconds)
+            if physical:
+                from .physical_visit import accepted_exposures
+                seconds, evidence = accepted_exposures(root/session, report, link)
+                signature = digest([signature, evidence])
+            else:
+                try:
+                    with open_registered(root/'qualification-sessions.json') as stream:
+                        entries = json.loads(stream.read(65537))
+                    require(type(entries) is list)
+                except FileNotFoundError:
+                    entries = []
+                require(session not in entries and report['id']==session and report['source']=='synthetic_fixture'
+                        and report.get('plan_visit')==link and report['outcome'] in ('completed','stopped','incomplete'))
+                require([report['dataset'][k] for k in ('id','ra_hours','dec_degrees','frame')]==link['field'])
+                seconds = accepted*binding['seconds']
+                require(type(stats['integration_seconds']) in (int,float) and stats['integration_seconds']==seconds)
             ended = datetime.fromisoformat(report['ended_at'])
             require(ended.tzinfo is not None)
             site = report.get('project_site')
-            details = dict(accepted=accepted,rejected=rejected,simulated=seconds,
+            details = dict(accepted=accepted,rejected=rejected,
+                           simulated=0 if physical else seconds, physical=seconds if physical else 0,
                            frames=captured,captured=captured*binding['seconds'], outcome=report['outcome'],
                            ended_at=ended.isoformat(), panel=binding['panel'], filter=binding['filter'],
-                           version=binding['version'], source='Holodeck',
+                           version=binding['version'], source='Live Observatory' if physical else 'Holodeck',
                            site=site if isinstance(site,str) and len(site)<=80 else None)
             status = 'final'
         except FileNotFoundError:
@@ -578,4 +652,5 @@ def visit_matches(visit, binding):
 
 def observing_projects(observation):
     from .storage import Paths
-    return Projects(Compositions(Paths.read(observation.telescope.directory).data), observation.virtual_root)
+    return Projects(Compositions(Paths.read(observation.telescope.directory).data), observation.virtual_root,
+                    observation.recorded_root)

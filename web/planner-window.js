@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {formatDuration,readWindowIntent,saveWindowIntent,withPlanWrite} from '/planner-model.js';
+import {formatDuration,readWindowIntent,saveWindowIntent,windowIntentKey,withPlanWrite} from '/planner-model.js';
 // Local-time resolution and solar geometry come exclusively from Python.
 // The server owns calculation slots across all pages and browser contexts.
 export async function requestVisibility(action,body,signal,onBusy=()=>{}) {
@@ -51,7 +51,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
     return {date:$('window-date').value,time:$('window-time').value,end_time:$('window-end').value,
       end_next_day:$('window-next-day').value==='true',...(startFold===''?{}:{fold:Number(startFold)}),...(endFold===''?{}:{end_fold:Number(endFold)})};
   }
-  const windowKey=()=>getSite()?.simulation_site&&getPlanId()?getPlanId()+'@holodeck:'+getSite().simulation_site:getPlanId();
+  const windowKey=()=>windowIntentKey(getPlanId(),getSite());
   function siteIdentity() {
     const site=getSite();
     if(!site)return null;

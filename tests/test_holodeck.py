@@ -160,6 +160,30 @@ class HolodeckTest(TestCase):
         self.assertLess(state['field_solution']['offset_arcmin'], .1)
         self.assertTrue(state['tracking'])
 
+    def test_finalization_storage_error_keeps_saved_subs(self):
+        import json
+        from asterielle.observatory_storage import FinalizationSpaceError
+        from asterielle.recorded_sky import session_originals
+
+        self.observing.action(dict(action='simulator_environment', scenario='clear',
+                                   utc='2026-10-15T05:00:00Z', charging=False))
+        with patch.object(self.observing, 'target', return_value=TARGET):
+            self.observing.action(dict(action='target', target_id='NGC7023'))
+        message = 'Free storage before processing the retained FITS.'
+        with patch('asterielle.recorded_sky.save_integration', side_effect=FinalizationSpaceError(message)):
+            self.observing.action(dict(action='image', settings={**SETTINGS, 'focus':False},
+                                       setup_confirmed=False))
+            self.observing.worker.join(20)
+        self.assertFalse(self.observing.worker.is_alive())
+        state = self.observing.snapshot()
+        self.assertEqual((state['phase'], state['error']), ('failed', message))
+        folder = self.observing.product_root() / state['id']
+        report = json.loads((folder / 'session.json').read_text())
+        self.assertEqual((report['outcome'], report['products']), ('failed', ['report','frames']))
+        originals = list(session_originals(folder).glob('*.fits'))
+        self.assertEqual(len(originals), 2)
+        self.assertTrue(all(fits.getheader(path)['ORIGSRC'] == 'SYNTHETIC' for path in originals))
+
     def test_clouded_exposure_is_rejected_then_session_completes(self):
         self.observing.action(dict(action='simulator_environment', scenario='clouds',
                                    utc='2026-10-15T05:00:00Z', charging=False))

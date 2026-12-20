@@ -1,0 +1,23 @@
+/* SPDX-FileCopyrightText: 2026 Lonny Selinger */
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+.magic-layout { max-width: 88rem; width: min(94%, 88rem); margin: 2rem auto; }
+.magic-layout nav, .magic-heading, .magic-actions { display: flex; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
+.magic-heading { justify-content: space-between; }
+.magic-layout h1 { margin: 1rem 0; }
+.magic-layout h2 { margin: 0; font-size: 1.2rem; }
+.magic-grid { display: grid; gap: 1rem; grid-template-columns: minmax(0, 3fr) minmax(19rem, 2fr); align-items: start; }
+.magic-grid > section { min-width: 0; padding: clamp(1rem, 3vw, 2rem); }
+.magic-layout form, #magic-programme, #magic-replay { display: grid; gap: .65rem; }
+.magic-layout select, .magic-layout button { min-height: 2.75rem; }
+.magic-layout form > button { justify-self: start; }
+.magic-layout figure { margin: 1rem 0; }
+.magic-layout figure img { width: 100%; max-height: 60vh; object-fit: contain; background: #071016; border-radius: .4rem; }
+.magic-layout figcaption { font-size: .9rem; margin-top: .35rem; }
+.magic-layout ol { padding-inline-start: 1.4rem; }
+.magic-layout li { margin-block: .35rem; }
+#magic-visits { max-height: 13rem; overflow: auto; margin: 0; }
+#magic-exposure { display: grid; grid-template-columns: max-content 1fr; gap: .35rem .8rem; }
+#magic-exposure dd { margin: 0; font-variant-numeric: tabular-nums; }
+.magic-layout details { margin-top: 1rem; }
+.magic-layout [hidden] { display: none !important; }
+@media (max-width: 47rem) { .magic-grid { grid-template-columns: minmax(0, 1fr); } }

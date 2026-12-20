@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 Lonny Selinger -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAGIC · Asterielle</title>
+<script src="/theme-boot.js"></script>
+<link rel="icon" href="/branding/favicon.png" type="image/png">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/themes.css">
+<link rel="stylesheet" href="/theme-environments.css">
+<link rel="stylesheet" href="/application-shell.css">
+<link rel="stylesheet" href="/branding/starlight.css">
+<link rel="stylesheet" href="/magic.css">
+<script type="module" src="/application-shell.js"></script>
+<script type="module" src="/magic.js"></script>
+</head>
+<body class="app-shell magic-page">
+<div class="imaging-shell">
+<main id="main" class="magic-layout">
+  <nav aria-label="Observatory workspaces"><a href="/planner#plan">Mission Control</a><a href="/observe">Observe</a><a href="/pocket">Pocket</a></nav>
+  <h1>MAGIC</h1>
+  <div class="magic-grid">
+    <section class="panel magic-live" aria-labelledby="magic-status-heading">
+      <div class="magic-heading"><h2 id="magic-status-heading">Observing programme</h2><span id="magic-mode" hidden></span></div>
+      <p id="magic-status" role="status">Reading observatory status…</p>
+      <h3 id="magic-target" hidden></h3>
+      <p id="magic-next" hidden></p>
+      <p id="magic-progress" hidden></p>
+      <figure id="magic-preview" hidden><img alt="Current integration preview"><figcaption></figcaption></figure>
+      <dl id="magic-exposure" hidden></dl>
+      <div class="magic-actions" id="magic-controls" hidden>
+        <button type="button" data-command="pause">Pause</button>
+        <button type="button" data-command="resume">Resume</button>
+        <button type="button" data-command="stop">Stop programme</button>
+      </div>
+      <a id="magic-attended" href="/observe" hidden>Review in attended Observe</a>
+      <details id="magic-results" hidden><summary>Visit results</summary><ol></ol></details>
+    </section>
+    <section class="panel" aria-labelledby="magic-review-heading">
+      <h2 id="magic-review-heading">Review execution</h2>
+      <form id="magic-start">
+        <label for="magic-kind">Execution mode</label>
+        <select id="magic-kind">
+          <option value="holodeck">Holodeck</option>
+          <option value="recorded">Recorded Sky replay</option>
+          <option value="attended">Attended Observe review</option>
+          <option value="physical">Supervised physical programme</option>
+        </select>
+        <p id="magic-scope"></p>
+        <div id="magic-programme">
+          <p id="magic-saved"></p>
+          <ol id="magic-visits"></ol>
+          <p id="magic-defaults">Deferred capture settings use 10 s and IR/CUT.</p>
+          <label><input type="checkbox" id="magic-focus" checked> Autofocus before imaging</label>
+          <label><input type="checkbox" id="magic-adapt" checked> Allow SMART to reassess and reallocate the selected objectives within the reviewed nights</label>
+          <p id="magic-adapt-note" hidden>Automatic SMART reallocation is unavailable on this host. Review a fixed programme.</p>
+        </div>
+        <div id="magic-physical" hidden>
+          <label for="magic-profile">S30 Pro telescope</label>
+          <select id="magic-profile"><option value="">Choose the verified Alpaca profile</option></select>
+          <label><input type="checkbox" id="magic-outdoors"> The telescope is outdoors, level, facing north and clear to move. I have exclusive control and will remain available to intervene throughout the programme.</label>
+          <p>Use the active saved site, a reviewed skyline or survey, fresh forecast limits and a stationary, folded telescope. Check actual weather and equipment conditions before starting.</p>
+        </div>
+        <div id="magic-replay" hidden>
+          <label for="magic-dataset">Registered originals</label><select id="magic-dataset"><option value="">Choose a dataset</option></select>
+          <label for="magic-speed">Replay speed</label>
+          <select id="magic-speed"><option value="1">Original cadence</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
+        </div>
+        <label><input type="checkbox" id="magic-consent" required> I authorize the reviewed activity in this mode.</label>
+        <button type="submit" id="magic-authorize" disabled>Start</button>
+      </form>
+      <p id="magic-feedback" role="status"></p>
+      <details id="magic-weather">
+        <summary>Automatic forecast refresh</summary>
+        <p>Allow automatic forecast queries during attended review. The provider receives approximate site coordinates. You can revoke permission here.</p>
+        <form id="magic-weather-form">
+          <label for="magic-weather-site">Observing site</label><select id="magic-weather-site"></select>
+          <p id="magic-weather-status"></p>
+          <div class="magic-actions"><button type="button" data-forecast="enable">Allow refresh</button><button type="button" data-forecast="disable">Revoke permission</button></div>
+        </form>
+      </details>
+    </section>
+  </div>
+</main>
+</div>
+</body>
+</html>

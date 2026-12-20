@@ -499,22 +499,22 @@ function showBalance(ui, project, show, hooks) {
   const remaining=project.goals.reduce((sum,g)=>sum+g.remaining,0);
   const progress=node('progress');
   progress.max=requested;progress.value=requested-remaining;
-  progress.setAttribute('aria-label','Simulated project goal progress');
+  progress.setAttribute('aria-label',project.mode==='simulator'?'Simulated project goal progress':'Physical project goal progress');
   const pinned=link('Open framing','/framing',projectFraming(project,{field:project.root}));
-  const banner=node('p',project.mode==='simulator'?'Holodeck simulation':'Real observatory project · historical goal credit pending qualification','project-mode');
+  const banner=node('p',project.mode==='simulator'?'Holodeck simulation':'Real observatory project · historical imports retain separate evidence','project-mode');
   const metrics=node('p',project.mode==='simulator'?(`${formatDuration(requested-remaining)} of ${formatDuration(requested)} simulated goal work · ${formatDuration(remaining)} left`+
-    (!remaining?' · Simulated time met':'')):`${formatDuration(requested)} requested · ${formatDuration(remaining)} remaining`);
-  const grid=table(['Field','Filter','Goal',project.mode==='simulator'?'Simulated accepted':'Goal credit','Remaining']);
+    (!remaining?' · Simulated time met':'')):`${formatDuration(requested-remaining)} finalized physical integration · ${formatDuration(remaining)} remaining`);
+  const grid=table(['Field','Filter','Goal',project.mode==='simulator'?'Simulated accepted':'Finalized physical','Remaining']);
   for(const goal of project.goals)
     cells(grid.body,fieldLabel(goal),bands[goal.filter]+' · '+goal.seconds+' s',formatDuration(goal.requested),
-      project.mode==='simulator'?formatDuration(goal.simulated)+(historical&&goal.at_close!==null?' · '+formatDuration(goal.at_close)+' when superseded':'')+(goal.surplus?' · '+formatDuration(goal.surplus)+' extra':''):'Pending qualification',
-      goal.remaining?formatDuration(goal.remaining):'Simulated time met');
+      project.mode==='simulator'?formatDuration(goal.simulated)+(historical&&goal.at_close!==null?' · '+formatDuration(goal.at_close)+' when superseded':'')+(goal.surplus?' · '+formatDuration(goal.surplus)+' extra':''):formatDuration(goal.physical||0),
+      goal.remaining?formatDuration(goal.remaining):project.mode==='simulator'?'Simulated time met':'Physical time met');
   const history=node('details'), historyList=node('ul');
   const defaultView=project.sessions.length?null:node('li','No linked finalized sessions yet.');
   const loadSessions=rows=>{
     for(const s of rows) {
-      const status=s.status==='final'?`${fieldLabel(s)} · ${bands[s.filter]} · ${s.accepted} accepted / ${s.frames??s.accepted+s.rejected} captured · ${formatDuration(s.simulated)} simulated accepted · ${s.outcome} · ${new Date(s.ended_at).toLocaleString()}${s.site?' · '+s.site:''} · Goals v${s.version}`:
-        s.status==='pending'?'Pending finalized Holodeck receipt':'Holodeck receipt needs review';
+      const status=s.status==='final'?`${fieldLabel(s)} · ${bands[s.filter]} · ${s.accepted} accepted / ${s.frames??s.accepted+s.rejected} captured · ${formatDuration(s.physical||s.simulated)} ${s.source==='Live Observatory'?'physical':'simulated'} accepted · ${s.outcome} · ${new Date(s.ended_at).toLocaleString()}${s.site?' · '+s.site:''} · Goals v${s.version}`:
+        s.status==='pending'?'Pending finalized acquisition receipt':'Acquisition receipt needs review';
       historyList.append(node('li',status));
     }
   };
@@ -661,7 +661,8 @@ export async function reviewProjectVisits(projectId, hooks) {
     const validMode=project.mode===hooks.mode()&&!project.archived;
     const grid=table(['Select','Field and filter','Remaining','Already in this plan','Request tonight']);
     const inputs=[];
-    for(const goal of project.goals.filter(g=>g.remaining)){
+    const wished=hooks.wish?.rows;
+    for(const goal of project.goals.filter(g=>g.remaining&&(!wished||wished.has(g.id)))){
       const matching=plan.items.filter(item=>lookup[item.id]?.project===project.id&&
         lookup[item.id].goal===goal.id&&lookup[item.id].confirmed&&item.target_id===goal.field&&
         item.capture?.filter===goal.filter&&item.capture?.seconds===goal.seconds);
@@ -672,8 +673,9 @@ export async function reviewProjectVisits(projectId, hooks) {
       const pick=node('input');
       pick.type='checkbox';
       pick.setAttribute('aria-label','Select '+label);
-      const maximum=Math.max(1,Math.min(720,Math.floor(goal.remaining/60)));
-      const minutes=number(goal.remaining<60?1:Math.min(maximum,30),maximum,label+' minutes tonight');
+      const maximum=Math.max(1,Math.min(wished?.get(goal.id)??720,Math.floor(goal.remaining/60)));
+      const minutes=number(wished?maximum:Math.min(maximum,30),maximum,label+' minutes tonight');
+      if(wished)pick.checked=true;
       const excess=node('input');
       excess.type='checkbox';
       const cell=node('div');
@@ -697,6 +699,7 @@ export async function reviewProjectVisits(projectId, hooks) {
     ui.body.replaceChildren(node('p',`${plan.name} · ${project.mode==='simulator'?'Holodeck simulation':'Physical project'} · Composition R${project.number}`),
       node('p','Review unfinished objectives and choose what to add. New visits start unscheduled. Existing requests remain in this browser’s plan.'),
       grid.table);
+    if(wished)ui.body.append(node('p','Reviewed WISH objectives. Confirm the visit requests and project association here before SMART allocation.'));
     if(!validMode)ui.body.append(node('p',project.archived?'Restore this project to continue.':'Switch observing mode to match this project.'));
     const matchingVisits=batch=>batch.visits.map(expected=>{
       const actual=hooks.plan()?.items.find(item=>item.id===expected.id);
@@ -724,6 +727,7 @@ export async function reviewProjectVisits(projectId, hooks) {
           labelled('Allow a whole minute when less remains',excess),
           button('Review and resume unsaved handoff',processing(ui,async()=>{
             if(!validMode)throw Error('The project and current observing mode must match.');
+            await hooks.wish?.verify();
             const resumed=await projectWrite('resume',{batch:batch.batch,plan:plan.id,...revision,mode:project.mode,excess:excess.checked});
             await saveBatch(resumed);
           })));
@@ -744,6 +748,7 @@ export async function reviewProjectVisits(projectId, hooks) {
       const signature=JSON.stringify(selected);
       if(signature!==fingerprint||!attempt){attempt=identifier();fingerprint=signature;batch=null;}
       if(!batch && hooks.plan()?.items.length+selected.length>100)throw Error('Choose fewer objectives. A plan can hold up to 100 visits.');
+      await hooks.wish?.verify();
       batch??=await projectWrite('prepare',{project:project.id,plan:plan.id,rows:selected,mode:project.mode,...revision},attempt);
       await saveBatch(batch);
     }));

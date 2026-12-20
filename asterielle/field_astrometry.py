@@ -208,6 +208,7 @@ def verify(path, target=None, *, identity=None, measure_focus=False):
     result = dict(state='verified', file=path.name, ra_degrees=float(ra)%360, dec_degrees=float(dec),
                 catalogue='HYG v4.1 · J2000', stars=count, rms_px=round(rms, 3),
                 check_median_px=round(held_out, 3), scale_arcsec_px=round(float(np.sqrt(abs(np.linalg.det(fit[:2])))*NOMINAL_SCALE), 4),
+                position_angle_deg=float(np.degrees(np.arctan2(*fit[1])) % 180),
                 offset_arcmin=round(separation, 3), seed=target['name'] if target else 'FITS pointing',
                 seconds=round(monotonic()-start, 3))
     if measure_focus:

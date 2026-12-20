@@ -77,6 +77,8 @@ hours and degrees through SQLite without display rounding. See the
    existing listener options and browser address. Open Planning Desk in the
    same browser profile and verify the saved plan before observing.
 
+Alpha.3 to Alpha.4 also uses identical catalogue files. Keep the same profile and browser origin and follow the backup, separate extraction and rollback steps above.
+
 The same approach applies when you have verified that both catalogue files
 are unchanged. An unchanged catalogue cannot recover a centre missing from
 an older plan. If Asterielle reports that an original centre is unavailable,

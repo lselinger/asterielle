@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 import json
 import logging
 import os
+import re
 import stat
 from pathlib import Path
 from threading import Thread
@@ -162,16 +163,102 @@ def supported():
 
 def _replace(path, content):
     temp = path.with_suffix(path.suffix + '.partial')
-    temp.write_bytes(content)
-    temp.replace(path)
+    with temp.open('xb') as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+    _publish(temp, path)
 
 
-def session_originals(folder):
-    """Return the capture folder only for a finalized owned camera observation."""
+def _publish(temporary, path):
+    # These products belong to a new unique session. An unexpected existing
+    # output must survive. Keep staging evidence if publication fails.
+    os.link(temporary, path, follow_symlinks=False)
+    fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fsync(fd)
+        temporary.unlink()
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def save_integration(stack, destination, target, previews, *, source):
+    from .observatory_storage import integration_budget, require_capacity
+
+    height, width = stack.coverage.shape
+    preview_bytes = sum(len(data) for data in previews.values()) if previews else 0
+    size = integration_budget(width, height, rejection_map=stack.pixel_rejection is not None,
+                              preview_bytes=preview_bytes, receipt_bytes=262144 + 1024 * stack.accepted)
+    require_capacity((destination, size, 4))
+    pending = destination / 'integrated.fits.partial'
+    raw = os.open(pending, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(raw, 'wb') as stream:
+        stack.save(stream, target, source=source)
+        stream.flush()
+        os.fsync(stream.fileno())
+    _publish(pending, destination / 'integrated.fits')
+
+
+# An acquisition intent records writer ownership, independent of credit.
+INTENT = 'acquisition-intent.json'
+
+
+def acquisition_intent(folder, source):
+    with open_registered(folder / INTENT) as stream:
+        raw = stream.read(16385)
+    if len(raw) > 16384:
+        raise ValueError('Acquisition intent exceeds its size limit.')
+    value = json.loads(raw)
+    if (not isinstance(value, dict) or value.get('id') != folder.name
+            or value.get('source') != source or 'visit' not in value
+            or not isinstance(value.get('dataset'), dict)):
+        raise ValueError('Invalid acquisition intent.')
+    if value['visit'] is not None:
+        if source != 'synthetic_fixture':
+            raise ValueError('Visit intent requires Holodeck.')
+        from .visit_revisions import visit_key
+        visit = value['visit']
+        if not isinstance(visit, dict) or set(visit) != {'plan', 'entry'}:
+            raise ValueError('Invalid Holodeck acquisition association.')
+        visit_key(visit['plan'], visit['entry'])
+    return value
+
+
+def interrupted_session(folder, source, active=None):
+    """Read an interrupted run without modifying its evidence or issuing a receipt."""
+    if folder.name == active or folder.is_symlink() or not folder.is_dir():
+        return None
+    if (folder / 'session.json').exists() or (folder / 'session.json').is_symlink():
+        return None
+    try:
+        intent = acquisition_intent(folder, source)
+    except FileNotFoundError:
+        # Older Holodeck runs have their own root. A live folder without
+        # explicit ownership is ambiguous and stays outside the library.
+        if source != 'synthetic_fixture':
+            return None
+        intent = None
+    exposures = folder / 'exposures'
+    has_originals = not exposures.is_symlink() and exposures.is_dir() and bool(original_names(exposures))
+    if intent is None and not has_originals:
+        return None
+    return dict(id=folder.name, dataset=intent['dataset'] if intent else {'name':'Unfinished Holodeck session'},
+                source=source, outcome='interrupted', stats={}, products=[],
+                ended_at='', has_originals=has_originals,
+                error='Session interrupted. Saved exposures are available for inspection or offline processing.',
+                association_unknown=intent is None)
+
+
+def session_originals(folder, *, virtual=False, active=None):
+    """Return originals for a committed receipt or an interrupted virtual run."""
     if folder.is_symlink():
         raise FileNotFoundError()
-    with open_registered(folder / 'session.json') as stream:
-        report = json.loads(stream.read(65536))
+    try:
+        with open_registered(folder / 'session.json') as stream:
+            report = json.loads(stream.read(65536))
+    except FileNotFoundError:
+        report = interrupted_session(folder, 'synthetic_fixture' if virtual else 'alpaca', active)
     directory = folder / 'exposures'
     if (not isinstance(report, dict) or report.get('id') != folder.name
             or report.get('source') not in ('alpaca','synthetic_fixture') or directory.is_symlink() or not directory.is_dir()):
@@ -179,7 +266,7 @@ def session_originals(folder):
     return directory
 
 
-def history(root):
+def history(root, *, virtual=False, active=None):
     results = []
     try:
         qualifications = json.loads((root / 'qualification-sessions.json').read_text())
@@ -194,6 +281,8 @@ def history(root):
             if row['id'] != report.parent.name:
                 continue
             row['source'] = value.get('source','recorded')
+            if isinstance(value.get('error'), str):
+                row['error'] = value['error']
             row['qualification'] = row['id'] in qualifications
             if row['source']=='synthetic_fixture' and isinstance(value.get('plan_visit'),dict):
                 row['plan_visit'] = value['plan_visit']
@@ -211,7 +300,17 @@ def history(root):
             results.append(row)
         except (OSError, ValueError, KeyError):
             continue
-    return sorted(results, key=lambda row: row['ended_at'], reverse=True)
+    indexed = {row['id'] for row in results}
+    for folder in root.glob('*'):
+        if folder.name in indexed or not re.fullmatch(r'[0-9a-f]{32}', folder.name):
+            continue
+        try:
+            row = interrupted_session(folder, 'synthetic_fixture' if virtual else 'alpaca', active)
+        except (ValueError, OSError):
+            continue
+        if row:
+            results.append(row)
+    return sorted(results, key=lambda row: row['ended_at'] or '', reverse=True)
 
 
 def replay(observe, key, name, folder, speed, destination, reject_trails=True, reject_clouds=False):
@@ -220,8 +319,13 @@ def replay(observe, key, name, folder, speed, destination, reject_trails=True, r
     integrate(observe, key, name, source, destination, reject_trails, reject_clouds, speed=speed)
 
 
-def integrate(observe, key, name, source, destination, reject_trails=True, reject_clouds=False, *, speed=None, provenance="recorded"):
+def integrate(observe, key, name, source, destination, reject_trails=True, reject_clouds=False, *, speed=None, provenance="recorded", plan_visit=None):
     from .recorded_acquisition import WAKE
+    from .observatory_storage import FinalizationSpaceError, integration_budget, require_capacity
+
+    def reserve(width, height):
+        require_capacity((destination, integration_budget(width, height, rejection_map=True), 4))
+
     import cv2
     from . import exposure_quality, robust_integration
     from .recorded_stack import (ALGORITHM, MAX_FWHM, MAX_RMS, MIN_MATCHES, MIN_OVERLAP,
@@ -326,7 +430,9 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
                 stage = lambda text: observe.recorded_progress(text)
                 if not reason:
                     try:
-                        stack.add(frame, stage, metrics)
+                        stack.add(frame, stage, metrics, reserve=reserve)
+                    except FinalizationSpaceError:
+                        raise
                     except UnusableFrame as failure:
                         reason = str(failure)
                     except (OSError, ValueError, TypeError, IndexError, OverflowError, cv2.error):
@@ -346,6 +452,7 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
                 durations.append(monotonic() - t0)
                 current = dict(file=frame.path.name, observed_at=frame.observed, exposure_seconds=frame.seconds,
                                **({'requested_seconds':frame.requested_seconds, 'commanded_at':frame.commanded_at} if frame.requested_seconds is not None else {}),
+                               **({'verified_field':frame.verified_field} if frame.verified_field else {}),
                                filter=frame.filter, accepted=not reason, rejection=reason,
                                processing_seconds=round(durations[-1], 4), **metrics)
                 journal.write(json.dumps(current, allow_nan=False) + '\n')
@@ -367,7 +474,7 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
                 stage('Waiting for the next exposure')
     except (OSError, RuntimeError, ValueError, cv2.error) as failure:
         LOG.warning('Recorded Sky interrupted (%s)', type(failure).__name__)
-        error = str(failure) if isinstance(failure, RuntimeError) else 'Could not continue the acquisition session.'
+        error = str(failure) if isinstance(failure, (RuntimeError, FinalizationSpaceError)) else 'Could not continue the acquisition session.'
         observe.stop.set()
     finally:
         loader.join()
@@ -395,12 +502,6 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
     try:
         if stack.accepted:
             observe.recorded_progress('Saving linear stack and display preview')
-            temp = destination / 'integrated.fits.partial'
-            stack.save(temp, name, source=provenance)
-            temp.replace(destination / 'integrated.fits')
-            products.append('fits')
-            if pulse:
-                pulse.event('fits-saved', {'bytes':(destination/'integrated.fits').stat().st_size}, source=provenance)
             if stack.refinement['state'] == 'complete':
                 if pulse:
                     pulse.event('refinement-complete', stack.refinement, source=provenance)
@@ -411,6 +512,10 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
                     LOG.warning('Retaining the running-mean display after refined preview failed')
                     if pulse:
                         pulse.event('preview-failed', source=provenance)
+            save_integration(stack, destination, name, preview, source=provenance)
+            products.append('fits')
+            if pulse:
+                pulse.event('fits-saved', {'bytes':(destination/'integrated.fits').stat().st_size}, source=provenance)
             if preview:
                 _replace(destination / 'stack.jpg', preview['artistic'])
                 _replace(destination / 'stack-actual.jpg', preview['actual'])
@@ -418,11 +523,12 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
                 products.append('preview')
                 if current is not None and rendered_revision > stack.accepted:
                     observe.recorded_frame(preview, rendered_revision, counters(), current)
-    except (OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError) as failure:
         LOG.warning('Recorded Sky could not finalize a generated product')
         if pulse:
             pulse.event('save-failed', source=provenance)
-        error = 'Could not save every generated product. Check available storage.'
+        error = (str(failure) if isinstance(failure, FinalizationSpaceError) else
+                 'Could not save every generated product. Free space and process the retained FITS again.')
     if not stack.accepted and not observe.stop.is_set() and not error and (provenance=='recorded' or not processed):
         error = 'No exposures passed the stack quality checks. Originals are preserved.'
     outcome = 'failed' if error else 'stopped' if observe.stop.is_set() else 'completed'
@@ -452,6 +558,7 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
                                    sky_normalization='Paired smooth-sky RGB medians relative to the first accepted frame; equal weights',
                                    preview='Coverage-weighted area resampling, clean-border crop, smoothed asinh stretch and optional bounded planar correction'),
                    products=products, stats=counters(),
+                   **({'plan_visit':plan_visit} if plan_visit is not None else {}),
                    display=dict(skipped=skipped_previews, rendered=len(display_times),
                                 mean_seconds=sum(display_times)/len(display_times) if display_times else None,
                                 max_seconds=max(display_times, default=None),
@@ -461,6 +568,7 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
     try:
         _replace(destination / 'session.json', json.dumps(summary, indent=2, allow_nan=False).encode())
     except OSError:
-        observe.recorded_finished('failed', 'Could not save the Recorded Sky session report.', products, summary['stats'])
+        message = (error or 'Could not save the session report.') + ' Retained FITS can be processed again after freeing space.'
+        observe.recorded_finished('failed', message, products, summary['stats'])
     else:
         observe.recorded_finished(outcome, error, products, summary['stats'])

@@ -325,7 +325,7 @@ body.standalone-remote .wb-integrated-camera .wb-camera-empty {min-height:clamp(
  .tonight-windows{display:flex;flex-wrap:wrap}
  .tonight-windows li{flex:1}
 }
-:root[data-theme=red-night-vision] .tonight-plan img{filter:grayscale(1) sepia(1) saturate(3) hue-rotate(315deg) brightness(.63)}
+:root[data-theme=red-night-vision] .tonight-plan img{filter:brightness(.65)}
 [data-tool=plan] .panel-body{padding:9px 10px}
 @container (max-width:480px){
  .tonight-chart .celestial-plot text{font-size:23px}
@@ -369,7 +369,7 @@ body.standalone-remote .wb-integrated-camera .wb-camera-empty {min-height:clamp(
 .wb-project-heading{align-items:center}
 }
 :root[data-theme=red-night-vision] .wb-project-preview{
- filter:grayscale(1) sepia(1) saturate(3) hue-rotate(315deg) brightness(.63)
+ filter:brightness(.65)
 }
 .canvas-mobile [data-tool=photographic-project]{height:auto!important}
 .canvas-mobile [data-tool=photographic-project] .panel-body{container-type:inline-size}

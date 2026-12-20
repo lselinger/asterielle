@@ -3,6 +3,7 @@
 """Development-only, anchored, recoverable reset of enumerated configuration files."""
 from copy import deepcopy
 import base64
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -14,7 +15,7 @@ from .config_paths import directory_fd
 from .settings import defaults, validate, ROOT
 
 PENDING = 'reset.pending.json'
-FULL = re.compile(r'(?:config\.json|config\.revision-[0-9]+\.json|telescopes\.json|'
+FULL = re.compile(r'(?:config\.json|config\.revision-[0-9]+(?:\.recovered)?\.json|telescopes\.json|'
                   r'telescopes-v1-backup-[0-9a-f]{32}\.json|\.config-[a-zA-Z0-9_]+|'
                   r'telescopes-[a-zA-Z0-9_]+\.tmp|hardware-capabilities\.json|capabilities-[0-9a-f]{32}\.tmp)\Z')
 ONBOARDING = re.compile(r'(?:config\.json|telescopes\.json|telescopes-v1-backup-[0-9a-f]{32}\.json|hardware-capabilities\.json)\Z')
@@ -163,15 +164,10 @@ class DeveloperReset:
     def reset(self, scope, confirmation):
         if scope not in ('full','onboarding') or confirmation != ('RESET' if scope=='full' else 'RESET ONBOARDING'):
             raise ValueError('Explicit scope confirmation required')
-        with self.settings.lock, self.service.lock:
+        with self.settings.lock, self.service.lock, ExitStack() as resources:
             self._safe()
             s=self.service
-            try:fd=directory_fd(self.settings.directory)
-            except FileNotFoundError:
-                parent=directory_fd(self.settings.directory.absolute().parent)
-                try:os.mkdir(self.settings.directory.name,mode=0o700,dir_fd=parent)
-                finally:os.close(parent)
-                fd=directory_fd(self.settings.directory)
+            fd = os.dup(resources.enter_context(self.settings.writer()))
             try:
                 if PENDING in os.listdir(fd):
                     p=self._read_pending(fd)

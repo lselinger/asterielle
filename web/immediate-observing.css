@@ -10,7 +10,9 @@ html:has(body.observe-page) {scrollbar-gutter:stable}
 .observe h1 {font-size:clamp(2rem,5vw,3rem)}
 .observe h2 {font-size:1.2rem}
 .observe-heading,.observe-actions,.observe-monitor-heading {display:flex; align-items:center; flex-wrap:wrap; gap:.65rem}
-.observe-heading {margin-bottom:1rem; justify-content:space-between}
+.observe-heading {margin-bottom:1rem}
+.observe-heading h1 {margin-right:auto}
+.observe-shortcuts {display:flex;align-items:center;flex-wrap:wrap;gap:.65rem}
 .observe-layout {display:grid; grid-template-columns:minmax(16rem,1fr) minmax(0,1.85fr); gap:1rem; align-items:start}
 .observe .panel {padding:1rem; border:1px solid var(--line,#255264); border-radius:1rem; min-width:0}
 .observe-connection {display:grid; grid-template-columns:1fr auto; align-items:center; gap:.85rem; margin-bottom:1rem}

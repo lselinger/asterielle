@@ -10,10 +10,12 @@ import {installPlanNavigation} from '/plan-navigation.js';
 import {createVisibility} from '/planner-visibility.js';
 import {
   ASSIGNMENTS, STORAGE_KEY, WINDOW_KEY, SELECTION_KEY, withPlanWrite, createStore, exportJSON, importJSON,
-  mergeImport, newId, validateLibraryManifest, validateSite, appendTarget, acquisitionTargetId, planWithAcquisitionTargets, missingPreviousCentre, MISSING_PREVIOUS_CENTRE,
+  mergeImport, newId, newPlanItem, saveWindowIntent, windowIntentKey, scheduleContext, validateLibraryManifest, validateSite, appendTarget, acquisitionTargetId, planWithAcquisitionTargets, missingPreviousCentre, MISSING_PREVIOUS_CENTRE,
 } from '/planner-model.js';
 
 import {getProject,projectWrite,reviewProjectVisits} from '/photographic-projects.js';
+import {installWish} from '/wish.js';
+import {installChoreographer} from '/night-choreographer.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, text, className) => {
@@ -86,7 +88,7 @@ async function act(change, notice = 'Saved locally in this browser.', guideActio
       if(localStorage.getItem(STORAGE_KEY)!==(original.original()??null))
         throw Error('Planner changed in another tab. Reload before editing.');
       await beforeSave(next);
-      if(externalPending||store!==original)throw Error('The browser plan changed. Reopen the original visit and retry to recover the committed split.');
+      if(externalPending||store!==original)throw Error('The browser plan changed while saving. Review the current plan before retrying.');
     }
     state = store.save(next);
     render(); message(notice);
@@ -750,12 +752,15 @@ async function start() {
         externalPending:externalPending||!store.writable||storage.getItem(STORAGE_KEY)!==(store.original()??null)}),
       getPageState:()=>document.body.dataset.task==='plan'?
         (activePlan()?.items.some(i=>missingPreviousCentre(catalogue,i))?'historical-unavailable':
-          activePlan()?.items.every(i=>objectCache.has(acquisitionTargetId(i)))?'ready':'loading'):catalogueStatus,getSite:planningSite, getPlanId: () => activePlan()?.id,getPlan:()=>planWithAcquisitionTargets(activePlan()),getTarget:id=>objectCache.get(id),saveSchedule:(schedule,order,planId,check)=>act(s=>{
+          activePlan()?.items.every(i=>objectCache.has(acquisitionTargetId(i)))?'ready':'loading'):catalogueStatus,getSite:planningSite, getPlanId: () => activePlan()?.id,getPlan:()=>planWithAcquisitionTargets(activePlan()),getTarget:id=>objectCache.get(id),saveSchedule:(schedule,order,planId,check,verify)=>act(s=>{
         const p=s.plans.find(p=>p.id===planId);
         if(!p||s.selected_plan_id!==planId)throw new Error('The selected plan changed. Review the draft and save again.');
         check?.();
         p.schedule=schedule;p.items=order.map(id=>p.items.find(i=>i.id===id)).filter(Boolean);
-      },'Proposed schedule saved locally; no telescope execution authorized.'), getTargets: () => document.body.dataset.task==='plan'?[...new Set(activePlan()?.items.map(acquisitionTargetId)||[])].map(id=>objectCache.get(id)).filter(Boolean):lastTargets,getRequestedMinutes:id=>{
+      },'Proposed schedule saved locally; no telescope execution authorized.',null,async()=>{
+        await verify();
+        check();
+      }), getTargets: () => document.body.dataset.task==='plan'?[...new Set(activePlan()?.items.map(acquisitionTargetId)||[])].map(id=>objectCache.get(id)).filter(Boolean):lastTargets,getRequestedMinutes:id=>{
         const group=observingObjectives(activePlan()).find(objective=>objective.id===id);
         const selected=group?.visits.find(item=>item.id===$('whole-night-overview').dataset.selectedEntry);
         return selected?.duration_minutes??(group?.visits.length===1?group.visits[0].duration_minutes:null);
@@ -793,23 +798,24 @@ async function start() {
     const origin=new URLSearchParams(location.search);const selected=state.plans.find(p=>p.id===origin.get('plan'));
     if(selected&&selected.id!==state.selected_plan_id)await act(s=>{s.selected_plan_id=selected.id;});
     render(); $('planner').hidden = false;
+    const requestedTool=new Map([['wish','desk-wish'],['weather','desk-weather']]).get(origin.get('tool'));
+    if(requestedTool)
+      requestAnimationFrame(()=>document.querySelector('[data-desk-tool="'+requestedTool+'"]')?.click());
     if(origin.has('from')){
       const {label,href}=returnDestination(origin);
       const back=el('a','Return to '+label,'button');
       back.href=href;
       document.querySelector('.desk-workspace-controls')?.prepend(back);
     }
-    const project=origin.get('project');
-    if(project){
+    function openProjectReview(project,wish=null){
       const context=el('a','Project details','button');
       context.href='/framing?'+new URLSearchParams({view:'projects',project,from:'plan',returnPlan:activePlan()?.id??''});
       document.querySelector('.desk-workspace-controls')?.prepend(context);
       void getProject({id:project}).then(value=>{
         context.textContent='Project · '+value.name;
       }).catch(()=>{});
-      const url=new URL(location.href);url.searchParams.delete('project');url.hash='plan';
-      history.replaceState(null,'',url);
       void reviewProjectVisits(project,{
+        wish,
         plan:activePlan,mode:()=>virtualSite?'simulator':'physical',
         visibility:ids=>visibility.previewFields(ids),
         focus:id=>{visibility.focusTarget(id);$('plan-items').querySelector('[data-visit-id="'+id+'"] button')?.focus();},
@@ -826,11 +832,156 @@ async function start() {
             if(plan.items.length+visits.length>100||visits.some(v=>plan.items.some(old=>v.id===old.id)))
               throw Error('The project visits do not fit this plan or have already been added.');
             plan.items.push(...visits);
-          },'Project visits saved · choose Allocate or SMART Optimize to schedule them.');
+          },'Project visits saved · choose Allocate or SMART Optimize to schedule them.',null,wish?.verify);
           if(!ok)throw Error($('planner-status').textContent);
         },
       });
     }
+    const project=origin.get('project');
+    if(project){
+      const url=new URL(location.href);url.searchParams.delete('project');url.hash='plan';
+      history.replaceState(null,'',url);
+      openProjectReview(project);
+    }
+
+    const wishContext=()=>({...visibility.wishInputs(),site:planningSite(),
+      selection:virtualSite?'holodeck':activePlan()?.site_id?'configured':'default'});
+    installWish({
+      context:wishContext,csrf:()=>visibility.wishCsrf(),
+      async transfer({selected,night,assessment,request,verify}){
+        if(visibility.hasDraft())throw Error('Finish or discard the open schedule draft before creating a WISH plan.');
+        const site=planningSite(), sourcePlan=activePlan(), id=newId();
+        const name='WISH · '+night.window.date;
+        const projectId=selected[0].project;
+        await refreshIdentities();
+        let stagedWindow;
+        const saved=await act(next=>{
+          if(visibility.hasDraft()||next.selected_plan_id!==sourcePlan?.id)
+            throw Error('The current planning workspace changed. Reassess WISH before creating a plan.');
+          if(next.plans.length>=30)throw Error('The planner holds 30 plans. Manage existing plans before creating a WISH plan.');
+          const items=projectId?[]:selected.map(row=>({
+            ...newPlanItem(row.target,row.suggested_minutes,catalogue),
+            capture:{filter:row.filter,seconds:row.seconds},
+          }));
+          next.plans.push({id,name,site_id:sourcePlan.site_id,items});
+          next.selected_plan_id=id;
+        },'WISH plan created · review the unscheduled visits with SMART Optimize.',null,async()=>{
+          await verify();
+          if(visibility.hasDraft())throw Error('The schedule draft changed. Review it before creating a plan.');
+          const before=storage.getItem(WINDOW_KEY);
+          if(!saveWindowIntent(windowIntentKey(id,site),site,night.window))throw Error('The reviewed observing window could not be saved.');
+          stagedWindow={before,after:storage.getItem(WINDOW_KEY)};
+        });
+        if(!saved){
+          if(stagedWindow)await withPlanWrite(()=>{
+            if(storage.getItem(WINDOW_KEY)!==stagedWindow.after)return;
+            if(stagedWindow.before===null)storage.removeItem(WINDOW_KEY);
+            else storage.setItem(WINDOW_KEY,stagedWindow.before);
+          });
+          throw Error($('planner-status').textContent);
+        }
+        document.getElementById('desk-wish').close();
+        if(request.policy==='strict'){
+          try {await visibility.adoptWishWeather(assessment.forecast_revision,request.limits);}
+          catch(error){message(error.message,true);}
+        }
+        if(projectId){
+          const rows=new Map(selected.map(row=>[row.goal,row.suggested_minutes]));
+          openProjectReview(projectId,{rows,verify});
+        }
+      },
+    });
+    installChoreographer({context:wishContext,csrf:()=>visibility.wishCsrf(),handoff:{
+      async prepare(record,night){
+        if(visibility.hasDraft())throw Error('Finish or discard the open schedule draft before transferring a night.');
+        await refreshIdentities();
+        const site=planningSite(), source=activePlan(), id=newId(), groups=new Map();
+        const items=night.visits.map(visit=>{
+          const item={...newPlanItem(visit.target,visit.wall_seconds/60,catalogue),
+            capture:{filter:visit.filter,seconds:visit.seconds}};
+          if(visit.project){
+            let group=groups.get(visit.project);
+            if(!group){
+              group={project:visit.project,version:visit.objective_version,generation:visit.objective_generation,rows:[]};
+              groups.set(visit.project,group);
+            }
+            group.rows.push({goal:visit.goal,visit:item});
+          }
+          return item;
+        });
+        const blocks=night.visits.map((visit,index)=>({entry_id:items[index].id,start_utc:visit.start_utc,end_utc:visit.end_utc}));
+        const schedule={version:1,context:scheduleContext(site,night.start_utc,night.end_utc,record.input.request),blocks};
+        return {plan:{id,site_id:source.site_id,name:'Programme · '+night.window.date,items,schedule},
+          binding:{plan:id,mode:virtualSite?'simulator':'physical',groups:[...groups.values()]},
+          request:newId().replaceAll('-','')};
+      },
+      async apply(pending, record, night, verify, check){
+        if(visibility.hasDraft())throw Error('Finish or discard the open schedule draft before transferring a night.');
+        const {plan,binding,request}=pending;
+        const existing=state.plans.find(old=>old.id===plan.id);
+        if(existing&&JSON.stringify(existing)!==JSON.stringify(plan))
+          throw Error('The transferred plan changed. Keep it for manual review and reassess the programme.');
+        if(!existing){
+          const site=planningSite();
+          await refreshIdentities();
+          let stagedWindow;
+          const ok=await act(next=>{
+            if(next.plans.length>=30)throw Error('The planner holds 30 plans. Manage existing plans before transferring this night.');
+            if(visibility.hasDraft()||next.plans.some(old=>old.id===plan.id))
+              throw Error('The planning workspace changed while transferring this night.');
+            next.plans.push(plan);next.selected_plan_id=plan.id;
+          },'Reviewed night saved. Checking project links if needed.',null,async()=>{
+            await verify();
+            const before=storage.getItem(WINDOW_KEY);
+            if(!saveWindowIntent(windowIntentKey(plan.id,site),site,night.window))
+              throw Error('The reviewed observing window could not be saved.');
+            stagedWindow={before,after:storage.getItem(WINDOW_KEY)};
+          });
+          if(!ok){
+            if(stagedWindow)await withPlanWrite(()=>{
+              if(storage.getItem(WINDOW_KEY)!==stagedWindow.after)return;
+              if(stagedWindow.before===null)storage.removeItem(WINDOW_KEY);
+              else storage.setItem(WINDOW_KEY,stagedWindow.before);
+            });
+            throw Error($('planner-status').textContent);
+          }
+        }
+        if(binding.groups.length){
+          try {
+            const entries=binding.groups.flatMap(group=>group.rows.map(row=>[group,row]));
+            const links=await projectWrite('links',{plan:plan.id,items:entries.map(([,row])=>({id:row.visit.id,revision:null}))});
+            if(!entries.every(([group,row])=>links[row.visit.id]?.confirmed&&
+               links[row.visit.id].project===group.project&&links[row.visit.id].goal===row.goal&&
+               links[row.visit.id].version===group.version)){
+              check();
+              await verify();
+              if(JSON.stringify(state.plans.find(p=>p.id===plan.id))!==JSON.stringify(plan))
+                throw Error('The transferred plan changed before project association.');
+              const result=await projectWrite('bind-programme',binding,request);
+              if(result.plan!==plan.id||result.linked.length!==entries.length)
+                throw Error('Project link confirmation is uncertain. Resume the handoff from Night Choreographer.');
+            }
+          }catch(error){
+            throw Error('The Mission Control plan was saved. Project links could not be confirmed. Resume the night handoff to check the outcome. '+error.message);
+          }
+        }else if(existing)await verify();
+        check();
+        if(activePlan()?.id!==plan.id&&!await act(next=>{next.selected_plan_id=plan.id;}))
+          throw Error('The night was saved. Select it in Manage plans.');
+        await refreshProjectLinks(true);
+        message('Programme night transferred. Review the saved schedule in Mission Control.');
+        if(record.input.request.policy==='strict'){
+          try {await visibility.adoptWishWeather(record.programme.forecast_revision,record.input.request.limits);}
+          catch(error){message(error.message,true);}
+        }else visibility.advisoryWeather();
+      },
+      async open(id){
+        if(visibility.hasDraft())throw Error('Finish or discard the open schedule draft before opening another plan.');
+        if(!state.plans.some(plan=>plan.id===id))throw Error('This Mission Control plan has been removed. Reassess the programme.');
+        if(activePlan()?.id!==id&&!await act(next=>{next.selected_plan_id=id;}))
+          throw Error($('planner-status').textContent);
+      },
+    }});
     const entry=origin.get('visit')||origin.get('entry');
     if(entry){
       visibility.focusTarget(entry);

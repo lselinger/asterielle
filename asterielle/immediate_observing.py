@@ -37,6 +37,8 @@ class ImmediateObserving:
         self.pulse_timings = {}
         self.pulse_storage_at = None
         self.lock = RLock()
+        self.control = RLock()
+        self.magic_owner = None
         self.worker = None
         self.stop = Event()
         self.closed = False
@@ -75,6 +77,7 @@ class ImmediateObserving:
             if state.get('source') == 'alpaca' and self.adapter:
                 state['camera_link'] = self.adapter.link_state()
                 state['mount_link'] = self.adapter.link_state(mount=True)
+                state['mount_profile_id'] = self.adapter.key
                 state['independent_pointing_available'] = self.adapter.catalogue_pointing
                 state['dither_available'] = (self.adapter.catalogue_pointing and
                     (state.get('encoder_report') or {}).get('canpulseguide') is True)
@@ -112,10 +115,12 @@ class ImmediateObserving:
                             native_products=list(products), native_metadata=row.get('metadata',{})))
             if self.telescope._context.saved['mode'] == 'simulator':
                 from .recorded_sky import history
-                state['recorded_history'] = history(self.product_root())
+                active = self.state.get('id') if self.worker and self.worker.is_alive() else None
+                state['recorded_history'] = history(self.product_root(), virtual=True, active=active)
             elif self.recorded_history is None:
                 from .recorded_sky import history
-                self.recorded_history = history(self.recorded_root)
+                active = self.state.get('id') if self.worker and self.worker.is_alive() else None
+                self.recorded_history = history(self.recorded_root, active=active)
             if self.recorded_history and 'recorded_history' not in state:
                 state['recorded_history'] = deepcopy(self.recorded_history if all_recordings else self.recorded_history[:12])
             if self.recorded_source is not None and (state['source']=='recorded' or state.get('independent_stack')):
@@ -252,7 +257,7 @@ class ImmediateObserving:
                 self.pulse_timings.update(values)
 
     def stop_current(self, session):
-        with self.lock:
+        with self.control, self.lock:
             if (type(session) is not str or self.state.get('id')!=session
                     or self.state['phase'] not in ('preparing','acquiring','focusing','imaging','aligning','stopping')):
                 raise PermissionError('That observing session is no longer active')
@@ -269,7 +274,35 @@ class ImmediateObserving:
             return self.telescope._session.action(
                 dict(action='session_auto', id=profile_id, enabled=enabled), observing=True)
 
-    def action(self, value, *, equipment_profile=None):
+    def claim_magic(self, owner, *, simulator):
+        with self.control, self.lock:
+            mode = self.telescope.operating_context()['mode']
+            if (self.magic_owner is not None or self.closed or self.worker and self.worker.is_alive()
+                    or self.adapter is not None or self.hardware_reserved.is_set()
+                    or (self.imaging.snapshot().get('session') or {}).get('state') in ACTIVE
+                    or self.state.get('phase') in ('action_required','recovering')
+                    or simulator != (mode == 'simulator')):
+                raise PermissionError('Finish the current operation and disconnect Observe before authorizing MAGIC in the matching mode.')
+            with self.telescope.lock:
+                if self.telescope.live_in_use():
+                    raise PermissionError('Release existing equipment ownership before authorizing MAGIC.')
+            self.magic_owner = owner
+
+    def release_magic(self, owner):
+        with self.control:
+            if self.magic_owner is owner:
+                self.magic_owner = None
+
+    def action(self, value, *, equipment_profile=None, owner=None, session_id=None, physical_visit=None):
+        with self.control:
+            if self.magic_owner is not owner:
+                raise PermissionError('MAGIC owns Observe. Use MAGIC Pause or Stop before taking manual control.')
+            if physical_visit is not None and (owner is None or value.get('action') != 'field_image' or not session_id):
+                raise PermissionError('Physical visit evidence requires the executing MAGIC owner.')
+            return self._action(value, equipment_profile=equipment_profile, session_id=session_id,
+                                physical_visit=physical_visit)
+
+    def _action(self, value, *, equipment_profile=None, session_id=None, physical_visit=None):
         action = value.get('action')
         fields = {
             'connect': {'source', 'profile_id'},
@@ -288,6 +321,8 @@ class ImmediateObserving:
             'recorded_start': {'dataset','speed'},
             'field_capture': {'seconds','count'},
             'field_snapshot': {'seconds','clear_of_sun'},
+            'survey_capture': {'site','placement','conditions','environment','clear_of_sun','grid','seconds'},
+            'survey_stop': set(),
             'field_preview_start': {'seconds','clear_of_sun','camera'},
             'field_preview_stop': set(),
             'field_preview_save': {'frame_id'},
@@ -313,6 +348,8 @@ class ImmediateObserving:
             'recorded_start': {'reject_trails','reject_clouds'},
             'recover': {'source'},
             'field_image': {'dither'},
+            'field_snapshot': {'camera'},
+            'survey_capture': {'resume'},
             'image': {'plan_visit'},
             'field_steering_start': {'x','y'},
         }.get(action, set())
@@ -418,6 +455,12 @@ class ImmediateObserving:
                 self.stop.set()
                 self.publish(phase='stopping',status='Verifying camera completion')
                 return self.snapshot()
+            if action in ('survey_stop', 'stop') and busy and self.state.get('survey_capture', {}).get('state') == 'running':
+                self.stop.set()
+                self.publish(status='Stopping survey · keeping saved frames')
+                return self.snapshot()
+            if action == 'survey_stop':
+                return self.snapshot()
             if action == 'stop':
                 if busy and self.state['phase'] in ('preparing', 'acquiring', 'focusing', 'imaging', 'aligning', 'stopping'):
                     self.stop.set()
@@ -440,7 +483,7 @@ class ImmediateObserving:
                 return self.snapshot()
             if action == 'recorded_start':
                 return self.start_recorded(value['dataset'], value['speed'],
-                                           value.get('reject_trails', True), value.get('reject_clouds', False))
+                                           value.get('reject_trails', True), value.get('reject_clouds', False), session_id=session_id)
             if self.state['source'] == 'recorded':
                 if action == 'disconnect':
                     self.state = dict(source=None, phase='disconnected', target=None, error=None)
@@ -610,7 +653,8 @@ class ImmediateObserving:
                     if dither and (self.state.get('encoder_report') or {}).get('canpulseguide') is not True:
                         raise PermissionError('This mount does not currently report pulse guiding for dithering.')
                     return self.start_field(value['seconds'], value['count'], target=target,
-                                            autofocus=value['autofocus'], dither=dither)
+                                            autofocus=value['autofocus'], dither=dither,
+                                            physical_visit=physical_visit, session_id=session_id)
 
                 def point_field():
                     checks = self.recorded_root / 'pointing' / uuid4().hex
@@ -627,8 +671,11 @@ class ImmediateObserving:
                 return self.snapshot()
             if action == 'field_capture':
                 return self.start_field(value['seconds'], value['count'])
+            if action == 'survey_capture':
+                from .assisted_survey import start
+                return start(self, value)
             if action == 'field_snapshot':
-                return self.start_field_snapshot(value['seconds'], value['clear_of_sun'])
+                return self.start_field_snapshot(value['seconds'], value['clear_of_sun'], camera=value.get('camera', 0))
             if action == 'field_preview_start':
                 return self.start_field_snapshot(value['seconds'], value['clear_of_sun'],
                                                  continuous=True, camera=value['camera'])
@@ -725,7 +772,7 @@ class ImmediateObserving:
                 if value['setup_confirmed'] is not True and self.state['source'] != 'simulator':
                     raise PermissionError('Confirm the physical setup and clear movement path before observing.')
                 settings = validate_settings(value['settings'], self.state.get('mount_mode'))
-                session = uuid4().hex
+                session = session_id or uuid4().hex
                 visit = self.plan_visit_request(value.get('plan_visit'), target, settings, session)
                 self.publish(id=session, phase='preparing', error=None, observing_target=target,
                              plan_visit_request=visit, requested_filter=settings['filter'], verified_filter=None,
@@ -965,19 +1012,28 @@ class ImmediateObserving:
                             if self.preview_stow is None:
                                 self.publish(phase='terrestrial_preview', status=f'Refreshing {label} preview')
                         continue
-                    result = adapter.capture_frame(seconds, camera=camera, terrestrial=continuous,
+                    result = adapter.capture_frame(seconds, camera=camera, terrestrial=continuous or camera == 1,
                                                    interrupt=interrupt)
                     if result is None:
                         if continuous and not self.stop.is_set() and interrupt.is_set():
                             continue
                         break
-                    with self.lock:
-                        if result.get('state') == 'preview_unchanged':
+                    if result.get('state') == 'preview_unchanged':
+                        if not continuous:
+                            raise RuntimeError('Wide Angle returned the previous raster. Change the view or exposure before taking another photo.')
+                        with self.lock:
                             if not interrupt.is_set():
                                 preview_state(state='stalled', message='Camera returned the previous image. Waiting for a fresh frame.')
-                            continue
+                        continue
+                    if not continuous and camera == 1:
+                        # Save the verified transient through the existing owner.
+                        # The core lease and the snapshot worker remain active.
+                        saved = self.telescope._acquisition.save_preview(adapter.key, result['capture_id'])
+                        result = {**result, **saved, 'transient':False}
+                    with self.lock:
                         photo = dict(capture_id=result['capture_id'], original=result.get('original'), camera=camera,
-                                     transient=bool(result.get('transient')), received_at=result.get('received_at'))
+                                     transient=bool(result.get('transient')), received_at=result.get('received_at'),
+                                     source=result['source'])
                         if continuous:
                             status = self.state['camera_preview']
                             preview_state(state='stopping' if self.stop.is_set() else 'paused' if interrupt.is_set() else 'active',
@@ -1033,7 +1089,8 @@ class ImmediateObserving:
         self.start(capture)
         return self.snapshot()
 
-    def start_field(self, seconds, count, *, target=None, autofocus=False, dither=False):
+    def start_field(self, seconds, count, *, target=None, autofocus=False, dither=False,
+                    physical_visit=None, session_id=None):
         from .alpaca_observing import AlpacaCamera, CameraSource
         from .acquisition import FIELD_SECONDS
         from .pointing_parameters import outdoor_geometry, safe_catalogue_geometry
@@ -1058,11 +1115,19 @@ class ImmediateObserving:
         observation_site = active_site() if sky_target else None
         geometry_site = ({key:observation_site[key] for key in ('latitude','longitude','elevation_m','timezone')}
                          if observation_site else None)
-        identifier = uuid4().hex
+        identifier = session_id or uuid4().hex
+        if physical_visit:
+            physical_visit.check_target(target, seconds, identifier)
+            physical_visit.pin(self, target)
         folder = self.recorded_root / identifier
         self.recorded_root.mkdir(mode=0o700, parents=True, exist_ok=True)
-        self.storage.require_products_space(self.recorded_root)
+        self.storage.require_camera_integration_space(self.recorded_root)
         folder.mkdir(mode=0o700)
+        from .recorded_sky import INTENT, _replace
+
+        dataset = measured_target or {'name':'Camera 0 · current field'}
+        intent = dict(id=identifier, source='alpaca', dataset=dataset, visit=None)
+        _replace(folder / INTENT, json.dumps(intent, allow_nan=False).encode())
         originals = folder / 'exposures'
         originals.mkdir(mode=0o700)
         self.recorded_previews = {}
@@ -1084,6 +1149,9 @@ class ImmediateObserving:
             self.pulse.event('field-start',source='alpaca')
 
         def take():
+            if physical_visit and not physical_visit.check_window(seconds):
+                self.stop.set()
+                return None
             if sky_target:
                 if observation_site is None or active_site() != observation_site:
                     raise RuntimeError('The observing site changed. Tracking will stop and completed images will be saved.')
@@ -1096,11 +1164,20 @@ class ImmediateObserving:
                 directions = (0, 1, 2, 3, 1, 0, 3, 2)
                 self.publish(status='Dithering and checking mount settle')
                 adapter.dither(target, directions[(completed // 3 - 1) % len(directions)])
-            return adapter.frame(seconds, originals)
+            frame = adapter.frame(seconds, originals)
+            return physical_visit.verify(frame, target) if physical_visit and frame else frame
 
         def run():
             label = name
             try:
+                if physical_visit:
+                    if not physical_visit.check_window(seconds):
+                        raise ObservingCancelled()
+                    self.publish(requested_filter=physical_visit.link['filter'])
+                    wheel = physical_visit.select_filter(adapter)
+                    self.publish(verified_filter=wheel['name'], filterwheel=wheel)
+                    if not physical_visit.check_window(seconds):
+                        raise ObservingCancelled()
                 if target:
                     checks = self.recorded_root / 'pointing' / identifier
                     checks.mkdir(mode=0o700, parents=True)
@@ -1118,7 +1195,8 @@ class ImmediateObserving:
                     label = target['name']
                     self.publish(phase='preparing', status='Checking telephoto camera', observing_target=target)
                 source = CameraSource(take, count or None, self.stop)
-                integrate(self, 'camera0-'+adapter.key, label, source, folder, provenance='alpaca')
+                integrate(self, 'camera0-'+adapter.key, label, source, folder, provenance='alpaca',
+                          plan_visit=physical_visit.link if physical_visit else None)
                 if target:
                     completed = (self.state.get('recorded_outcome') == 'completed'
                                  and bool((self.state.get('stats') or {}).get('accepted')))
@@ -1138,7 +1216,7 @@ class ImmediateObserving:
         self.start(run)
         return self.snapshot()
 
-    def start_recorded(self, key, speed, reject_trails=True, reject_clouds=False):
+    def start_recorded(self, key, speed, reject_trails=True, reject_clouds=False, *, session_id=None):
         if self.adapter:
             raise PermissionError('Disconnect the Observe telescope or Simulator before replaying recorded data.')
         if type(key) is not str:
@@ -1158,7 +1236,7 @@ class ImmediateObserving:
             name, folder = row['name'], self.preservation.paths(row)[0]
         else:
             raise ValueError('Choose a configured recorded dataset.')
-        session = uuid4().hex
+        session = session_id or uuid4().hex
         root = self.product_root()
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         destination = root / session
@@ -1212,6 +1290,9 @@ class ImmediateObserving:
                 self.pulse.event(prefix+outcome, summary_stats, source=self.state['source'])
 
     def start(self, task, *args):
+        from .finish_http import release_idle_cache
+
+        release_idle_cache()
         self.stop = Event()
         self.worker = Thread(target=self.execute, args=(task, args), daemon=True, name='immediate-observing')
         self.worker.start()
@@ -1236,6 +1317,10 @@ class ImmediateObserving:
         except (OSError, ValueError, RuntimeError, PermissionError, TimeoutError) as error:
             self.interrupt_observing_step()
             unsafe = self.adapter and self.adapter.unsafe()
+            survey = self.state.get('survey_capture')
+            if survey and survey['state'] == 'running':
+                self.publish(survey_capture={**survey, 'state':'recovery_required' if unsafe else 'interrupted',
+                                             'error':str(error), 'current':None})
             if task == self.connect and not unsafe and not (self.state.get('source')=='alpaca' and self.telescope._session.owned(self.adapter.record)):
                 self.adapter = None
                 self.hardware_reserved.clear()
@@ -1355,7 +1440,7 @@ class ImmediateObserving:
     def visit_started(self, plan, entry):
         # A requested visit blocks a split even before optical verification.
         # Only verified_plan_visit supplies credit.
-        from .recorded_sky import open_registered
+        from .recorded_sky import acquisition_intent, open_registered
 
         def matches(link):
             return link is not None and (link['plan'].lower(), link['entry'].lower()) == (plan.lower(), entry.lower())
@@ -1375,12 +1460,26 @@ class ImmediateObserving:
                     raise ValueError('Invalid Holodeck session directory')
                 if folder.name == self.state.get('id') and self.worker and self.worker.is_alive():
                     continue  # Active request was checked under this lock.
-                with open_registered(folder / 'session.json') as stream:
-                    report = json.load(stream)
-                if report['id'] != folder.name or report['source'] != 'synthetic_fixture':
-                    raise ValueError('Invalid Holodeck receipt')
-                if matches(report.get('plan_visit')):
-                    return True
+                try:
+                    with open_registered(folder / 'session.json') as stream:
+                        report = json.load(stream)
+                    if report['id'] != folder.name or report['source'] != 'synthetic_fixture':
+                        raise ValueError('Invalid Holodeck receipt')
+                    if matches(report.get('plan_visit')):
+                        return True
+                except FileNotFoundError:
+                    try:
+                        if matches(acquisition_intent(folder, 'synthetic_fixture')['visit']):
+                            return True
+                    except FileNotFoundError:
+                        # Legacy incomplete folders have no attribution evidence.
+                        # Any admitted visit in the current ledger is already
+                        # blocked by commit_split, independent of the receipt.
+                        continue
+                    except (ValueError, OSError, KeyError, TypeError) as error:
+                        raise RuntimeError('An interrupted Holodeck association could not be verified.') from error
+                except (ValueError, OSError, KeyError, TypeError) as error:
+                    raise RuntimeError('A saved Holodeck receipt could not be verified.') from error
             return False
 
     def verified_plan_visit(self):

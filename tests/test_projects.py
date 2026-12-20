@@ -76,6 +76,42 @@ class ProjectTests(TestCase):
                       stats=dict(accepted=accepted,rejected=rejected,integration_seconds=accepted*session['seconds']))
         (folder/'session.json').write_text(json.dumps(report|override))
 
+    def test_programme_links_repeated_goal_and_atomic_multi_project_confirmation(self):
+        first = self.detail()
+        second = self.detail(self.create())
+        def group(project, counts):
+            result = {key:project[key] for key in ('version','generation')}
+            result.update(project=project['id'],rows=[])
+            goal = project['goals'][0]
+            for minutes in counts:
+                result['rows'].append(dict(goal=goal['id'],visit=dict(
+                    id=str(uuid4()),target_id=goal['field'],duration_minutes=minutes,
+                    notes='',assignment=None,capture=dict(filter=goal['filter'],seconds=goal['seconds']))))
+            return result
+
+        one,two = group(first,(1,1)),group(second,(2,))
+        links = lambda: self.projects.links(self.plan,[dict(id=row['visit']['id'],revision=None)
+                      for g in (one,two) for row in g['rows']])
+        payload = dict(plan=self.plan, mode='simulator', groups=[one,two])
+        two['rows'][0]['visit']['capture']['filter']='lp'
+        with self.assertRaisesRegex(ValueError,'differ from the pinned'):
+            self.write('bind-programme',payload)
+        self.assertEqual(links(),{})
+        two['rows'][0]['visit']['capture']['filter']=second['goals'][0]['filter']
+        one['rows'][0]['visit']['duration_minutes']=2
+        with self.assertRaisesRegex(ValueError,'current remaining time'):
+            self.write('bind-programme',payload)
+        self.assertEqual(links(),{})
+        one['rows'][0]['visit']['duration_minutes']=1
+        key=uuid4().hex
+        result=self.write('bind-programme',payload,key)
+        self.assertEqual(self.write('bind-programme',payload,key),result)
+        self.assertEqual(len(result['linked']),3)
+        badges=links()
+        self.assertTrue(all(badges[id]['confirmed'] for id in result['linked']))
+        self.assertEqual(self.detail()['goals'],first['goals'])
+        self.assertEqual(self.detail(second['id'])['goals'],second['goals'])
+
     def test_two_nights_surplus_integrity_and_restart(self):
         batch, _ = self.prepare((0,1,2))
         session,target = self.pin(batch['visits'][0])

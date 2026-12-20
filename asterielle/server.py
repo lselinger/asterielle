@@ -11,6 +11,7 @@ import argparse
 import json
 import hashlib
 import logging
+import re
 import sqlite3
 import secrets
 import os
@@ -21,6 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from .branding import NAME, build_metadata, identity as application_identity
 from .settings import SettingsStore, Conflict
+from .survey_store import LIMIT as SURVEY_LIMIT, SURVEY_ENDPOINT, SurveyStore
 from . import catalogue
 from .simulator import SCENARIOS
 from .adapters import DEVICES, device_snapshot, legacy_snapshot
@@ -44,6 +46,7 @@ ASSETS = {
     '/pulse': ('pulse.html', 'text/html; charset=utf-8'),
     '/pulse.css': ('pulse.css', 'text/css; charset=utf-8'),
     '/pulse.js': ('pulse.js', 'text/javascript; charset=utf-8'),
+    '/pulse-opportunity.js': ('pulse-opportunity.js', 'text/javascript; charset=utf-8'),
     '/pulse-page.js': ('pulse-page.js', 'text/javascript; charset=utf-8'),
     '/picture-frame': ('picture-frame.html', 'text/html; charset=utf-8'),
     '/picture-frame.css': ('picture-frame.css', 'text/css; charset=utf-8'),
@@ -51,6 +54,7 @@ ASSETS = {
     '/picture-source-picker.js': ('picture-source-picker.js', 'text/javascript; charset=utf-8'),
     '/picture-frame.js': ('picture-frame.js', 'text/javascript; charset=utf-8'),
     '/picture-frame-page.js': ('picture-frame-page.js', 'text/javascript; charset=utf-8'),
+    '/photographic-finish.js': ('photographic-finish.js', 'text/javascript; charset=utf-8'),
     '/stable-preview.js': ('stable-preview.js', 'text/javascript; charset=utf-8'),
     **PUBLIC_BRANDING,
     '/branding/wordmark.webp': ('branding/wordmark.webp','image/webp'),
@@ -66,6 +70,9 @@ ASSETS = {
 
     '/pointing-control.js': ('pointing-control.js','text/javascript; charset=utf-8'),
     '/survey.js': ('survey.js','text/javascript; charset=utf-8'),
+    '/clear-horizon.js': ('clear-horizon.js', 'text/javascript; charset=utf-8'),
+    '/sky-dome.js': ('sky-dome.js', 'text/javascript; charset=utf-8'),
+    '/survey-assistance.js': ('survey-assistance.js', 'text/javascript; charset=utf-8'),
     '/planner-horizon.js': ('planner-horizon.js', 'text/javascript; charset=utf-8'),
     '/planner-horizon.css': ('planner-horizon.css', 'text/css; charset=utf-8'),
     "/image-view.js": ("image-view.js", "text/javascript; charset=utf-8"),
@@ -85,6 +92,14 @@ ASSETS = {
     '/status-workbench.js': ('status-workbench.js','text/javascript; charset=utf-8'),
     '/status-workbench.css': ('status-workbench.css','text/css; charset=utf-8'),
     '/observing-weather.js': ('observing-weather.js','text/javascript; charset=utf-8'),
+    '/magic': ('magic.html','text/html; charset=utf-8'),
+    '/magic.js': ('magic.js','text/javascript; charset=utf-8'),
+    '/magic.css': ('magic.css','text/css; charset=utf-8'),
+    '/pocket-magic.js': ('pocket-magic.js','text/javascript; charset=utf-8'),
+    '/night-programme.js': ('night-programme.js','text/javascript; charset=utf-8'),
+    '/night-choreographer.js': ('night-choreographer.js','text/javascript; charset=utf-8'),
+    '/wish.js': ('wish.js','text/javascript; charset=utf-8'),
+    '/planner-weather.js': ('planner-weather.js','text/javascript; charset=utf-8'),
     '/observing-library.js': ('observing-library.js','text/javascript; charset=utf-8'),
     '/target-discovery.js': ('target-discovery.js','text/javascript; charset=utf-8'),
     '/target-pictures.js': ('target-pictures.js','text/javascript; charset=utf-8'),
@@ -233,6 +248,12 @@ def visibility_response(encoded, personal_targets=None):
     return json.dumps(calculate(request['site'],request['session'],targets,horizon=request.get('horizon')), allow_nan=False).encode()
 
 
+def wish_geometry(site, session, targets, horizon):
+    args = dict(site=site, session=session, horizon=horizon, target_ids=[row['id'] for row in targets])
+    return json.loads(visibility_response(json.dumps(args, sort_keys=True, allow_nan=False),
+                                           json.dumps(targets, allow_nan=False)))
+
+
 @lru_cache(maxsize=32)
 def observing_response(action, encoded):
     from .observing import resolve_window, solar_events
@@ -327,7 +348,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_path(self):
         try:path=urlsplit(getattr(self,'path','')).path
         except ValueError:return '[invalid route]'
-        if path in ASSETS or path.startswith('/visual/targets/') or path in ('/api/telescopes/v1','/api/observe/v1','/api/preservation/v1','/api/settings/v1','/api/access/v1','/api/access/v1/logout',
+        if path in ASSETS or path.startswith('/visual/targets/') or path in ('/api/magic/v1','/api/telescopes/v1','/api/observe/v1','/api/preservation/v1','/api/settings/v1','/api/access/v1','/api/access/v1/logout',
             '/api/onboarding/v1/readiness','/api/developer/v1','/api/network/v1/ca','/api/network/v1/certificates'):
             return path
         if path.startswith('/api/preview/v1/frame/'):return '/api/preview/v1/frame/[id]'
@@ -427,6 +448,20 @@ class Handler(BaseHTTPRequestHandler):
                     preservation=getattr(self.server,'native_sync',None))
                 telescope.immediate_observing = self.server.immediate_observing
             return self.server.immediate_observing
+
+    def magic(self):
+        observing = self.immediate_observing()
+        settings = self.settings()
+        from .projects_http import service
+        projects = service(self)
+        with TELESCOPE_SERVICE_LOCK:
+            if not hasattr(self.server,'magic'):
+                from .magic import Magic
+                from .environment import Environment
+                if not hasattr(self.server,'environment'):
+                    self.server.environment=Environment()
+                self.server.magic=Magic(settings.directory,observing,projects,settings,self.server.environment)
+            return self.server.magic
 
     def imaging_sessions(self):
         directory, simulated = self.image_library_directory()
@@ -536,7 +571,12 @@ class Handler(BaseHTTPRequestHandler):
         from .recorded_sky import open_registered, original_name, original_names, original_preview, session_originals
 
         try:
-            folder = session_originals(self.immediate_observing().product_root() / session)
+            observing = self.immediate_observing()
+            with observing.lock:
+                active = observing.state.get('id') if observing.worker and observing.worker.is_alive() else None
+                folder = session_originals(observing.product_root() / session,
+                                           virtual=observing.telescope._context.saved['mode'] == 'simulator',
+                                           active=active)
             query = parse_qs(url.query, max_num_fields=1, strict_parsing=True)
             if kind == 'originals' and not query:
                 self.reply(200, {'originals': original_names(folder)})
@@ -563,6 +603,12 @@ class Handler(BaseHTTPRequestHandler):
             from .gallery_http import get
             get(self,url)
             return
+        if url.path == '/api/magic/v1' and not url.query:
+            try:
+                self.reply(200,self.magic().snapshot())
+            except (ValueError,OSError,RuntimeError,sqlite3.Error):
+                self.reply(503,{'error':'MAGIC journal is unavailable. Existing evidence was preserved.'})
+            return
         if url.path == '/api/projects/v1':
             from .projects_http import get
             get(self,url)
@@ -584,6 +630,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path == '/api/preservation/v1' and not url.query:
             self.reply(200,self.server.native_sync.snapshot()) if hasattr(self.server,'native_sync') else self.reply(503,{'error':'Native preservation unavailable.'})
+            return
+        if url.path == '/api/pulse/v1/opportunity' and not url.query:
+            from .pulse import weather_opportunity
+            try:
+                self.reply(200,weather_opportunity(self.settings(),getattr(self.server,'environment',None)))
+            except (ValueError, OSError, KeyError, TypeError):
+                self.reply(503,{'error':'Weather outlook is unavailable.'})
             return
         if url.path == '/api/pulse/v1':
             import re
@@ -713,6 +766,20 @@ class Handler(BaseHTTPRequestHandler):
                 params = parse_qs(url.query, keep_blank_values=True)
                 if not params:
                     value = pocket.status(self.telescopes())
+                    from .magic_http import summary
+                    value['magic']=summary(getattr(self.server,'magic',None))
+                    environment = getattr(self.server, 'environment', None)
+                    if environment and ((value.get('hud') or {}).get('operating_context') or {}).get('mode') == 'live':
+                        try:
+                            config, _ = self.settings().read()
+                            site = next((s for s in config['sites'] if s['id'] == config['active_site_id']), None)
+                            if site:
+                                forecast = environment.cached(site)
+                                value['weather'] = dict(site=site['name'], state=forecast['state'],
+                                    current_kind=forecast['current_kind'], source=forecast['source'],
+                                    forecast_at=forecast['forecast_at'], values=forecast['values'])
+                        except (ValueError, OSError):
+                            pass  # Forecast reads cannot interrupt the companion.
                 elif set(params) == {'demo', 'tick'} and all(len(items)==1 for items in params.values()):
                     value = pocket.demo(params['demo'][0], int(params['tick'][0]))
                 else:
@@ -802,7 +869,8 @@ class Handler(BaseHTTPRequestHandler):
             from .captures import CaptureError,ID
             try:
                 native = url.query == 'resolution=native' and url.path.endswith('/preview')
-                if url.query and not native:raise CaptureError('Capture query parameters are not supported')
+                structure = url.query == 'view=structure' and url.path.endswith('/preview')
+                if url.query and not (native or structure):raise CaptureError('Capture query parameters are not supported')
                 if url.path=='/api/captures/v1':self.reply(200,self.captures().list());return
                 parts=url.path.split('/')
                 if len(parts)!=6 or not ID.fullmatch(parts[4]) or parts[5] not in ('preview','fits','original','metadata','analysis'):
@@ -812,7 +880,7 @@ class Handler(BaseHTTPRequestHandler):
                 if asset=='metadata':
                     self.response_headers={'Content-Disposition':f'attachment; filename="Asterielle-{identifier}.json"'}
                     self.reply(200,self.captures().export_metadata(identifier));return
-                if asset=='preview':self.reply(200,self.captures().preview(identifier,native=native),'image/png');return
+                if asset=='preview':self.reply(200,self.captures().preview(identifier,native=native,survey_structure=structure),'image/png');return
                 stream=self.captures().fits(identifier) if asset=='fits' else self.captures().original(identifier)
                 self.response_headers={'Content-Disposition':f'attachment; filename="Asterielle-{identifier}.{ "fits" if asset=="fits" else "pixels"}"'}
                 self.reply(200,stream,'application/fits' if asset=='fits' else 'application/octet-stream')
@@ -832,6 +900,13 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == '/api/onboarding/v1/readiness' and not url.query:
             from .onboarding import readiness
             self.reply(200,dict(readiness(),csrf_token=self.settings().csrf));return
+        if url.path == SURVEY_ENDPOINT and not url.query:
+            try:
+                survey = SurveyStore(self.settings().directory)
+                self.reply(200, dict(survey.snapshot(), csrf_token=self.settings().csrf))
+            except (ValueError, OSError, RecursionError):
+                self.reply(503, {'error':'Obstruction survey unavailable. Review the profile before recalculating.'})
+            return
         if url.path == '/api/settings/v1' and not url.query:
             from .listener import snapshot,validate_listener
             data=self.settings().snapshot()
@@ -1029,6 +1104,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self.guard():return
+        if self.path == '/api/finish/v1':
+            from .finish_http import post
+            post(self)
+            return
+        if self.path == '/api/wish/v1':
+            from .wish import post
+            post(self,CALCULATIONS,wish_geometry)
+            return
+        if self.path == '/api/magic/v1':
+            from .magic_http import post
+            post(self,wish_geometry,CALCULATIONS)
+            return
         if self.path == '/api/projects/v1':
             from .projects_http import post
             post(self)
@@ -1208,23 +1295,58 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=='/api/access/v1':self.access_action();return
         if self.path=='/api/network/v1':self.provision_certificate();return
         if self.path=='/api/environment/v1':
-            host=self.headers.get('Host');token=self.headers.get('X-OpenSeestar-CSRF','')
             if not self.post_authorized():
-                self.reply(403,{'error':'Same-origin consented weather request required'});return
+                self.reply(403,{'error':'Sign in to use local weather tools.'});return
+            from .environment import Environment, WeatherChanged, planning_limits, site_binding
             try:
                 if self.headers.get('Content-Type')!='application/json' or self.headers.get('Transfer-Encoding'):raise ValueError()
                 length=int(self.headers.get('Content-Length','0'))
                 if not 0<length<=1024:raise ValueError()
-                value=json.loads(self.rfile.read(length))
-                if set(value)!={'action','site_id','consent'} or value['action']!='weather':raise ValueError()
+                from .device_registry import _unique
+                value=json.loads(self.rfile.read(length), object_pairs_hook=_unique)
+                if type(value) is not dict:raise ValueError()
                 config,_=self.settings().read();site=next((s for s in config['sites'] if s['id']==value['site_id']),None)
-                if not site:raise ValueError()
-                from .environment import Environment
+                if not site:
+                    raise WeatherChanged('This plan needs a saved observatory site for weather. Review Site & skyline.')
                 with TELESCOPE_SERVICE_LOCK:
                     if not hasattr(self.server,'environment'):self.server.environment=Environment()
-                self.reply(200,self.server.environment.weather(site,value['consent']))
+                environment=self.server.environment
+                action=value.get('action')
+                fields=set(value)
+                if action=='weather' and fields=={'action','site_id','consent'}:
+                    self.reply(200,environment.weather(site,value['consent']))
+                elif action in ('preferences', 'save_preferences'):
+                    from .weather_preferences import WeatherPreferences
+                    expected = {'action', 'site_id', 'site'}
+                    if action == 'save_preferences':
+                        expected.add('limits')
+                    if fields != expected:
+                        raise ValueError()
+                    if value['site'] != site_binding(site):
+                        raise WeatherChanged('The observing site changed. Review its preferences again.')
+                    preferences = WeatherPreferences(self.settings().directory)
+                    result = (preferences.preferences(site) if action == 'preferences'
+                              else preferences.set_preferences(site, value['limits']))
+                    self.reply(200, result)
+                elif action in ('outlook','verify','plan_forecast'):
+                    expected={'action','site_id','site','limits'}
+                    if action=='verify':expected.add('revision')
+                    if action=='plan_forecast':expected.add('consent')
+                    if fields!=expected:raise ValueError()
+                    if value['site']!=site_binding(site):
+                        raise WeatherChanged('The configured observing site changed. Select its current settings before using weather.')
+                    revision=value.get('revision')
+                    if action=='verify' and (not isinstance(revision,str) or not re.fullmatch('[0-9a-f]{32}',revision)):
+                        raise ValueError()
+                    if action=='plan_forecast':
+                        planning_limits(value['limits'])
+                        environment.weather(site,value['consent'])
+                    self.reply(200,environment.outlook(site,value['limits'],revision))
+                else:raise ValueError()
             except PermissionError:self.reply(403,{'error':'Site-sharing consent required'})
-            except (ValueError,KeyError,TypeError,AttributeError):self.reply(400,{'error':'Choose a saved observing site and confirm weather sharing'})
+            except WeatherChanged as error:self.reply(409,{'error':str(error),'code':'weather_changed'})
+            except (ValueError,KeyError,TypeError,AttributeError,RecursionError):self.reply(400,{'error':'Check the saved observing site and weather preferences.'})
+            except OSError:self.reply(503,{'error':'Weather settings unavailable. Geometry-only planning is available.'})
             return
         if self.path=='/api/developer/v1':
             if not self.developer_enabled():
@@ -1265,7 +1387,15 @@ class Handler(BaseHTTPRequestHandler):
                 value = json.loads(self.rfile.read(size), object_pairs_hook=_unique)
                 if type(value) is not dict or set(value) != {'session'}:
                     raise ValueError()
-                stop(self.telescopes(), value['session'])
+                magic=getattr(self.server,'magic',None)
+                if magic and magic.lease:
+                    from .magic_http import summary
+                    run=summary(magic)
+                    if not run or run['session']!=value['session']:
+                        raise PermissionError('That MAGIC session is no longer current.')
+                    magic.command('stop',run['id'])
+                else:
+                    stop(self.telescopes(), value['session'])
                 self.reply(200, {'requested':True})
             except (ValueError, TypeError, RecursionError):
                 self.reply(400, {'error':'Invalid Stop Imaging request'})
@@ -1305,6 +1435,58 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(403,{'state':'blocked','devices':[],'reason':'Same-origin CSRF-protected action required'});return
             from .onboarding import blocked_discovery
             self.reply(403,blocked_discovery());return
+        if self.path == SURVEY_ENDPOINT + '/dome':
+            if not self.post_authorized():
+                self.reject_operation_csrf('Same-origin survey review and CSRF token required')
+                return
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if (self.headers.get('Content-Type') != 'application/json'
+                        or self.headers.get('Transfer-Encoding') or not 0 < size <= 2048):
+                    raise ValueError('Sky Dome review requires bounded JSON.')
+                from .sky_dome import sky_dome
+                survey = SurveyStore(self.settings().directory)
+                self.reply(200, sky_dome(survey, json.loads(self.rfile.read(size))))
+            except Conflict as error:
+                self.reply(409, {'error':str(error),'code':'survey_changed'})
+            except (ValueError, TypeError, RecursionError) as error:
+                self.reply(400, {'error':str(error)[:240]})
+            except OSError:
+                self.reply(503, {'error':'Survey data unavailable. Refresh before reviewing.'})
+            return
+        if self.path == SURVEY_ENDPOINT + '/optics':
+            if not self.post_authorized():
+                self.reject_operation_csrf('Same-origin optical review and CSRF token required')
+                return
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if (self.headers.get('Content-Type') != 'application/json'
+                        or self.headers.get('Transfer-Encoding') or not 0 < size <= 16384):
+                    raise ValueError('Optical review requires bounded JSON.')
+                from .survey_optics import review
+                self.reply(200, review(json.loads(self.rfile.read(size))))
+            except (ValueError, TypeError, OverflowError, RecursionError) as error:
+                self.reply(400, {'error':str(error)[:240]})
+            return
+        if self.path == SURVEY_ENDPOINT:
+            if not self.post_authorized():
+                self.reject_operation_csrf('Same-origin survey request and CSRF token required')
+                return
+            from .device_registry import _unique
+            try:
+                size = int(self.headers.get('Content-Length', '0'))
+                if self.headers.get('Content-Type') != 'application/json' or not 0 < size <= SURVEY_LIMIT + 64:
+                    raise ValueError('Survey update requires bounded JSON.')
+                survey = SurveyStore(self.settings().directory)
+                request = json.loads(self.rfile.read(size), object_pairs_hook=_unique)
+                self.reply(200, survey.save(request))
+            except Conflict as error:
+                self.reply(409, {'error':str(error)})
+            except (ValueError, TypeError, RecursionError) as error:
+                self.reply(400, {'error':str(error)})
+            except OSError:
+                self.reply(503, {'error':'Survey write could not be confirmed. Refresh and review before retrying.'})
+            return
         if self.path=='/api/settings/v1':
             port=self.server.server_port
             host=self.headers.get('Host')
@@ -1345,7 +1527,7 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size <= 32768: raise ValueError('Calculation request must be 1–32768 bytes')
             request = json.loads(self.rfile.read(size))
             fields={'calculate':{'site','session','target_ids'},'solar':{'site','date'},'window':{'site','window'}}[action]
-            extra={'horizon'} if action=='calculate' else set()
+            extra={'horizon','survey_revision','survey_scope'} if action=='calculate' else set()
             if not isinstance(request,dict) or not fields<=set(request) or set(request)-fields-extra:
                 raise ValueError('Invalid calculation fields: '+', '.join(sorted(fields)))
             if action=='calculate':
@@ -1356,9 +1538,27 @@ class Handler(BaseHTTPRequestHandler):
             acquired = action!='window' and CALCULATIONS.acquire(blocking=False)
             if action!='window' and not acquired:
                 self.reply(503, {'error':'Calculation service busy. Use Refresh observing windows to retry.','code':'calculation_busy'}); return
+            survey = None
+            if 'survey_revision' in request or 'survey_scope' in request:
+                if 'survey_revision' not in request or 'survey_scope' not in request:
+                    raise ValueError('Survey revision and site scope are required together.')
+                survey = SurveyStore(self.settings().directory)
+                revision = request.pop('survey_revision')
+                selected_scope = request.pop('survey_scope')
+                from .clear_horizon import is_survey
+                skyline = request.get('horizon')
+                if is_survey(skyline):
+                    raise ValueError('Use the profile survey rather than an uploaded survey in planner requests.')
+                request['horizon'] = survey.horizon(revision, selected_scope, skyline)
             encoded=json.dumps(request,sort_keys=True,allow_nan=False)
-            self.reply(200, visibility_response(encoded, json.dumps(self.library().lookup(request['target_ids']), allow_nan=False)) if action=='calculate' else observing_response(action,encoded))
-        except (ValueError, UnicodeError) as error:
+            response = (visibility_response(encoded, json.dumps(self.library().lookup(request['target_ids']), allow_nan=False))
+                        if action=='calculate' else observing_response(action,encoded))
+            if survey:
+                survey.check(revision)
+            self.reply(200, response)
+        except Conflict as error:
+            self.reply(409, {'error':str(error), 'code':'survey_changed'})
+        except (ValueError, UnicodeError, RecursionError) as error:
             self.reply(400, {'error':str(error)})
         except (ImportError, OSError, sqlite3.Error):
             self.reply(503, {'error':'Offline astronomy dependencies/data unavailable; use the project environment'})
@@ -1587,6 +1787,7 @@ def main():
         except KeyboardInterrupt:
             pass
         finally:
+            if hasattr(server,'magic'):server.magic.close()
             server.native_sync.close()
             server.pulse.close()
             WIRE.enabled = False

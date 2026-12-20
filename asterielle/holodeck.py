@@ -25,6 +25,8 @@ FILTERS = ('IR Cut', 'LP', 'Dark')
 START = datetime(2026, 10, 15, 5, tzinfo=timezone.utc)
 
 
+SCIENCE_SHAPE = (768, 432)
+
 class VirtualEquipment:
     def __init__(self, model, site, *, clock=monotonic):
         self.lock = RLock()
@@ -236,7 +238,7 @@ class VirtualEquipment:
         factor = 0. if clouded or self.filter=='Dark' else .85 if self.filter=='LP' else 1.
         shift = ((self.sequence%3)*.5,-(self.sequence%4)*.5)
         blur += 1.05
-        frame = raster(self.sequence, camera, shape=(768,432), angle=(self.sequence%4)*.2,
+        frame = raster(self.sequence, camera, shape=SCIENCE_SHAPE, angle=(self.sequence%4)*.2,
                        shift=shift, blur=blur, strength=factor, grid=(7,9), seed=seed,
                        noise=22/max(1,(seconds/10)**.5) if science else 10)
         if science and self.target:

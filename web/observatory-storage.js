@@ -61,10 +61,17 @@ export function paintStorage(root, storage, exposure = undefined, {compact = fal
       if (entry.low || remainingRatio < .10 || !compact && Number.isInteger(entry.remaining_frames) && (exposure===undefined||exposure===entry.exposure_seconds)) {
         const status = document.createElement('small');
         status.style.display = 'block';
-        status.textContent = entry.low ? 'Free space before acquiring. Available storage is below the capture minimum.' :
+        status.textContent = entry.low ? 'Free space before acquiring. The capture or scientific product destination lacks the required available space.' :
           remainingRatio < .10 ? 'Low available storage. Check space before starting a long observation.' :
-          `About ${entry.remaining_frames.toLocaleString()} more ${entry.exposure_seconds} s exposures at the latest measured frame size.`;
+          `About ${entry.remaining_frames.toLocaleString()} more ${entry.exposure_seconds} s exposures at the latest measured frame size. Space is checked again at acquisition.`;
         section.append(status);
+      }
+      if (key === 'observatory' && !compact && Number.isFinite(entry.finalization_allowance_bytes)) {
+        const allowance = document.createElement('small');
+        allowance.style.display = 'block';
+        allowance.textContent = 'Camera integration finalization allowance · ' + size(entry.finalization_allowance_bytes) +
+          '. Actual requirements depend on the image and destination.';
+        section.append(allowance);
       }
       if (key === 'observatory') {
         const technical = document.createElement('details');

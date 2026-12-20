@@ -149,6 +149,23 @@ def stage_public_opencv(revision, stage, site, module, sources, machine):
                 required_glibc=spec['required_glibc'][machine])
 
 
+def prune_unused_utility_links(runtime):
+    # The corresponding standalone developer tools are removed above the
+    # portable runtime boundary. Python entry points and library links remain.
+    for name, target in (('pydoc3', 'pydoc3.14'), ('python3-config', 'python3.14-config')):
+        path = runtime / 'bin' / name
+        if path.is_symlink() and os.readlink(path) == target and not path.exists():
+            path.unlink()
+
+
+def verify_runtime_links(runtime):
+    root = runtime.resolve()
+    for path in runtime.rglob('*'):
+        if path.is_symlink() and (not path.resolve(strict=True).is_relative_to(root)
+                                 or os.path.isabs(os.readlink(path))):
+            raise ValueError(f'Unsafe portable runtime link: {path.relative_to(runtime)}')
+
+
 def stage_runtime(revision, stage, inputs, wheelhouse, pins, scratch, runner, opencv=None):
     python = pins['python_artifact']
     with tarfile.open(verified(inputs / python['file'], python['sha256'])) as archive:
@@ -199,6 +216,8 @@ def stage_runtime(revision, stage, inputs, wheelhouse, pins, scratch, runner, op
             path.unlink()
         elif path.is_file() and path.parent == runtime / 'bin' and path.name.endswith('-config'):
             path.unlink()
+    prune_unused_utility_links(runtime)
+    verify_runtime_links(runtime)
     # Remove compiler output paths in unused build sysconfig metadata. Keep the
     # runtime configuration API but replace these known build-only locations.
     for path in (runtime / 'lib/python3.14').glob('_sysconfigdata_*.py'):
@@ -216,6 +235,43 @@ def stage_runtime(revision, stage, inputs, wheelhouse, pins, scratch, runner, op
     if set(crypto) != set(CRYPTO):
         raise ValueError('Incomplete staged cryptography closure')
     return wheels, crypto
+
+
+def stage_smart_runtime(revision, stage, inputs, scratch, machine, compiler, runner, glibc):
+    spec = json.loads(source_file(revision, 'packaging/smart-runtime.json'))
+    archive = verified(inputs / spec['source'], spec['source_sha256'])
+    with tarfile.open(archive) as source:
+        source.extractall(scratch, filter='data')
+    engine = scratch / ('quickjs-' + spec['version'])
+    adapter = scratch / 'smart-runtime.c'
+    adapter.write_bytes(source_file(revision, 'scripts/smart-runtime.c'))
+    worker = stage / 'runtime/bin/asterielle-smart'
+    parts = ('quickjs', 'dtoa', 'libregexp', 'libunicode', 'cutils')
+    subprocess.run([compiler, '-std=gnu11', '-D_GNU_SOURCE', '-DNDEBUG',
+                    f'-DCONFIG_VERSION="{spec["version"]}"', '-O2', '-g0',
+                    '-I', engine, adapter, *(engine / (part + '.c') for part in parts),
+                    '-Wl,--build-id=none,-s', '-lm', '-pthread', '-o', worker],
+                   check=True, timeout=180)
+    if elf_machine(worker) != machine:
+        raise ValueError(f'The bundled SMART worker must target {machine}')
+    headers = subprocess.check_output(['readelf', '-d', '-V', worker], text=True)
+    needed = set(re.findall(r'\(NEEDED\).*?\[([^]]+)\]', headers))
+    loader = {'aarch64':'ld-linux-aarch64.so.1', 'x86_64':'ld-linux-x86-64.so.2'}[machine]
+    if not needed or needed - {'libc.so.6', 'libm.so.6', 'libpthread.so.0', 'libgcc_s.so.1', loader}:
+        raise ValueError(f'Unexpected SMART runtime dependencies: {sorted(needed)}')
+    ceiling = tuple(map(int, glibc.split('.')))
+    if any(tuple(map(int, version.split('.'))) > ceiling for version in
+           re.findall(r'\bGLIBC_([0-9.]+)\b', headers)):
+        raise ValueError(f'Use a C compiler/sysroot targeting glibc {glibc} or earlier for the SMART worker')
+    result = subprocess.run([*runner, worker], input=b'JSON.stringify([1+1, typeof require])',
+                            capture_output=True, check=True, timeout=20)
+    if json.loads(result.stdout) != [2, 'undefined']:
+        raise ValueError('The bundled SMART worker did not pass its target smoke test')
+    notices = stage / 'data/licenses/portable-smart'
+    notices.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(engine / 'LICENSE', notices / 'QuickJS-LICENSE.txt')
+    (notices / 'source.json').write_text(json.dumps(spec, sort_keys=True, indent=2)+'\n')
+    return dict(**spec, binary_sha256=sha(worker), needed=sorted(needed))
 
 
 def write_archive(stage, archive, timestamp):
@@ -268,6 +324,9 @@ def build(args):
                                          args.opencv, args.opencv_source, args.arch)
             release.update(version=args.public_version, application_license='GPL-3.0-or-later',
                            required_glibc=opencv['required_glibc'], opencv=opencv)
+        release['smart_runtime'] = stage_smart_runtime(
+            revision, stage, args.inputs, scratch, args.arch, args.smart_cc, args.runner,
+            release.get('required_glibc', '2.34'))
         (stage / 'portable-release.json').write_text(json.dumps(release, sort_keys=True, indent=2)+'\n')
         prefix = args.public_version or f'private-{revision[:12]}'
         archive = args.output / f'asterielle-{prefix}-linux-{args.arch}.tar.gz'
@@ -285,6 +344,7 @@ def main():
     parser.add_argument('--arch', choices=('x86_64', 'aarch64'), default='x86_64')
     parser.add_argument('--runner', action='append', default=[],
                         help='Optional build-time emulator prefix, one argument per use')
+    parser.add_argument('--smart-cc', default='cc', help='C compiler targeting the bundle architecture and glibc baseline')
     parser.add_argument('--public-version', help='Build from the audited public Alpha tree')
     parser.add_argument('--opencv',type=lambda path:Path(path).expanduser().resolve())
     parser.add_argument('--opencv-source',type=lambda path:Path(path).expanduser().resolve())
@@ -293,7 +353,7 @@ def main():
     os.umask(0o077)
     try:
         build(parser.parse_args())
-    except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError) as error:
         parser.exit(1, f'Portable build failed: {error}\n')
 
 

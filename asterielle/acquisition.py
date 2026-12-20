@@ -67,6 +67,17 @@ def recover_image_read(read, *, expected_identity, identity, ready, notify):
         return pixels
 
 
+def read_survey_buffer(pixels, prior, read, *, ready, delay):
+    """Wait for this exposure's buffer without restarting the shutter."""
+    samples = [hashlib.sha256(pixels.data).hexdigest()]
+    for seconds in (.5, 1.):
+        if prior is None or samples[-1] != prior or not delay(seconds) or not ready():
+            break
+        pixels = read()
+        samples.append(hashlib.sha256(pixels.data).hexdigest())
+    return pixels, samples
+
+
 class PreviewInterrupted(Exception):
     """Yield a preview between exchanges before opening the shutter."""
 
@@ -98,6 +109,7 @@ class ExposureTarget:
     observing: bool = False
     field_camera: bool = False
     terrestrial: bool = False
+    survey_frame: bool = False
     prior_original: str | None = None
     field_stop: Event | None = None
     field_abort: Event | None = None
@@ -152,6 +164,8 @@ def preserve(directory, image, identifier, check=lambda:None, capture_metadata=N
                     view=view[written:]
                 os.fsync(out)
             finally:os.close(out)
+        if capture_metadata and capture_metadata.get('survey'):
+            os.fsync(child)
         return metadata
     finally:os.close(child)
 
@@ -227,7 +241,7 @@ class Acquisition:
             png = display_png(frame.pixels, lambda: None, colour=frame.metadata, native=True)
             return png if len(png) <= MAX_NATIVE_DISPLAY_BYTES else None
 
-    def save_preview(self, profile_id, identifier):
+    def save_preview(self, profile_id, identifier, *, survey=None):
         # Disk writes never hold the telescope state lock or occupy its request scheduler.
         with self.preview_save_lock:
             with self.service.lock:
@@ -241,13 +255,19 @@ class Acquisition:
                 except PreviewError as error:
                     raise RuntimeError('There is insufficient local storage to save this preview.') from error
                 capture_id = uuid4().hex
+                metadata = frame.metadata
+                if survey is not None:
+                    if frame.owner.number != 1 or metadata.get('source') != 'native_alpaca':
+                        raise ValueError('Survey pose requires a genuine Wide Angle capture.')
+                    metadata = dict(metadata, survey=survey)
                 original = preserve(self.service.directory, frame.pixels, capture_id,
-                                    capture_metadata=frame.metadata, camera=frame.owner.number)
+                                    capture_metadata=metadata, camera=frame.owner.number)
                 frame.saved = dict(capture_id=capture_id, original=original)
-                try:
-                    save_display(self.service.directory, capture_id, frame.png)
-                except OSError:
-                    pass  # The preserved raster can regenerate its display copy.
+                if survey is None:
+                    try:
+                        save_display(self.service.directory, capture_id, frame.png)
+                    except OSError:
+                        pass  # The preserved raster can regenerate its display copy.
             return deepcopy(frame.saved)
 
     def buffer_review_required(self,record):
@@ -600,6 +620,7 @@ class Acquisition:
                     return
             check();tx+=1;state('starting')
             # Consume before dispatch: an ambiguous acknowledgement is never retried.
+            dispatched_at = time.monotonic()
             publish(exposure_started=True, exposure_acknowledged=False,
                     command_sent_at=datetime.now(timezone.utc).isoformat())
             body=urlencode(dict(ClientID=41020,ClientTransactionID=tx,Duration=duration,Light='true'))
@@ -620,6 +641,8 @@ class Acquisition:
                 publish(exposure_acknowledged=True)
                 state('exposing')
             ready=False
+            ready_before_duration = False
+            seen_pending = False
             # An explicit indoor gate allows longer exposures without increasing
             # GET polling or request budgets. Cancellation never starts another frame.
             if self.indoor_rehearsal and target.selection['duration_seconds']>1:
@@ -627,6 +650,7 @@ class Acquisition:
                 check()
             # Query at a bounded cadence; only the owned in-flight exposure can be aborted.
             window = max(10, math.ceil(target.selection['duration_seconds'])+7) if target.field_camera else 10
+            complete = False
             for cycle in range(window*2 if target.terrestrial else window):
                 period = min(.2,duration) if target.terrestrial and cycle==0 else (
                     .5 if target.terrestrial or not target.field_camera else 1.)
@@ -634,7 +658,14 @@ class Acquisition:
                 status=completion_read('camera',target.number,'camerastate');ready=completion_read('camera',target.number,'imageready')
                 publish(completion_checks=cycle+1)
                 if status not in (0,1,2,3,4):raise PreviewError('camera_error_state')
-                if ready and status==0:break
+                if not ready or status != 0:
+                    seen_pending = True
+                if ready and status == 0:
+                    eligible = not target.survey_frame or time.monotonic() >= dispatched_at + duration
+                    if eligible:
+                        complete = True
+                        break
+                    ready_before_duration = True
                 if can_abort and target.field_abort and target.field_abort.is_set() and status in (1,2):
                     if start_unconfirmed:
                         publish(abort_waiting_for_exposure_verification=True)
@@ -655,7 +686,10 @@ class Acquisition:
                         raise PreviewError('post_abort_state_changed')
                     publish(state='aborted',final_state_verified=True,abort_verified=True)
                     return
-            if not ready or status!=0:raise PreviewError('completion_timeout')
+            if not complete:raise PreviewError('completion_timeout')
+            if target.survey_frame:
+                publish(survey_readiness=dict(ready_before_duration=ready_before_duration, pending_seen=seen_pending,
+                                              seconds=round(time.monotonic()-dispatched_at,3)))
             if (target.terrestrial and not start_unconfirmed and target.field_abort
                     and target.field_abort.is_set()):
                 # A completed preview still in the camera can wait. Leave the
@@ -678,6 +712,12 @@ class Acquisition:
                 return budget.call(image,'GET',endpoint,path,5,
                                    lambda t: image.get_image(endpoint,path,t,client_id=41020,transaction=tx))
 
+            survey_identity = None
+            if target.survey_frame and previous_start is not None and seen_pending:
+                try:
+                    survey_identity = capture_identity(previous_start)
+                except (PreviewError, OverflowError):
+                    pass
             state('transferring')
             try:
                 pixels = read_image()
@@ -692,6 +732,26 @@ class Acquisition:
                 publish(image_transfer_retry_attempted=True)
                 pixels = read_image()
                 publish(image_transfer_retry_verified=True)
+            if target.survey_frame:
+                prior = report.get('prior_buffer_digest')
+                def survey_delay(seconds):
+                    if target.field_stop and target.field_stop.is_set():
+                        return False
+                    if budget.cancel.wait(seconds):
+                        raise PreviewError('cancelled')
+                    return not (target.field_stop and target.field_stop.is_set())
+
+                def survey_ready():
+                    if peers(completion_read) != baseline:
+                        raise PreviewError('post_state_changed')
+                    return (completion_read('camera',target.number,'camerastate') == 0 and
+                            completion_read('camera',target.number,'imageready'))
+
+                # Keep this pointing and exposure while a driver publishes the
+                # newly completed buffer. An unchanged digest is still unverified.
+                pixels, observed = read_survey_buffer(pixels, prior, read_image,
+                                                      ready=survey_ready, delay=survey_delay)
+                publish(survey_transfer=dict(prior=prior, reads=observed))
             received_at=datetime.now(timezone.utc).isoformat();received_mono=self.service._preview.clock()
             check()
             if measured_identity is not None:
@@ -749,7 +809,20 @@ class Acquisition:
                                 bayer_offset_y=(offsets[1]+values['starty'])%2,bayer_source='alpaca_sensor_type_and_offsets')
             digest = hashlib.sha256(pixels.data).hexdigest()
             if (target.full_frame or target.terrestrial) and report.get('prior_buffer_digest') == digest:
-                publish(warning='capture_identity_unverified')
+                same_with_identity = False
+                if survey_identity is not None:
+                    try:
+                        stamp, actual = capture_identity(previous_start)
+                    except (PreviewError, OverflowError):
+                        pass
+                    else:
+                        same_with_identity = (survey_identity == (stamp,actual) and
+                                              metadata['captured_at'] == stamp.isoformat() and
+                                              metadata['actual_exposure_seconds'] == actual)
+                if not same_with_identity:
+                    publish(warning='capture_identity_unverified')
+                else:
+                    publish(survey_identical_with_timing=True)
             save_failed = False
             if not target.terrestrial:
                 state('saving')
@@ -797,6 +870,9 @@ class Acquisition:
                     # last verified frame and let the owner continue preview.
                     publish(state='preview_unchanged')
                     return
+                if target.survey_frame:
+                    from .survey_display import exposure_quality
+                    publish(survey_quality=exposure_quality(pixels))
                 state('rendering')
                 png = display_png(pixels,check,colour=metadata,display_side=PREVIEW_SIDE)
                 if len(png)>MAX_PNG_BYTES:raise PreviewError('response_limit')

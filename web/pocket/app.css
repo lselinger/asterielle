@@ -21,6 +21,13 @@ h1,h2,p{margin:0}h1{font-size:clamp(1.5rem,6vw,2.15rem);line-height:1.12;letter-
 #goal-track{display:grid;grid-template-columns:1fr auto;gap:9px;align-items:center;margin:5px 0;font-size:.76rem;color:var(--muted)}progress{appearance:none;width:100%;height:7px;border:0;border-radius:9px;overflow:hidden;background:#1d3742}progress::-webkit-progress-bar{background:#1d3742}progress::-webkit-progress-value{background:linear-gradient(90deg,#38abb4,#90e8ec)}progress::-moz-progress-bar{background:#59c5ce}
 .stats,.context{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.stats div,.context div{padding:7px 10px;min-width:0}.stats div+div,.context div+div{border-left:1px solid var(--line)}dt{color:var(--muted);font-size:.71rem}dd{color:var(--teal);font-variant-numeric:tabular-nums;margin:3px 0 0;font-size:.9rem;overflow-wrap:anywhere}.stats dd{font-size:1.16rem}
 .storage-card{padding:7px 10px}
+
+#pocket-magic p,#pocket-magic output{padding:0 12px 8px;font-size:.85rem;overflow-wrap:anywhere}
+#pocket-magic output:not(:empty){display:block;color:var(--teal)}
+.programme-actions{display:flex;flex-wrap:wrap;gap:8px;padding:0 12px 8px}
+.programme-actions button{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}
+.programme-actions button[data-magic=stop]{color:var(--red)}
+.programme-actions button:disabled{opacity:.65}
 #stop-bar button{min-height:43px;width:100%;border:1px solid #b96766;border-radius:9px;background:#372028;color:var(--red);font-weight:650}#stop-bar button:disabled{opacity:.7}#stop-status:not(:empty){padding-top:4px;color:var(--amber);font-size:.78rem}
 .tabs{position:fixed;bottom:0;width:100%;display:grid;grid-template-columns:repeat(3,1fr);padding:4px max(9px,env(safe-area-inset-right)) env(safe-area-inset-bottom);background:#0a1822;border-top:1px solid var(--line);z-index:2}.tabs a{display:grid;place-items:center;gap:2px;min-height:51px;text-decoration:none;color:var(--muted);font-size:.75rem;border-radius:8px}.tabs span{font-size:1.12rem;line-height:1}.tabs a[aria-current=page]{background:#142c37;color:var(--teal)}
 .notice,.demo{padding:8px 10px;border:1px solid #6a5030;border-radius:9px;background:#241e18;color:var(--amber);display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.76rem}.notice a,.demo a{margin-left:auto}.demo select{border:1px solid #6a5030;border-radius:5px;background:#181a1a;padding:3px;max-width:125px}.demo b{letter-spacing:.04em}
@@ -46,3 +53,11 @@ h1,h2,p{margin:0}h1{font-size:clamp(1.5rem,6vw,2.15rem);line-height:1.12;letter-
 :root[data-theme=red-night-vision] progress::-webkit-progress-bar{background:#281e1d}
 :root[data-theme=red-night-vision] progress::-webkit-progress-value{background:var(--teal)}
 :root[data-theme=red-night-vision] progress::-moz-progress-bar{background:var(--teal)}
+
+/* Keep the live picture alongside status when a phone is turned sideways. */
+@media (orientation:landscape) and (max-height:500px) and (min-width:600px){
+ main{width:min(100%,1050px);grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+ main>*:not(#preview){grid-column:1}
+ #preview{grid-column:2;grid-row:1 / span 8;position:sticky;top:8px}
+ #preview .viewport{min-height:100px}
+}

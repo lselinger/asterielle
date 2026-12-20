@@ -851,6 +851,8 @@ class ObservatorySession:
         elif action=='session_acquire':
             from .acquisition import LIMIT,PRESERVE_LIMIT,SECONDS
             limit,seconds=PRESERVE_LIMIT if preview.preserve_existing else LIMIT,SECONDS
+            if preview.survey_frame:
+                limit += 44  # Delayed readiness reads and two guarded re-reads of the same buffer.
             if preview.measure_pointing:limit+=10
         elif action=='session_workbench_photo':limit,seconds=90,255
         elif action=='session_field_camera':limit,seconds=125,255

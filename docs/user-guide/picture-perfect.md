@@ -1,6 +1,6 @@
 # Picture Perfect
 
-[Knowledge Base](../index.md) · Alpha.3 candidate guide
+[Knowledge Base](../index.md) · Alpha.4 guide
 
 ## What and why
 

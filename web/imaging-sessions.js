@@ -99,9 +99,10 @@ export function imagingSessions({api,selection,simulation,onSaved}){
    }));
   }
   $('sessions-product').hidden=!s.product;
+  $('sessions-inspect-display').disabled=!!s.product?.transient;
   if(s.product){
-   $('sessions-product-label').textContent=`${s.product.combined?'Registered mean stack':'One accepted reference · no multi-frame stack'}${s.product_current?'':' · previous product'} · ${p?.representation||'representation unavailable'}`;
-   $('sessions-downloads').append(download('fits','Stack / reference FITS'));
+   $('sessions-product-label').textContent=`${s.product.combined?'Registered mean stack':'One accepted reference · no multi-frame stack'}${s.product.transient?' · preview in progress':s.product_current?'':' · previous product'} · ${p?.representation||'representation unavailable'}`;
+   if(!s.product.transient)$('sessions-downloads').append(download('fits','Stack / reference FITS'));
    $('sessions-product-warning').textContent=s.source==='synthetic_fixture'||s.input_sources?.includes('synthetic_fixture')?'SYNTHETIC INPUT · NOT A TELESCOPE OBSERVATION':p?.representation==='linear Bayer RGB'?'BAYER-DERIVED RGB · NO WHITE BALANCE':p?.representation?'LINEAR SCALAR INTENSITY · COLOUR UNVERIFIED':'REPRESENTATION UNAVAILABLE · INSPECT FITS PROVENANCE';
    $('sessions-image').alt=`${p?.representation||'Representation unavailable'} processed preview · ${s.input_sources?.includes('synthetic_fixture')?'synthetic inputs':'saved inputs'}`;
    const nextKey=JSON.stringify([s.id,s.product.id,$('sessions-stretch').value]);
@@ -166,7 +167,7 @@ export function imagingSessions({api,selection,simulation,onSaved}){
  };
  for(const action of ['start','pause','resume','stop','process'])$('sessions-'+action).onclick=()=>perform(action);
  $('sessions-list').onchange=()=>{selectedExplicitly=!!$('sessions-list').value;selected=sessions.find(s=>s.id===$('sessions-list').value);productKey='';generation++;paint();};
- $('sessions-inspect-display').onclick=()=>{if(selected?.product)document.dispatchEvent(new CustomEvent('openseestar:inspect-stack',{detail:{session_id:selected.id,product:selected.product.id}}));};
+ $('sessions-inspect-display').onclick=()=>{if(selected?.product&&!selected.product.transient)document.dispatchEvent(new CustomEvent('openseestar:inspect-stack',{detail:{session_id:selected.id,product:selected.product.id}}));};
  $('sessions-qualify').onclick=async()=>{
   if(pending||!selected||selected.state!=='ready')return;
   const file=$('sessions-qualification-file').files[0];if(!file||file.size>3500){status('Choose a recorded qualification JSON up to 3500 bytes.');return;}

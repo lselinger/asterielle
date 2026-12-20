@@ -223,10 +223,15 @@ function paintRecorded(s, selected, busy) {
   if ($('recorded-history').dataset.sessions!==archiveKey) {
     $('recorded-history').dataset.sessions=archiveKey;
     $('recorded-history').replaceChildren(...archive.map(row=>{
-      const summary=node('summary',(row.dataset?.name||row.dataset)+' · '+new Date(row.ended_at).toLocaleString()+
-        ' · '+row.stats.accepted+' accepted');
+      const label=row.dataset?.name||row.dataset;
+      const summary=node('summary',row.outcome==='interrupted'?label+' · Interrupted':
+        label+' · '+new Date(row.ended_at).toLocaleString()+' · '+row.stats.accepted+' accepted');
       const links=node('ul');
-      productLinks(links,row.id,[...row.products,'report','frames']);
+      if(row.outcome==='interrupted'){
+        const item=node('li'),library=node('a','Review saved originals in Sessions & Images');
+        library.href='/imaging';
+        item.append(library);links.append(item);
+      }else productLinks(links,row.id,[...row.products,'report','frames']);
       const detail=node('details');
       const view=node('button','Open in Picture Frame');
       view.type='button';

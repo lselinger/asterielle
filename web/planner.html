@@ -89,12 +89,133 @@
             <div class="button-row"><button id="horizon-save" type="button">Save current measurements</button><button id="horizon-invalidate" type="button">Invalidate after moving</button></div>
             <p id="horizon-status" class="small" role="status"></p><p class="small muted">Saved for this site in this browser, separately from plan exports. Site-coordinate changes invalidate clearance. Update measurements after moving the observing position. No camera scan or telescope movement is performed.</p>
           </details>
-          <label class="check-label"><input id="clear-skyline-only" type="checkbox"> Only targets with calculated skyline clearance</label><p id="skyline-exclusions" class="small" role="status"></p>
+          <label class="check-label"><input id="clear-skyline-only" type="checkbox"> Only targets with confirmed environmental clearance</label><p id="skyline-exclusions" class="small" role="status"></p>
           <details id="skyline-excluded-details" hidden><summary>Why targets were excluded</summary><ul id="skyline-excluded-targets"></ul></details>
           <p id="visibility-status" class="banner" role="status" aria-live="polite">Choose a site and calculate. No results have been generated.</p>
           <p class="small muted">Uses the selected site's timezone. Durations are elapsed time, including DST changes. North spans 337.5°–22.5°. No directions means no permitted windows. Solar boundaries describe geometric twilight, not cloud, Moon interference, terrain or telescope safety.</p>
         </section>
+        <p id="survey-planning-status" class="banner" role="status" hidden></p>
         <section id="whole-night-overview" class="panel whole-night" aria-label="Whole-Night Overview" hidden></section>
+        <section id="night-choreographer" class="wish choreographer" aria-label="Coordinated observing programme">
+          <p>Combine your wishes into one observing programme. Review the proposed visits, transition time and alternatives before transferring a night to Mission Control.</p>
+          <p id="choreo-site" class="small"></p>
+          <details id="choreo-options" open>
+            <summary>Wishes and observing preferences</summary>
+          <form id="choreo-form">
+            <fieldset><legend>Active wishes</legend><div id="choreo-wishes"></div>
+              <button id="choreo-wish" type="button">Open WISH</button></fieldset>
+            <fieldset><legend>Observer availability</legend>
+              <div class="wish-fields">
+                <label>First evening <input id="choreo-date" type="date" required></label>
+                <label>Start time <input id="choreo-start" type="time" value="20:00" required></label>
+                <label>End time <input id="choreo-end" type="time" value="04:00" required></label>
+              </div>
+              <label class="check-label"><input id="choreo-late" type="checkbox" checked> End the next day</label>
+              <div class="choreo-choices">
+                <label class="check-label"><input data-choreo-night="0" type="checkbox" checked> First evening</label>
+                <label class="check-label"><input data-choreo-night="1" type="checkbox" checked> Second evening</label>
+                <label class="check-label"><input data-choreo-night="2" type="checkbox" checked> Third evening</label>
+              </div>
+            </fieldset>
+            <details><summary>Weather, Moon and overhead estimates</summary>
+              <p>Known unfavourable forecast intervals are excluded. Requiring favourable weather also excludes intervals with unconfirmed conditions.</p>
+              <label class="check-label"><input id="choreo-strict" type="checkbox"> Require favourable forecast hours</label>
+              <label class="check-label"><input id="choreo-moon" type="checkbox" checked> Prefer less lunar interference</label>
+              <button id="choreo-weather" type="button">Open Weather outlook</button>
+              <p>Allow time for preparation and finalization on each night. These editable estimates do not measure your equipment.</p>
+              <div class="wish-fields">
+                <label>Setup (min) <input data-choreo-estimate="setup" type="number" min="0" max="20" value="2" required></label>
+                <label>Target change (min) <input data-choreo-estimate="target" type="number" min="0" max="20" value="2" required></label>
+                <label>Filter change (min) <input data-choreo-estimate="filter" type="number" min="0" max="20" value="1" required></label>
+                <label>Finalization (min) <input data-choreo-estimate="finish" type="number" min="0" max="20" value="2" required></label>
+              </div>
+            </details>
+            <button id="choreo-assess" type="submit">Propose programme</button>
+          </form>
+          </details>
+          <p id="choreo-status" role="status"></p>
+          <div id="choreo-review"></div>
+          <div id="choreo-saved"></div>
+        </section>
+        <section id="wish" class="wish" aria-label="Photographic wishes">
+          <p>Choose what you would like to photograph, then let Asterielle propose a programme for your available nights.</p>
+          <p id="wish-site" class="small"></p>
+          <form id="wish-add">
+            <h3>Add an intention</h3>
+            <div class="wish-fields">
+              <label>Source <select id="wish-source"><option value="target">Astronomical target</option><option value="composition">Saved composition or mosaic panel</option><option value="project">Photographic project objective</option></select></label>
+              <label id="wish-search-label">Find a target <input id="wish-search" type="search" maxlength="100" placeholder="Name or designation"></label>
+            </div>
+            <button id="wish-find" type="button">Find targets</button>
+            <div class="wish-fields">
+              <label>Target or saved source <select id="wish-choice"></select></label>
+              <label id="wish-member-label" hidden>Field or objective <select id="wish-member"></select></label>
+            </div>
+            <div id="wish-capture">
+              <label>Desired integration (min) <input id="wish-minutes" type="number" min="1" max="720" value="30" required></label>
+            </div>
+            <details><summary>Priority and capture preferences</summary>
+              <div class="wish-fields">
+                <label>Priority <select id="wish-priority"><option value="3">High</option><option value="2" selected>Normal</option><option value="1">Flexible</option></select></label>
+                <label id="wish-filter-label">Filter <select id="wish-filter"><option value="">Choose at capture</option><option value="ircut">IR/CUT</option><option value="lp">LP</option></select></label>
+                <label id="wish-seconds-label">Subexposure <select id="wish-seconds"><option value="">Choose at capture</option><option value="10">10 s</option><option value="20">20 s</option><option value="30" selected>30 s</option><option value="60">60 s</option></select></label>
+              </div>
+            </details>
+            <button id="wish-add-button" type="submit">Add wish</button>
+          </form>
+          <section aria-labelledby="wish-intents-heading">
+            <h3 id="wish-intents-heading">Active wishes</h3>
+            <ul id="wish-active" class="wish-active"></ul>
+          </section>
+          <form id="wish-assess">
+            <h3>When can you observe?</h3>
+            <div class="wish-fields">
+              <label>First evening <input id="wish-date" type="date" required></label>
+              <label>Start time <input id="wish-start" type="time" value="20:00" required></label>
+              <label>End time <input id="wish-end" type="time" value="04:00" required></label>
+              <label>Number of nights <input id="wish-nights" type="number" min="1" max="3" value="3" required></label>
+            </div>
+            <label class="check-label"><input id="wish-next-day" type="checkbox" checked> End the next day</label>
+            <details><summary>Weather and assessment preferences</summary>
+              <label class="check-label"><input id="wish-strict" type="checkbox"> Use only favourable forecast hours</label>
+              <label class="check-label"><input id="wish-moon" type="checkbox" checked> Prefer sampled opportunities with less lunar interference</label>
+              <p class="small">WISH uses the current altitude, compass directions and skyline from Mission Control. For forecast thresholds or to fetch a forecast after consent, open Weather outlook.</p>
+              <button type="button" id="wish-weather">Open Weather outlook</button>
+            </details>
+            <div class="wish-toolbar"><button type="button" id="wish-programme">Recommend an observing programme</button><button type="submit" id="wish-run">Assess nights in detail</button></div>
+          </form>
+          <p id="wish-status" role="status"></p>
+          <div id="wish-results"></div>
+        </section>
+        <section id="planning-weather" class="planner-weather" aria-label="Site forecast">
+          <p id="planning-weather-location"></p>
+          <p id="planning-weather-status" role="status"></p>
+          <div class="button-row">
+            <button id="planning-weather-load" type="button">Read cached forecast</button>
+            <button id="planning-weather-refresh" type="button" disabled>Fetch site forecast</button>
+          </div>
+          <label class="check-label"><input id="planning-weather-consent" type="checkbox"> Share this approximate site with Open-Meteo for this request</label>
+          <label class="check-label"><input id="planning-weather-use" type="checkbox"> Use only favourable forecast hours for allocation</label>
+          <p class="small">Forecast limits apply to this planner window. Turn them off to plan with geometry alone. Weather estimates never authorize acquisition.</p>
+          <details>
+            <summary>Weather preferences</summary>
+            <p class="small">These are planning preferences, separate from equipment limits. A forecast of any precipitation excludes that hour. Dew risk uses the forecast air temperature minus dew point.</p>
+            <div class="weather-limits">
+              <label>Max cloud cover (%) <input type="number" min="0" max="100" value="35" step="any" data-weather-limit="cloud_max" required></label>
+              <label>Max precipitation probability (%) <input type="number" min="0" max="100" value="20" step="any" data-weather-limit="precipitation_probability_max" required></label>
+              <label>Max gust (km/h) <input type="number" min="0" max="150" value="30" step="any" data-weather-limit="gust_max" required></label>
+              <label>Min dew-point margin (°C) <input type="number" min="0" max="20" value="2" step="any" data-weather-limit="dew_margin_min" required></label>
+            </div>
+          </details>
+          <div id="planning-weather-snapshot" class="weather-current"></div>
+          <div id="planning-weather-opportunities"></div>
+          <details>
+            <summary>Forecast hours and reasons</summary>
+            <p class="small">Cloud layers and wind show the end sample. Precipitation covers the preceding hour. Suitability uses both endpoints for cloud, gusts and dew risk. Unreported hours remain unavailable.</p>
+            <div id="planning-weather-hours" class="weather-table-scroll" tabindex="0" role="region" aria-label="Hourly forecast details"></div>
+          </details>
+          <p class="small"><a href="https://open-meteo.com/" rel="noreferrer">Forecast data by Open-Meteo</a> · CC BY 4.0 · Optional non-commercial access</p>
+        </section>
         <section id="target-night-timeline" class="panel night-instrument" hidden aria-label="Target night timeline"></section>
         <div class="planner-grid">
           <section class="panel catalogue-panel" aria-labelledby="catalogue-title" data-frame="feature">
@@ -127,7 +248,123 @@
                 <label for="site-timezone">IANA timezone</label><input id="site-timezone" required maxlength="80" placeholder="America/Regina or UTC">
                 <div class="button-row"><button type="submit" id="save-site">Save new site</button><button type="button" id="new-site">New site</button></div>
               </form>
-              <div class="unavailable-note"><strong>Calculated geometry is not observing safety</strong><p>Calculate altitude and direction intervals using the observing-window controls. Solar boundaries are calculated separately. Moon separation, weather and obstructions remain unavailable. Catalogue centres may be approximate.</p></div>
+              <div class="unavailable-note"><strong>Calculated geometry is not observing safety</strong><p>Use Clear Horizon for environmental visibility and Weather outlook for atmospheric estimates. Solar boundaries are calculated separately. Catalogue centres may be approximate.</p></div>
+              <section class="horizon-editor survey-primary" aria-labelledby="clear-horizon-title">
+                <h3 id="clear-horizon-title">Clear Horizon</h3>
+                <p>See where the sky is clear, obstructed or unmeasured at this site.</p>
+                <div class="button-row">
+                  <button id="sky-dome-show" type="button">Open Sky Dome</button>
+                  <button id="survey-primary-capture" type="button">Capture survey</button>
+                  <button id="survey-primary-review" type="button">Review survey images</button>
+                </div>
+              </section>
+              <details id="survey-editor" class="horizon-editor clear-horizon">
+                <summary>Advanced Clear Horizon measurements</summary>
+                <p class="small">Use measured angular regions when buildings or branches interrupt the sky above a skyline. Enter only observed regions. Gaps in this map remain unknown unless you measure them as clear.</p>
+                <label class="check-label"><input id="survey-use" type="checkbox"> Use this survey for planning</label>
+                <div class="survey-layout">
+                  <section aria-label="Angular measurements">
+                    <label for="survey-instrument">Telescope and placement</label><input id="survey-instrument" maxlength="100" placeholder="S30 Pro at the north patio mark">
+                    <label for="survey-measured">Measured at (UTC)</label><input id="survey-measured" maxlength="20" placeholder="2026-12-17T03:30:00Z">
+                    <label for="survey-expiry">Recheck by (UTC)</label><input id="survey-expiry" maxlength="20" placeholder="2026-12-18T03:30:00Z">
+                    <label for="survey-regions">Bearing, clockwise span, lower elevation, upper elevation, uncertainty, state</label>
+                    <textarea id="survey-regions" rows="6" maxlength="4096" spellcheck="false" placeholder="109, 18, 43, 59, 1, obstructed"></textarea>
+                    <p class="small muted">Angles are in degrees from true north and the local horizon. Enter clear or obstructed. Use a new revision after wind, foliage, lighting or placement changes make measurements unreliable.</p>
+                    <div class="button-row">
+                      <button id="survey-new-map" type="button">Start empty map draft</button>
+                      <button id="survey-save" type="button">Save and use survey</button>
+                      <button id="survey-invalidate" type="button">Invalidate survey</button>
+                      <button id="survey-export" type="button">Export survey history</button>
+                      <button id="survey-load-demo" type="button" hidden>Load Holodeck example</button>
+                    </div>
+                  </section>
+                  <section aria-label="Survey review">
+                    <canvas id="survey-plot" width="720" height="250" role="img" aria-label="Entered angular regions. Azimuth across, elevation up. Clear regions have solid outlines and obstructions have dashed outlines."></canvas>
+                    <p class="small muted">Solid outlines show entered clear regions. Dashed outlines show obstructions. Inset fill excludes the uncertainty margin. Check the calculated intervals for conflicting measurements.</p>
+                    <button id="survey-list-images" type="button">Find saved camera frames</button>
+                    <label for="survey-images">Reference preview</label><select id="survey-images"><option value="">Choose a saved frame</option></select>
+                    <img id="survey-image" alt="Selected saved camera frame for visual comparison" hidden>
+                    <p id="survey-image-label" class="small" role="status"></p>
+                  </section>
+                </div>
+                <details id="survey-assistance" class="context-help">
+                  <summary>Capture and review Wide Angle frames</summary>
+                  <div class="survey-grid" id="survey-presets">
+                    <label>Coverage <select id="survey-preset"><option value="sector">90° sector · 18–42°</option><option value="ring">360° ring · 20°</option><option value="rows">360° · 18° and 48°</option><option value="custom">Custom positions</option></select></label>
+                    <button id="survey-apply-preset" type="button">Use coverage preset</button>
+                  </div>
+                  <p>Connect the S30 Pro in <a href="/?view=terrestrial">Terrestrial</a>, open the arm in Alt/Az and stop tracking. Capture is available for the selected physical site. Review tools can use retained frames. Each capture keeps an original; choose only the positions you need.</p>
+                  <div id="survey-capture-controls" class="inline-fields">
+                    <label>Conditions <input id="survey-conditions" maxlength="100" placeholder="Clear sky, summer foliage"></label>
+                    <label>Environment <select id="survey-environment"><option value="">Choose environment</option><option value="outdoor">Outdoors</option><option value="indoor">Indoor bench</option></select></label>
+                    <label>Wide Angle exposure <select id="survey-exposure"><option value="0.05">0.05 s</option><option value="0.2" selected>0.2 s</option><option value="1">1 s</option><option value="5">5 s</option></select></label>
+                  </div>
+                  <label class="check-label"><input type="checkbox" id="survey-sun"> The camera and the entire selected movement path are clear of the Sun and mechanical obstructions.</label>
+                  <div class="inline-fields">
+                    <button id="survey-snap" type="button">Capture at current pose</button>
+                    <button id="survey-stop" type="button" disabled>Stop survey capture</button>
+                  </div>
+                  <details id="survey-pass">
+                    <summary>Automated capture pass · indoor bench</summary>
+                    <p class="small">These are mount encoder angles. Set the lowest useful elevation, usually 15–20°, and cover only the sector you need. Smaller spacing increases overlap. Confirm overlap in the images. A pass keeps up to 32 originals.</p>
+                    <details id="survey-custom-grid"><summary>Custom bearing, elevation and spacing</summary>
+                    <div id="survey-grid" class="survey-grid">
+                      <label>Encoder start bearing (°)<input aria-label="Encoder start bearing" type="number" min="0" max="359.99" step=".01" value="0"></label>
+                      <label>Clockwise span (°)<input aria-label="Clockwise span" type="number" min="0" max="360" step=".01" value="90"></label>
+                      <label>Lowest centre elevation (°)<input aria-label="Lowest centre elevation" type="number" min="0" max="80" step=".01" value="18"></label>
+                      <label>Highest centre elevation (°)<input aria-label="Highest centre elevation" type="number" min="0" max="80" step=".01" value="54"></label>
+                      <label>Maximum spacing (°)<input aria-label="Maximum spacing" type="number" min="5" max="30" step=".01" value="24"></label>
+                    </div>
+                    </details>
+                    <p id="survey-grid-preview" class="small" role="status"></p>
+                    <button id="survey-start-pass" type="button" disabled>Start indoor capture pass</button>
+                    <button id="survey-resume-pass" type="button" disabled>Capture missing positions</button>
+                  </details>
+                  <progress id="survey-pass-progress" aria-label="Verified captures in this pass" hidden></progress>
+                  <p id="survey-capture-status" class="small" role="status"></p>
+                  <p id="survey-exposure-hint" class="small"></p>
+                  <button id="survey-find" type="button">Find survey captures</button>
+                  <div class="inline-fields">
+                    <label>Survey frame <select id="survey-frame"><option value="">Choose a survey frame</option></select></label>
+                    <label>Compare overlapping frame <select id="survey-other"><option value="">No comparison</option></select></label>
+                    <label class="check-label"><input id="survey-edges" type="checkbox"> Highlight high-contrast edges</label>
+                    <label class="check-label"><input id="survey-structure" type="checkbox" checked> Structure preview</label>
+                  </div>
+                  <p id="survey-frame-status" class="small"></p>
+                  <a id="survey-original" hidden>Download original survey FITS</a>
+                  <div id="survey-canvases" class="survey-grid" hidden>
+                    <canvas id="survey-raster" aria-label="Survey frame with optional lens projection and edge marks"></canvas>
+                    <canvas id="survey-compare" aria-label="Second survey frame for overlap comparison" hidden></canvas>
+                  </div>
+                  <details>
+                    <summary>Align Wide Angle image to true bearings</summary>
+                    <p>Use a measured lens profile for this raster and reference directions measured from this placement. Enter native pixel coordinates and true-north bearings, with three or more spread fitting points and two separate check points. Establish the true-north encoder correction from an independent reference on a level base. The fit estimates camera roll and optical-axis offset. Indoor alignment is for review only.</p>
+                    <label>Measured lens profile (JSON)
+                      <textarea id="survey-lens" rows="3" maxlength="1500" placeholder='{"width":3840,"height":2160,"fx":…,"fy":…,"cx":…,"cy":…,"radial":[…,…,…],"tangential":[…,…],"radius":…}'></textarea>
+                    </label>
+                    <label>Tie points (one per line)
+                      <textarea id="survey-ties" rows="4" maxlength="6000" placeholder="x, y, encoder bearing, encoder elevation, true bearing, true elevation, fit"></textarea>
+                    </label>
+                    <div class="inline-fields">
+                      <label>True bearing minus encoder bearing (°)<input id="survey-north-offset" type="number" min="-180" max="180" step=".01"></label>
+                      <label>Reference error bound (°)<input id="survey-error-bound" type="number" min=".01" max="15" step=".01"></label>
+                      <label>Reference evidence <select id="survey-optical-source"><option value="indoor">Indoor reference</option><option value="outdoor_reference">Measured outdoor directions</option><option value="controlled">Controlled fixture</option></select></label>
+                      <button id="survey-align" type="button">Fit and check alignment</button>
+                    </div>
+                    <div class="inline-fields"><button id="survey-save-alignment" type="button" disabled>Download alignment</button><label>Restore alignment <input id="survey-load-alignment" type="file" accept=".json,application/json"></label></div>
+                    <p id="survey-alignment" class="small" role="status"></p>
+                  </details>
+                  <div class="inline-fields">
+                    <p class="small">Select two corners on the survey image to review an angular region.</p>
+                    <details><summary>Enter native pixels</summary><label>Native pixel x1, y1, x2, y2 <input id="survey-corners" maxlength="80"></label></details>
+                    <button id="survey-project" type="button">Review angular rectangle</button>
+                    <label>Region <select id="survey-region-kind"><option value="">Choose state</option><option value="clear">Clear</option><option value="obstructed">Obstructed</option></select></label>
+                    <button id="survey-add-region" type="button" disabled>Confirm whole region and add</button>
+                  </div>
+                  <p id="survey-review" class="small" role="status"></p>
+                </details>
+                <p id="survey-status" class="small" role="status"></p>
+              </details>
             </section>
             <section class="panel" aria-labelledby="plan-title" data-frame="standard">
               <div class="panel-heading"><div><h2 id="plan-title" data-guide-id="plan.heading" tabindex="-1">Observing list</h2></div><span id="plan-total" class="tag"></span></div>
@@ -146,6 +383,45 @@
           </div>
         </div>
       </div>
+      <dialog id="sky-dome-dialog" class="desk-dialog" aria-labelledby="sky-dome-title">
+        <div class="desk-dialog-bar"><h2 id="sky-dome-title">Sky Dome</h2><button id="sky-dome-close" type="button">Close</button></div>
+        <div class="sky-dome-controls">
+          <button id="sky-dome-overhead" type="button">Overhead</button>
+          <button id="sky-dome-left" type="button">Rotate left</button>
+          <button id="sky-dome-right" type="button">Rotate right</button>
+          <button id="sky-dome-tilt" type="button">Tilt</button>
+          <label>Measure above elevation <input id="sky-dome-minimum" type="number" min="0" max="89" value="18">°</label>
+          <output id="sky-dome-view" aria-label="Dome view"></output>
+        </div>
+        <p id="sky-dome-status" role="status"></p>
+        <div id="sky-dome-stats" aria-label="Survey solid angles"></div>
+        <label id="sky-dome-time-row">Observing time <output id="sky-dome-time-label"></output>
+          <input id="sky-dome-time" type="range" min="0" max="1000" value="0">
+        </label>
+        <canvas id="sky-dome-canvas" tabindex="0" aria-label="Celestial hemisphere. Drag or use arrow keys to rotate and tilt. Use Inspect direction for a text readout."></canvas>
+        <div class="sky-dome-controls">
+          <label>Target overlay <select id="sky-dome-target"></select></label>
+          <label class="check-label"><input id="sky-dome-track" type="checkbox" checked> Trajectory</label>
+          <label class="check-label"><input id="sky-dome-clear" type="checkbox" checked> Observing opportunities</label>
+          <label class="check-label"><input id="sky-dome-schedule" type="checkbox" checked> Saved schedule</label>
+          <label class="check-label"><input id="sky-dome-pointing" type="checkbox"> Mount pointing</label>
+          <label class="check-label"><input id="sky-dome-captures" type="checkbox"> Encoder capture positions</label>
+        </div>
+        <p id="sky-dome-target-status" role="status"></p>
+        <p id="sky-dome-weather" class="small"></p>
+        <details><summary>Target clearance intervals</summary><ul id="sky-dome-intervals"></ul></details>
+        <details>
+          <summary>Inspect direction by bearing and elevation</summary>
+          <div class="sky-dome-controls">
+            <label>Bearing (°)<input id="sky-dome-bearing" type="number" min="0" max="359.99" value="0" step=".1"></label>
+            <label>Elevation (°)<input id="sky-dome-elevation" type="number" min="0" max="90" value="30" step=".1"></label>
+            <button id="sky-dome-inspect" type="button">Inspect direction</button>
+            <output id="sky-dome-direction" aria-label="Selected direction"></output>
+          </div>
+        </details>
+        <div id="sky-dome-readout" aria-live="polite"></div>
+        <button id="sky-dome-refresh" type="button">Refresh observing windows</button>
+      </dialog>
       <noscript><p class="banner">JavaScript is required for local planning. No hardware is connected.</p></noscript>
       <footer>Asterielle · Plan locally. Explore thoughtfully.<span>Offline geometric visibility · no execution.</span></footer>
     </main>

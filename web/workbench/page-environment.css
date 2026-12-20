@@ -56,6 +56,6 @@ body.cosmic-page.observatory-app .shell-header>.lab-status{display:none}
  body.cosmic-page .shell-header>.lab-status{flex:0 1 13rem;min-width:0}
  body.cosmic-page .shell-header>.observatory-hud{flex:0 1 19rem;max-width:19rem}
  body.cosmic-page .shell-header .theme-picker{font-size:0}
- body.cosmic-page .shell-header .theme-picker select{font-size:12px;max-width:130px}
+ body.cosmic-page .shell-header .theme-picker select{font-size:12px;width:160px;max-width:160px}
  body.cosmic-page .shell-header>.identity-header-settings{margin-inline-start:0}
 }

@@ -69,7 +69,9 @@ Search **Explore Sky** to discover an offline target, then choose **Add to Plan*
 ## Update, roll back, or remove
 
 1. Finish observing, stow and disconnect, then stop Asterielle. Keep the prior version and a backup of your profile.
-2. [Back up the exact browser workspace](docs/open-skies.md#back-up-and-restore-the-planner-workspace). Follow the [Open Skies upgrade instructions](docs/open-skies.md#acquisition-centres-and-upgrade-behavior) for your version. Alpha.2.1 to Alpha.3 uses the same catalogues, so launch Alpha.3 from a separate extraction without running the historical centre command. Keep the same profile and browser address so your saved settings and browser-local workspace remain available. Follow the [rollback procedure](docs/open-skies.md#back-up-and-restore-the-planner-workspace) if the older planner opens read-only.
+2. [Back up the exact browser workspace](docs/open-skies.md#back-up-and-restore-the-planner-workspace). Follow the [Open Skies upgrade instructions](docs/open-skies.md#acquisition-centres-and-upgrade-behavior) for your version. Alpha.2.1 to Alpha.3 and Alpha.3 to Alpha.4 use unchanged catalogues, so launch the new version from a separate extraction without running the historical centre command. Keep the same profile and browser address so your saved settings and browser-local workspace remain available. Follow the [rollback procedure](docs/open-skies.md#back-up-and-restore-the-planner-workspace) if the older planner opens read-only.
 3. To remove Asterielle, stop it and remove its extracted folder. Settings and observations stay in the user profile or the storage you chose unless you separately remove them.
 
 See [LICENSE](LICENSE) and [notices and attribution](NOTICE.md).
+
+See the [Alpha.4 release notes](docs/alpha-4-release.md) for features and qualification limits.

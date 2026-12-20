@@ -12,7 +12,6 @@ from .config_paths import directory_fd
 from .storage import Paths, mount_identity
 
 MIB = 1024 ** 2
-MINIMUM_FREE = 80 * MIB
 TELESCOPE_MINIMUM_FREE = 256 * MIB
 HOST_LIFETIME = 10
 TELESCOPE_LIFETIME = 120
@@ -45,7 +44,8 @@ def volume(path, *, identify=False):
         capacity = dict(total_bytes=stats.f_blocks*unit,
                         available_bytes=stats.f_bavail*unit,
                         used_bytes=(stats.f_blocks-stats.f_bfree)*unit,
-                        reserved_bytes=max(0, stats.f_bfree-stats.f_bavail)*unit)
+                        reserved_bytes=max(0, stats.f_bfree-stats.f_bavail)*unit,
+                        free_inodes=stats.f_favail if stats.f_files else None)
         if identify:
             try:
                 mount_point, filesystem, device = mount_identity(fd)
@@ -59,14 +59,102 @@ def volume(path, *, identify=False):
         os.close(fd)
 
 
+class FinalizationSpaceError(OSError):
+    """Expected capacity failure at the destination volume."""
+
+
+def fits_bytes(data_bytes, header_blocks=1):
+    return 2880 * (header_blocks + (data_bytes + 2879) // 2880)
+
+
+def integration_budget(width, height, *, rejection_map, preview_bytes=None, receipt_bytes=65536):
+    """One staged FITS (rename/link allocates no second raster), previews and receipt."""
+    pixels = width * height
+    size = fits_bytes(pixels * 3 * 4, 3) + fits_bytes(pixels * 4)
+    if rejection_map:
+        size += fits_bytes(pixels)
+    if preview_bytes is None:
+        # DisplayRenderer fits each preview inside 1024 x 1024. Allow four
+        # bytes per output pixel and a header for each of the two JPEGs.
+        scale = min(1., 1024 / max(width, height))
+        preview_bytes = 2 * (round(width * scale) * round(height * scale) * 4 + 65536)
+    return size + preview_bytes + receipt_bytes
+
+
+def capacity_shortfall(*writes):
+    """Evaluate bytes and file slots against sampled destination pools."""
+    pools = {}
+    for (device, usage), size, count in writes:
+        available, inodes, reserved, files = pools.get(
+            device, (usage['available_bytes'], usage.get('free_inodes'), 0, 0))
+        slots = usage.get('free_inodes')
+        if slots is not None:
+            inodes = slots if inodes is None else min(inodes, slots)
+        pools[device] = (min(available, usage['available_bytes']), inodes,
+                         reserved + size + count * 4096, files + count)
+    for available, inodes, reserved, files in pools.values():
+        if available < reserved or inodes is not None and inodes < files:
+            return available, inodes, reserved, files
+    return None
+
+
+def require_measured_capacity(*writes):
+    failure = capacity_shortfall(*writes)
+    if failure:
+        available, inodes, reserved, files = failure
+        slots = 'unknown' if inodes is None else str(inodes)
+        raise FinalizationSpaceError(
+            f'Observation storage needs {reserved / MIB:.1f} MiB and {files} free file slots '
+            f'on one destination volume. It has {available / MIB:.1f} MiB free and {slots} available file slots. '
+            'Free space or select a larger destination. Process retained FITS again after space is available.')
+
+
+def require_capacity(*writes):
+    require_measured_capacity(*((volume(path), size, count) for path, size, count in writes))
+
+
+def camera_finalization_budget():
+    from .preview import MAX_PIXELS
+
+    # Before opening a frame the exact ROI is unknown. Budget against the
+    # reader's pixel limit and the maximum square display.
+    return integration_budget(3000, MAX_PIXELS // 3000, rejection_map=True)
+
+
+def camera_reservation(captures, products):
+    from .preview import IMAGE_BYTES, MAX_PNG_BYTES
+
+    return ((captures, IMAGE_BYTES + MAX_PNG_BYTES + 16384, 3),
+            (products, camera_finalization_budget() + fits_bytes(IMAGE_BYTES, 3) + 65536, 6))
+
+
 def remaining_frames(captures, products, size):
+    reservation = camera_reservation(captures, products)
+    if capacity_shortfall(*reservation):
+        return 0
     raw, fits = size
-    # Two writes land on a single physical allocation pool on a typical installation.
+    _, capture_first, capture_slots = reservation[0]
+    _, product_first, product_slots = reservation[1]
+    # After allowing one maximum-size acquisition, estimate later retained
+    # captures and their FITS copies. The final integration is reserved once.
+    retained_product_slots = 1
     if captures[0] == products[0]:
-        return max(0, (min(captures[1]['available_bytes'], products[1]['available_bytes'])
-                       - MINIMUM_FREE) // (raw + fits))
-    return max(0, min((captures[1]['available_bytes']-MINIMUM_FREE)//raw,
-                      (products[1]['available_bytes']-MINIMUM_FREE)//fits))
+        free = min(captures[1]['available_bytes'], products[1]['available_bytes'])
+        slots = [v[1]['free_inodes'] for v in (captures, products) if v[1].get('free_inodes') is not None]
+        reserved_slots = capture_slots + product_slots
+        frames_slots = capture_slots + retained_product_slots
+        additional = (free - capture_first - product_first - reserved_slots * 4096) // (raw + fits + frames_slots * 4096)
+        if slots:
+            additional = min(additional, (min(slots) - reserved_slots) // frames_slots)
+        return 1 + additional
+    counts = []
+    for (_, usage), reserved, slots, frame, frame_slots in (
+            (captures, capture_first, capture_slots, raw, capture_slots),
+            (products, product_first, product_slots, fits, retained_product_slots)):
+        counts.append((usage['available_bytes'] - reserved - slots * 4096) // (frame + frame_slots * 4096))
+        if usage.get('free_inodes') is not None:
+            counts.append((usage['free_inodes'] - slots) // frame_slots)
+    return 1 + min(counts)
 
 
 class ObservatoryStorage:
@@ -104,9 +192,12 @@ class ObservatoryStorage:
         products[1]['observation_directory'] = str(self.products)
         return captures, products
 
-    def require_products_space(self, path):
-        if volume(path)[1]['available_bytes'] < MINIMUM_FREE:
-            raise OSError('Observatory storage is low. Free space for scientific products before acquiring again.')
+    def require_camera_integration_space(self, path):
+        paths = Paths.read(self.directory)
+        capture_root = paths.images
+        if capture_root == paths.data / 'captures' and not capture_root.exists():
+            capture_root = paths.data
+        require_measured_capacity(*camera_reservation(volume(capture_root), volume(path)))
 
     def snapshot(self, observation, profile, settings):
         now = datetime.now(timezone.utc)
@@ -124,8 +215,9 @@ class ObservatoryStorage:
         if captures is None:
             return result
         host = dict(state='available', **captures[1], hostname=os.uname().nodename,
+                    finalization_allowance_bytes=camera_finalization_budget(),
                     observed_at=stamp, fresh_for_seconds=2*HOST_LIFETIME,
-                    low=min(captures[1]['available_bytes'], products[1]['available_bytes']) < MINIMUM_FREE)
+                    low=capacity_shortfall(*camera_reservation(captures, products)) is not None)
         if captures[0] != products[0]:
             host['products'] = products[1]
         seconds = settings.get('seconds')

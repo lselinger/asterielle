@@ -20,6 +20,7 @@ function action(text, callback) {
 const constraints = {
   darkness:'astronomical darkness', visibility:'minimum altitude or selected directions',
   skyline:'known skyline clearance', opportunity:'calculated observing opportunity',
+  weather:'favourable forecast hours',
 };
 const reasons = {
   outside_opportunity:'No usable window',
@@ -31,7 +32,7 @@ const reasons = {
   ...constraints,
 };
 
-export function createSmartPreview({snapshot, inspect, applyDraft, targetName, exactRange, focusReturn}) {
+export function createSmartPreview({snapshot, inspect, applyDraft, verify, targetName, exactRange, focusReturn}) {
   const dialog = element('dialog', '', 'desk-dialog smart-preview');
   dialog.id = 'smart-optimize-preview';
   const header = element('div', '', 'desk-dialog-bar');
@@ -69,18 +70,27 @@ export function createSmartPreview({snapshot, inspect, applyDraft, targetName, e
   });
   function stale() {
     clear();
-    status.textContent = 'The plan or observing constraints changed. Close this preview and run SMART Optimize again.';
+    status.textContent = 'The plan, survey or forecast changed. Review the observing windows and Weather outlook, then run SMART Optimize again.';
     apply.hidden = true;
-    content.querySelector('.smart-visual')?.remove();
+    content.replaceChildren();
   }
-  function accept() {
-    if (!handle) return;
+  async function accept() {
+    const proposal=handle;
+    if(!proposal||apply.disabled)return;
+    apply.disabled=true;
     try {
-      const edit = handle.accept(snapshot());
+      await verify();
+      if(!dialog.open||handle!==proposal)return;
+      const edit=proposal.accept(snapshot());
       applyDraft(edit);
       dialog.close();
-    } catch {
-      stale();
+    } catch(error) {
+      if(dialog.open&&handle===proposal){
+        stale();
+        if(error.message!=='stale_proposal')status.textContent=error.message;
+      }
+    } finally {
+      apply.disabled=false;
     }
   }
   function comparison(report, count) {
@@ -150,6 +160,9 @@ export function createSmartPreview({snapshot, inspect, applyDraft, targetName, e
     if (report.entries.some(entry => entry.clearance === 'unknown')) {
       summary.append(element('p', 'Some skyline clearance is unverified.', 'small muted'));
     }
+    if (input.weather) {
+      summary.append(element('p','Applied site-wide forecast preferences. Hours with missing or uncertain forecast evidence are excluded. Review Weather outlook for reasons.','small'));
+    }
     if (report.proposal) overview.append(inspect(input.draft, report.proposal));
     const entries = report.entries.filter(entry => report.changed.includes(entry.entry_id) || entry.shortfall_ms);
     if (entries.length) {
@@ -187,6 +200,7 @@ export function createSmartPreview({snapshot, inspect, applyDraft, targetName, e
       for (const gap of report.gaps) {
         const why = gap.kind === 'darkness_required' ? 'Outside astronomical darkness' :
           gap.eligible.length ? 'Usable for ' + [...new Set(gap.eligible.map(targetName))].join(', ') :
+          input.weather ? 'No selected target meets the geometry and forecast limits' :
           'No selected target meets the visibility constraints';
         list.append(element('li', exactRange([gap.start_utc,gap.end_utc].map(Date.parse)) + ' · ' + why));
       }
@@ -203,6 +217,8 @@ export function createSmartPreview({snapshot, inspect, applyDraft, targetName, e
     dialog.showModal();
     const job = origin = {};
     try {
+      await verify();
+      if(origin!==job||!dialog.open)return;
       const input = structuredClone(snapshot());
       pending = input;
       const result = await new Promise((resolve, reject) => {
@@ -226,7 +242,7 @@ export function createSmartPreview({snapshot, inspect, applyDraft, targetName, e
       if (error.message === 'stale_proposal') stale();
       else {
         clear();
-        status.textContent = 'SMART could not evaluate this plan. Check the observing windows and refresh the geometry before trying again.';
+        status.textContent = 'SMART could not evaluate this plan. '+(error instanceof Error?error.message:'Refresh observing windows and try again.');
       }
     }
   }

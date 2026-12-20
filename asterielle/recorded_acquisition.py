@@ -12,6 +12,8 @@ from time import monotonic
 
 from astropy.io import fits
 
+from .observatory_storage import FinalizationSpaceError
+
 
 SPEEDS = (1, 2, 5, 10, 30)
 CAPACITY = 2
@@ -28,6 +30,7 @@ class Exposure:
     invalid: str | None = None
     requested_seconds: float | None = None
     commanded_at: str | None = None
+    verified_field: dict | None = None
 
 
 def exposure_at(path):
@@ -96,7 +99,7 @@ class ExposureSource:
                     self.lock.notify_all()
         except (OSError, RuntimeError, ValueError) as error:
             with self.lock:
-                self.error = str(error) if isinstance(error, (RuntimeError, ValueError)) else 'Could not read or preserve an exposure.'
+                self.error = str(error) if isinstance(error, (RuntimeError, ValueError, FinalizationSpaceError)) else 'Could not read or preserve an exposure.'
         finally:
             with self.lock:
                 self.done = True

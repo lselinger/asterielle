@@ -52,7 +52,25 @@
 :root[data-theme=red-night-vision] .picture-frame :is(.picture-stage,.picture-menu,.picture-trigger,.picture-menu button,.picture-menu select){
  background:var(--surface,#191615);color:var(--text,#d4bfb0);border-color:var(--border,#5c3d3a)
 }
-.picture-frame[data-full-colour]::after{
- content:"Full colour on";position:absolute;inset:5px auto auto 5px;pointer-events:none;
+.picture-frame[data-bright-image]::after{
+ content:"Image brightness raised";position:absolute;inset:5px auto auto 5px;pointer-events:none;
  background:var(--bg,#191615);color:var(--warn,#e6b296);padding:.2rem .4rem;font:.75rem system-ui
+}
+
+.photographic-finish{border-top:1px solid color-mix(in srgb,currentColor 32%,transparent);padding-block:.3rem}
+.photographic-finish summary{cursor:pointer;padding:.3rem .2rem;font-weight:650}
+.photographic-finish small,.photographic-finish>output{display:block;padding:.25rem .2rem}
+.photographic-adjustments{display:grid;gap:.3rem;margin:.4rem 0}
+.photographic-adjustments label{display:grid;grid-template-columns:minmax(0,1fr) minmax(3.25rem,1fr) 3rem;gap:.3rem;align-items:center;font-size:.82rem}
+.photographic-adjustments output{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.photographic-adjustments .photographic-edge-toggle{display:flex;gap:.4rem}
+.photographic-adjustments input[type=checkbox]{width:auto}
+.photographic-finish :is(button,input,summary):focus-visible{outline:2px solid currentColor;outline-offset:2px}
+
+.has-photographic-finish .picture-original-tone{display:none}
+
+@media (hover:none) {
+ .picture-trigger{min-width:44px;min-height:44px}
+ .picture-menu :is(button,select){min-height:44px}
+ .picture-menu input[type=range]{min-height:36px}
 }

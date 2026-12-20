@@ -15,7 +15,7 @@ from threading import Event, Thread
 
 root = Path(__file__).resolve().parent.parent
 files = ['smart-intervals.js', 'smart-optimize.js', 'planner-model.js', 'browser-id.js',
-         'celestial-trajectory.js', 'night-timeline.js', 'target-pictures.js',
+         'night-programme.js', 'celestial-trajectory.js', 'night-timeline.js', 'target-pictures.js',
          'picture-studio.js', 'smart-worker.js', 'planner-window.js', 'framing-state.js']
 
 
@@ -23,6 +23,7 @@ def main():
     browser = shutil.which('google-chrome') or shutil.which('chromium')
     assets = {'/'+f: (root/'web'/f).read_bytes() for f in files}
     assets['/checks.js'] = (root/'tests/test_smart.js').read_bytes()
+    assets['/programme-checks.js'] = (root/'tests/test_night_programme.js').read_bytes()
     assets['/framing-checks.js'] = (root/'tests/test_framing_state.js').read_bytes()
     sky = Path(sys.argv[1]).read_bytes() if len(sys.argv)>1 else b'[]'
     assets['/sky.js'] = b'export default '+sky+b';'
@@ -31,10 +32,13 @@ def main():
 <img src="/hold" alt="" hidden>
 <script>onerror=(message,source,line)=>{document.querySelector('pre').textContent=JSON.stringify({error:[message,source,line].join(' ')})}</script><script type="module">
 import {run, checkVisibilityRetry, checkWorker} from '/checks.js';
+import {testNightProgramme,programmeWorkload} from '/programme-checks.js';
 import {checkFramingPresentation} from '/framing-checks.js';
 try {
 
  const result=run();
+ result.programme=testNightProgramme();
+ result.programme_workload=programmeWorkload();
  result.framing_presentation=checkFramingPresentation();
  result.worker=await checkWorker(result.timings);
  result.visibility_retry=await checkVisibilityRetry();

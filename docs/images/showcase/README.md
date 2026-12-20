@@ -29,3 +29,18 @@ The existing SMART and Cohesion presentations are retained with their original p
 The Rosette and Cat’s Eye gallery views are derived from Lonny Selinger’s archived exposures and shown through Recorded Sky. See the [existing provenance](../README.md). Do not infer a comparison with native telescope processing from the display. Operation Photon can establish additional processing evidence.
 
 The [synthetic example inventory](../../reference/synthetic-examples.md) tracks future replacements. Use a genuinely recorded workflow only when its source, processing, access permission and operating mode are clear.
+
+## Alpha.4 evidence
+
+The following captures are genuine isolated application screenshots. Holodeck activity, synthetic forecasts and controlled project fixtures are identified in their captions. No physical field qualification is implied. Photographs are Lonny Selinger’s archived Seestar exposures, replayed, integrated and finished entirely in Asterielle using `photon-finish-2`. Each finished JPEG contains its recipe. The three sets respectively used 72 × 20 s IR/CUT, 80 × 30 s LP and 80 × 30 s LP, all accepted with zero rejected frames. Finishing used background 0, contrast 1.07, warmth 0, saturation 1.12, highlights 0.2, denoise 0.2, stars 0.83 and supported-edge cropping.
+
+| Asset | Evidence | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `alpha4-andromeda.jpg` | Recorded Sky finished photograph | 1911525 | `7d1c429c46d48184dabd06c70a96efb2d5f8b0e71091d90c6ac6ff683e99aeb5` |
+| `alpha4-pocket-held.png` | Authenticated browser capture, controlled demonstration | 72064 | `865dce2b74963dd1c55b52f4f80a1aa26ae5708ccd9b9a4cd858a9dc4436ac3a` |
+| `alpha4-programme.png` | Authenticated browser capture, controlled demonstration | 452210 | `d057509bfd85b9fa1b90deb412f555760d70702da13f4b3513017706b06661c0` |
+| `alpha4-pulse.png` | Authenticated browser capture, controlled demonstration | 66712 | `50036a40a10c377774cff3beccf453881757f69d7b226010c4f62ffe0328e000` |
+| `alpha4-sky-dome.png` | Authenticated browser capture, controlled demonstration | 455158 | `5ff7158ef1009063fe3ba886ba20fdfa2e759f90ca572adaa3637111790c5d6d` |
+| `alpha4-soul.jpg` | Recorded Sky finished photograph | 2125578 | `f4ddc0d130493c0b5c759c7d01ee230c699e044e057a60a67db752ecb0b69e7e` |
+| `alpha4-wizard-frame.png` | Authenticated browser capture, controlled demonstration | 211491 | `739c456a102529e8ea2be8b0088a06f387decc73398f1f0dc2761f508b943042` |
+| `alpha4-wizard.jpg` | Recorded Sky finished photograph | 3000002 | `311a87c8479d8a057e94aa7d5b053fb49c1300016410ae9ff18560367233fcff` |

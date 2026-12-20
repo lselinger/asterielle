@@ -2,6 +2,26 @@
 
 The five Workbench environments below were captured in Asterielle Alpha.1.2 with **45% panel transparency** (55% in the **Panel opacity** control). Picture Frame shows completed **Recorded Sky** integrations from Lonny Selinger’s original astrophotography. The **Rosette Nebula** uses 346 accepted 30-second exposures (2 h 53 min). The **Cat’s Eye** field uses 11 accepted 10-second exposures (1 min 50 s). These are archived observations.
 
+## Photographs finished in Asterielle
+
+These finished photographs use genuine archived Seestar exposures replayed through Recorded Sky and integrated and finished in Asterielle. They do not document physical acquisition by Asterielle. Original FITS, linear stacks and processing recipes were preserved. Each finished JPEG contains its recipe.
+
+![Andromeda Galaxy finished in Asterielle](images/showcase/alpha4-andromeda.jpg)
+
+*Andromeda · 72 accepted 20-second IR/CUT exposures · 24 minutes.*
+
+![Soul Nebula finished in Asterielle](images/showcase/alpha4-soul.jpg)
+
+*Soul · 80 accepted 30-second LP exposures · 40 minutes.*
+
+![Wizard Nebula finished in Asterielle](images/showcase/alpha4-wizard.jpg)
+
+*Wizard · 80 accepted 30-second LP exposures · 40 minutes.*
+
+![Wizard in a Picture Frame](images/showcase/alpha4-wizard-frame.png)
+
+*Recorded Sky result in Picture Frame under Red Night Vision. Astronomical image colours remain meaningful.*
+
 ## Picture Perfect and photographic projects
 
 ![A photographic field moved and rotated on the catalogue sky chart](images/showcase/picture-perfect-framing.gif)
@@ -60,7 +80,7 @@ The projected galaxy fills the room behind a saved sky image and Tonight’s Pla
 
 ![Starship Workbench with two Picture Frames showing the Rosette and Cat’s Eye](images/gallery-starship.webp)
 
-Two independent Picture Frames share the bridge. Rosette uses the **Artistic** presentation. Cat’s Eye uses **Actual**.
+This earlier presentation shows Rosette and Cat’s Eye on the bridge. Alpha.4 Picture Frames can select and display images independently.
 
 ## Mission Control
 
@@ -72,7 +92,7 @@ Give the image a wide display while keeping your plan within reach.
 
 ![Red Night Vision Workbench with two red-tinted Picture Frames](images/gallery-red-night-vision.webp)
 
-Red Night Vision dims the scene and tints the display. Saved images and scientific products retain their original pixels.
+This historical Alpha.1.2 view shows the earlier red treatment. Alpha.4 dims the environment while retaining meaningful photographic and semantic colours. Saved images and scientific products retain their original pixels.
 
 ## Workbench controls and Pocket
 
