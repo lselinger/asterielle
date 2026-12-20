@@ -3,7 +3,7 @@
 import {sessionFetch} from '/browser-session.js';
 
 const defaults=Object.freeze({
-  background:0, contrast:1, warmth:0, saturation:1.05, highlights:.2, denoise:.2, stars:1, clean_edges:true,
+  background:0, contrast:1, warmth:0, saturation:1.05, highlights:.2, denoise:.2, stars:1, clean_edges:true, look:'adaptive', gradient:.72,
 });
 const ranges=[
   ['background','Background',-1,1],
@@ -12,6 +12,7 @@ const ranges=[
   ['saturation','Saturation',0,1.65],
   ['highlights','Highlight restraint',0,1],
   ['denoise','Noise reduction',0,.35],
+  ['gradient','Gradient correction',0,1],
   ['stars','Star reduction',0,1],
 ];
 
@@ -39,22 +40,24 @@ export function photographicFinish({parent, changed, originalReady, openMenu}) {
   panel.append(node('summary','Finish photograph'));
   const content=node('div');
   content.className='photographic-adjustments';
-  const hint=node('small','Star reduction dims compact stellar profiles. Original restores them. The first adjustment may take longer.');
+  const hint=node('small','Automatic finish uses the saved stack. Gradient correction applies only when the sky samples support it. Star reduction restores the full stellar contribution at Original.');
   const status=node('output');
   status.setAttribute('role','status');
   const settings={...defaults}, elements=new Map();
   let session=null, picture=null, showingOriginal=false, requested=0, rendered=-1;
   let timer=null, pending=false, exporting=false, revision=null, starCount=null;
-  let csrf=null;
+  let csrf=null, skyTilt=null;
   function sync() {
     compare.textContent=showingOriginal?'Show finish':'Compare original';
     compare.disabled=!picture||(!showingOriginal&&!originalReady());
     save.disabled=exporting||showingOriginal||!session||rendered!==requested||!revision;
     for(const [key,input] of elements){
-      if(key==='clean_edges')input.checked=settings[key];
+      if(key==='look')input.value=settings[key];
+      else if(key==='clean_edges')input.checked=settings[key];
       else {
         const value=key==='stars'?1-settings.stars:settings[key];
         const readout=key==='stars'?(value===0?'Original':value===1?'Maximum':Math.round(value*100)+'%'):value.toFixed(2);
+        if(key==='gradient')input.disabled=settings.look==='classic';
         input.value=value.toFixed(2);
         input.nextElementSibling.value=readout;
         input.setAttribute('aria-valuetext',readout);
@@ -74,6 +77,16 @@ export function photographicFinish({parent, changed, originalReady, openMenu}) {
       adjust(key==='stars'&&value===0?0:145);
     });
   }
+  const look=node('select');
+  for(const [value,label] of [['adaptive','Automatic'],['classic','Classic (Alpha.4)']]){
+    const option=node('option',label);
+    option.value=value;look.append(option);
+  }
+  const lookLabel=node('label','Finishing style');
+  lookLabel.className='photographic-edge-toggle';
+  lookLabel.append(look);
+  look.addEventListener('change',()=>{settings.look=look.value;adjust(0);});
+  content.prepend(lookLabel);elements.set('look',look);
   const edges=node('input');
   edges.type='checkbox';edges.checked=defaults.clean_edges;
   const edgeLabel=node('label','Crop to supported edges');edgeLabel.className='photographic-edge-toggle';
@@ -101,7 +114,12 @@ export function photographicFinish({parent, changed, originalReady, openMenu}) {
   parent.append(panel);
 
   function readyMessage() {
-    return settings.stars!==1&&starCount===0?'Finish ready · no eligible stellar profiles found':'Finish ready';
+    if(settings.stars!==1&&starCount===0)return 'Finish ready · no eligible stellar profiles found';
+    if(settings.look==='adaptive'&&settings.gradient>0&&skyTilt){
+      if(skyTilt==='bounded-tilt')return 'Finish ready · bounded gradient correction applied';
+      if(skyTilt!=='no-material-tilt')return 'Finish ready · sky evidence left the gradient unchanged';
+    }
+    return 'Finish ready';
   }
   async function token(signal) {
     if (!csrf) {
@@ -146,6 +164,7 @@ export function photographicFinish({parent, changed, originalReady, openMenu}) {
       if(signal.aborted||requested!==turn||session!==key){result.close();return;}
       picture?.close();picture=result;rendered=turn;
       revision=response.headers.get('X-Asterielle-Finish-Revision');
+      skyTilt=response.headers.get('X-Asterielle-Sky-Tilt');
       if(settings.stars!==1)starCount=Number(response.headers.get('X-Asterielle-Stellar-Cores'));
       status.textContent=showingOriginal?'Original saved presentation':readyMessage();
       changed();
@@ -196,7 +215,7 @@ export function photographicFinish({parent, changed, originalReady, openMenu}) {
       clearTimeout(timer);
       ++requested;
       picture?.close();picture=null;session=key;rendered=-1;revision=null;starCount=null;
-      showingOriginal=false;panel.open=false;panel.hidden=!session;status.textContent='';
+      showingOriginal=false;skyTilt=null;panel.open=false;panel.hidden=!session;status.textContent='';
       Object.assign(settings,defaults);
       sync();
       if(hadPicture)changed();

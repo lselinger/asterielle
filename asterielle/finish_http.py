@@ -145,7 +145,8 @@ def run(handler, request):
         revision=hashlib.sha256(repr((folder.name,stamp,receipt)).encode()).hexdigest()
         if request['action']=='export' and request['revision']!=revision:
             raise Changed('The saved stack changed. Preview the current stack before exporting.')
-        key=(folder,revision,settings.clean_edges)
+        adaptive=settings.look=='adaptive'
+        key=(folder,revision,settings.clean_edges,settings.look)
         export=request['action']=='export'
         prepared=CACHED[1] if CACHED is not None and CACHED[0]==key else None
         needs_stars=settings.stars != 1. and (prepared is None or prepared.stars is None)
@@ -160,7 +161,7 @@ def run(handler, request):
                 raster=finishing.Raster(hdus,check)
                 if prepared is None:
                     CACHED=None
-                    prepared=finishing.prepare(raster,settings.clean_edges,check)
+                    prepared=finishing.prepare(raster,settings.clean_edges,check,adaptive=adaptive)
                 if needs_stars:
                     prepared.stars=finishing.prepare_stars(raster,prepared,check)
                 rgb=finishing.export(raster,prepared,settings,check) if export else finishing.preview(prepared,settings)
@@ -178,7 +179,7 @@ def run(handler, request):
     if export:
         comment=json.dumps({
             'presentation':'Asterielle photographic derivative',
-            'algorithm':finishing.VERSION, 'session':folder.name, 'source':source,
+            'algorithm':finishing.version(settings), 'session':folder.name, 'source':source,
             'source_revision':revision, 'parameters':asdict(settings),
             'pixel_bounds_xyxy':prepared.box,'min_geometric_overlap_percent':95,
             'estimated_stellar_cores': stars_count,
@@ -187,13 +188,15 @@ def run(handler, request):
                 'strength': finishing.stellar_strength(settings),
                 'estimated_profiles': stars_count,
             },
+            'enhancement': finishing.enhancement_recipe(prepared, settings),
             'generative_ai': False,
         },sort_keys=True,separators=(',',':'))
     image=finishing.jpeg(rgb,comment)
     check()
     handler.response_headers={
         'X-Asterielle-Finish-Revision':revision,
-        'X-Asterielle-Finish-Algorithm':finishing.VERSION,
+        'X-Asterielle-Finish-Algorithm':finishing.version(settings),
+        'X-Asterielle-Sky-Tilt':prepared.tilt.reason if adaptive else 'classic',
         'X-Asterielle-Stellar-Cores':str(stars_count),
     }
     if export:
