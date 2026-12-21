@@ -18,6 +18,7 @@ import stat
 import subprocess
 import tarfile
 import tempfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 RELEASE_ROOT = 'Asterielle'
@@ -274,6 +275,43 @@ def stage_smart_runtime(revision, stage, inputs, scratch, machine, compiler, run
     return dict(**spec, binary_sha256=sha(worker), needed=sorted(needed))
 
 
+def stage_pointing_support(revision, stage, inputs, wheelhouse, index_dir, machine):
+    """Stage the locked engine and three publisher-supplied indexes offline."""
+    pins = json.loads(source_file(revision, 'data/installation/pointing-support.json'))
+
+    def artifact(root, pin):
+        path = verified(root / pin['file'], pin['sha256'])
+        if path.stat().st_size != pin['bytes']:
+            raise ValueError(f'Unexpected pointing-support artifact size: {path.name}')
+        return path
+
+    wheel = artifact(wheelhouse, pins['wheels'][machine])
+    source = artifact(inputs, pins['source'])
+    indexes = [artifact(index_dir, pin) for pin in pins['indexes']]
+    site = stage / 'runtime/lib/python3.14/site-packages'
+    package = 'astrometry_net_engine'
+    dist_info = f"{package}-{pins['version']}.dist-info"
+    with zipfile.ZipFile(wheel) as archive:
+        # The pinned wheel contains only the Python package and wheel metadata.
+        if any(name.split('/')[0] not in {package, dist_info} for name in archive.namelist()):
+            raise ValueError('Unexpected files in the offline pointing wheel')
+        for top in (package, dist_info):
+            if (site / top).exists():
+                raise ValueError('Start with a runtime without an existing pointing engine')
+        archive.extractall(site)
+    if elf_machine(site / package / '_an_engine.abi3.so') != machine:
+        raise ValueError(f'The offline pointing engine must target {machine}')
+    data = stage / 'data/pointing-index'
+    data.mkdir()
+    for path in indexes:
+        shutil.copyfile(path, data / path.name)
+    notices = stage / 'data/licenses/portable-pointing'
+    notices.mkdir(parents=True)
+    shutil.copyfile(source, notices / source.name)
+    return dict(version=pins['version'], wheel=pins['wheels'][machine],
+                source=pins['source'], indexes=pins['indexes'])
+
+
 def write_archive(stage, archive, timestamp):
     def normalize(info):
         info.uid = info.gid = 0
@@ -327,6 +365,9 @@ def build(args):
         release['smart_runtime'] = stage_smart_runtime(
             revision, stage, args.inputs, scratch, args.arch, args.smart_cc, args.runner,
             release.get('required_glibc', '2.34'))
+        if args.pointing_indexes is not None:
+            release['pointing_support'] = stage_pointing_support(
+                revision, stage, args.inputs, args.wheels, args.pointing_indexes, args.arch)
         (stage / 'portable-release.json').write_text(json.dumps(release, sort_keys=True, indent=2)+'\n')
         prefix = args.public_version or f'private-{revision[:12]}'
         archive = args.output / f'asterielle-{prefix}-linux-{args.arch}.tar.gz'
@@ -345,6 +386,8 @@ def main():
     parser.add_argument('--runner', action='append', default=[],
                         help='Optional build-time emulator prefix, one argument per use')
     parser.add_argument('--smart-cc', default='cc', help='C compiler targeting the bundle architecture and glibc baseline')
+    parser.add_argument('--pointing-indexes', type=lambda path: Path(path).expanduser().resolve(),
+                        help='Stage offline pointing support from the pinned wheel, source and local index directory')
     parser.add_argument('--public-version', help='Build from the audited public Alpha tree')
     parser.add_argument('--opencv',type=lambda path:Path(path).expanduser().resolve())
     parser.add_argument('--opencv-source',type=lambda path:Path(path).expanduser().resolve())
@@ -353,7 +396,7 @@ def main():
     os.umask(0o077)
     try:
         build(parser.parse_args())
-    except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError) as error:
+    except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError, zipfile.BadZipFile) as error:
         parser.exit(1, f'Portable build failed: {error}\n')
 
 

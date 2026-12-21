@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Bounded local optical identification. This worker has no equipment authority."""
+from hashlib import file_digest
 import json
 import os
 from pathlib import Path
@@ -9,17 +10,26 @@ import sys
 from time import monotonic
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
 def resolve(path, identity, stop):
     """Run the optional local resolver with a hard deadline and cancellable wait."""
-    index = Path(os.environ.get('ASTERIELLE_POINTING_INDEX',
-                               Path(__file__).resolve().parents[1] / 'data' / 'pointing-index'))
-    # Provide only the optical scales qualified for this telephoto field.
-    if not all((index / f'index-{number}.fits').is_file() for number in (4108, 4109, 4110)):
-        raise ValueError('Offline pointing indexes are unavailable. Check the pointing support installation.')
+    return run_worker(stop, 'solve', str(path), json.dumps(identity))
+
+
+def probe():
+    """Check verified offline inputs without an exposure, writes or equipment."""
+    from threading import Event
+    if run_worker(Event(), 'check').get('ready') is not True:
+        raise ValueError('Offline pointing readiness could not be established.')
+
+
+def run_worker(stop, *args):
     if stop.is_set():
         raise InterruptedError('Pointing check stopped.')
-    command = [sys.executable, '-B', '-m', 'asterielle.blind_astrometry', str(path), str(index), json.dumps(identity)]
-    # Run as a module in normal Observe, including when the launch directory differs.
+    index = Path(os.environ.get('ASTERIELLE_POINTING_INDEX', ROOT / 'data/pointing-index'))
+    command = [sys.executable, '-B', '-m', 'asterielle.blind_astrometry', str(index.resolve()), *args]
     with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as worker:
         deadline = monotonic() + 18
         try:
@@ -28,6 +38,8 @@ def resolve(path, identity, stop):
                     output, _ = worker.communicate(timeout=.2)
                 except subprocess.TimeoutExpired:
                     continue
+                if stop.is_set():
+                    raise InterruptedError('Pointing check stopped.')
                 if worker.returncode or len(output) > 4096:
                     raise ValueError('Offline pointing solver failed. Check the pointing support installation.')
                 answer = json.loads(output)
@@ -43,6 +55,30 @@ def resolve(path, identity, stop):
                 worker.communicate()
 
 
+def verified_solver(index):
+    """Only pass the exact reviewed files to the native engine."""
+    pins = json.loads((ROOT / 'data/installation/pointing-support.json').read_text())
+    expected = {pin['file'] for pin in pins['indexes']}
+    if not index.is_dir():
+        raise ValueError('Offline pointing indexes are unavailable. Extract the pointing-enabled bundle.')
+    if {path.name for path in index.iterdir()} != expected:
+        raise ValueError('Use a dedicated directory containing only the three pinned offline pointing indexes.')
+    for pin in pins['indexes']:
+        path = index / pin['file']
+        if path.is_symlink() or not path.is_file() or path.stat().st_size != pin['bytes']:
+            raise ValueError(f"Offline pointing index missing or invalid: {pin['file']}")
+        with path.open('rb') as stream:
+            if file_digest(stream, 'sha256').hexdigest() != pin['sha256']:
+                raise ValueError(f"Offline pointing index checksum mismatch: {pin['file']}")
+    try:
+        from astrometry_net_engine import Solver, __version__
+    except ImportError as error:
+        raise ValueError('The offline pointing engine could not load. Extract the bundle for this architecture.') from error
+    if __version__ != pins['version']:
+        raise ValueError('The offline pointing engine version differs from the pinned version.')
+    return Solver(index)
+
+
 def identify(path, index, identity):
     import math
     import numpy as np
@@ -52,10 +88,6 @@ def identify(path, index, identity):
     from .field_astrometry import file_identity, image_points, verify
     from .recorded_sky import open_registered
     from .recorded_stack import _unsigned_image, bayer_pattern
-    try:
-        from astrometry_net_engine import Solver
-    except ImportError as error:
-        raise ValueError('The offline pointing engine is unavailable. Check the pointing support installation.') from error
 
     with open_registered(path) as stream, fits.open(
             stream, mode='readonly', do_not_scale_image_data=True, memmap=False) as hdus:
@@ -68,7 +100,7 @@ def identify(path, index, identity):
         points = image_points(_unsigned_image(image), bayer_pattern(image.header))
         if len(points) < 18 or np.any(np.ptp(points, axis=0) < [.35 * width, .35 * height]):
             raise ValueError('Too few distributed stars for blind pointing verification.')
-    with Solver(index) as solver:
+    with verified_solver(index) as solver:
         result = solver.solve(points + 1, width=width, height=height, min_scale=3.5, max_scale=4.0)
         if not result.solved or result.wcs is None:
             raise ValueError('The local blind solver could not identify the field.')
@@ -95,7 +127,12 @@ def identify(path, index, identity):
 
 if __name__ == '__main__':
     try:
-        print(json.dumps(identify(Path(sys.argv[1]), Path(sys.argv[2]), json.loads(sys.argv[3])),
-                         allow_nan=False))
+        index = Path(sys.argv[1])
+        if sys.argv[2] == 'check':
+            with verified_solver(index):
+                print(json.dumps(dict(ready=True)))
+        else:
+            print(json.dumps(identify(Path(sys.argv[3]), index, json.loads(sys.argv[4])),
+                             allow_nan=False))
     except (ValueError, OSError) as error:
         print(json.dumps(dict(error=str(error))))

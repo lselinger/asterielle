@@ -25,10 +25,9 @@ For repeatability, use two independently initialized outdoor sessions. Start in 
 
 ### Offline pointing support
 
-Near-target verification uses the bundled HYG catalogue. For broad recovery, add the native `astrometry-net-engine` 1.0.0 GPL-3.0-only wheel to the **isolated application's** Python runtime and provision Astrometry.net's 4108–4110 Tycho-2 FITS indexes in `data/pointing-index/`. The local launch environment can set `ASTERIELLE_POINTING_INDEX` to an absolute path for existing verified copies. Load the engine and solve the recorded qualification fields before taking the telescope outside. There is no network lookup during pointing. Use the file hashes and engine source in the private qualification handoff. Check the upstream engine and index terms before redistributing a support pack.
+For broad recovery, extract a pointing-enabled portable bundle for your Linux architecture. Run `./launch --check-pointing` using the same profile and environment planned for the field. It validates the three pinned indexes and loads the native engine without contacting equipment. Without verified offline pointing support, Observe can still verify nearby fields with its bundled HYG catalogue. An unsuccessful near-target check in that case cannot authorize a wide correction.
 
-- [Astrometry.net Tycho-2 indexes](https://data.astrometry.net/)
-- [Astrometry.net engine 1.0.0](https://pypi.org/project/astrometry-net-engine/1.0.0/)
+An installation can use a verified index directory specified by the absolute `ASTERIELLE_POINTING_INDEX` environment variable. The directory must contain exactly the three pinned FITS index files. [Pointing-enabled build inputs](../portable-release-build.md#offline-pointing-support).
 
 Close and release the native controller after it finishes moving, tracking and imaging. Alpaca can report Park or disconnected interfaces while the native app is tracking. Check Home, altitude, slewing and tracking independently before changing controllers. A previous release message in Observe is historical.
 

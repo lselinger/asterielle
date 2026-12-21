@@ -15,3 +15,12 @@ Use `scripts/build_portable.py --help` for the archive builder. Pass the tag, Al
 Apply the [filesystem lifecycle requirements](reference/filesystem-lifecycle.md) to new writers and the extracted release.
 
 The installed worker runs the same SMART JavaScript as Night Choreographer. It loads no OS or network modules and uses no browser, Node.js or host JavaScriptCore. Portable preflight verifies the worker hash and runs a small probe. A source checkout without a built worker can review and execute fixed programmes. For development with automatic reassessment, use a portable build or place a locally built worker at `runtime/bin/asterielle-smart`.
+
+
+## Offline pointing support
+
+Build a pointing-enabled development archive with `--pointing-indexes /absolute/path/to/indexes` in addition to the usual portable build arguments. Put the pinned Astrometry.net 4108–4110 Tycho-2 FITS indexes in that input directory. Add the matching native wheel to the wheel directory and its corresponding source archive to the runtime input directory. Use the exact artifact names, sizes and SHA-256 digests in [the pointing support manifest](../data/installation/pointing-support.json). The source and wheel are available from [PyPI](https://pypi.org/project/astrometry-net-engine/1.0.0/#files). Obtain the three data files directly from the [index publisher](https://data.astrometry.net/4100/).
+
+The builder verifies the corresponding source, three indexes and the wheel for the selected architecture. It stages the engine, its wheel notices and corresponding source, and the three indexes. No network or system install is required to build from reviewed local inputs or to use the resulting archive. On the target architecture, run `./launch --check-pointing` with the intended profile to verify the index contents and engine startup. A regular bundle without the extra inputs still supports near-target catalogue verification.
+
+The engine is GPL-3.0-only. Its wheel carries the component notices under its distribution metadata, and the archive carries matching corresponding source under `data/licenses/portable-pointing/`. Astrometry.net applies [separate terms to the index files](https://astrometry.net/doc/readme.html#license). The build recipe accepts operator-supplied copies for local use. Confirm the terms for the exact 4100-series artifacts before any redistribution.

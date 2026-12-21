@@ -2,7 +2,16 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Numbers and geometry for an optically measured, supervised recovery."""
 from .alpaca import AlpacaError
-from .pointing_parameters import outdoor_geometry, safe_catalogue_geometry, validate_coordinates
+from .pointing_parameters import outdoor_geometry, reported_separation_degrees, safe_catalogue_geometry, validate_coordinates
+
+
+SYNC_READBACK_TOLERANCE_DEGREES = .25
+
+
+def distinguishable_sync(pose, coordinates):
+    """Require the old pointing to be outside twice the verification tolerance."""
+    error = reported_separation_degrees(pose, coordinates)
+    return error, error >= 2 * SYNC_READBACK_TOLERANCE_DEGREES
 
 
 def target_direction(target):

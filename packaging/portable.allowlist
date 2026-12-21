@@ -18,6 +18,7 @@ web/visual/themes/mission-control.webp
 web/visual/themes/red-night-vision.webp
 web/visual/themes/starship.webp
 data/library.sqlite
+data/installation/pointing-support.json
 data/open-skies.sqlite
 data/sources/open-skies.json
 data/sources/open-skies.sha256

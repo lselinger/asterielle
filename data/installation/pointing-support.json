@@ -1,0 +1,42 @@
+{
+  "indexes": [
+    {
+      "bytes": 94550400,
+      "file": "index-4108.fits",
+      "sha256": "192086ee4ba56b6f74e3bc313d1bf56cbbbb486b23b66686a6e121978a06cdf2",
+      "url": "https://data.astrometry.net/4100/index-4108.fits"
+    },
+    {
+      "bytes": 49772160,
+      "file": "index-4109.fits",
+      "sha256": "855bc69ae651d7e83fc0e817faa4db9a9df4a389fc12ffd9d2881c22b5f91916",
+      "url": "https://data.astrometry.net/4100/index-4109.fits"
+    },
+    {
+      "bytes": 24871680,
+      "file": "index-4110.fits",
+      "sha256": "ca5f9470d259c95d1c9ad73facf999de8aa0c97b2c94b700fcbfbf7d350c0169",
+      "url": "https://data.astrometry.net/4100/index-4110.fits"
+    }
+  ],
+  "license": "GPL-3.0-only",
+  "release": "https://pypi.org/project/astrometry-net-engine/1.0.0/#files",
+  "source": {
+    "bytes": 1094111,
+    "file": "astrometry_net_engine-1.0.0.tar.gz",
+    "sha256": "9f4b2c98aed3306e0625c9ec1ae85638e598b7d885e57570edb36e4adad38b06"
+  },
+  "version": "1.0.0",
+  "wheels": {
+    "aarch64": {
+      "bytes": 2886779,
+      "file": "astrometry_net_engine-1.0.0-cp312-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
+      "sha256": "f63980348e95914156569fa6f3b6a250947ed4391f7b3204212b751ff04bceef"
+    },
+    "x86_64": {
+      "bytes": 3050912,
+      "file": "astrometry_net_engine-1.0.0-cp312-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
+      "sha256": "ba5d5977437c354e8f0db177fb1d14e4adc65795b8f3b70af64aa83dcf9607a1"
+    }
+  }
+}

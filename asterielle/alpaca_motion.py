@@ -1024,6 +1024,29 @@ class Motion:
                 if action == 'motion_pointing_execute':
                     check_window()
                     ready(baseline['tracking'], baseline['atpark'])
+                if recovery is not None:
+                    from .optical_recovery import distinguishable_sync, SYNC_READBACK_TOLERANCE_DEGREES
+
+                    self.pointing_preparation = None
+
+                    def sync_readback():
+                        return {member: request(member) for member in
+                                ('rightascension','declination','altitude','azimuth','alignmentmode','equatorialsystem','athome')}
+                    before = sync_readback()
+                    if before['alignmentmode'] != 0 or before['equatorialsystem'] != 1 or before['athome']:
+                        raise AlpacaError('Mount mode or pose changed before optical Sync.')
+                    owner.check_optical_recovery(recovery, targets[0], site)
+                    check_window()
+                    ready(True, False)
+                    # Use the latest encoder altitude for the geometry review.
+                    sync = review_sync(recovery['solution'], targets[0], site,
+                                       datetime.now(timezone.utc), before['altitude'])
+                    sync_coords = sync['coordinates']
+                    before_error, distinguishable = distinguishable_sync(before, sync_coords)
+                    if not distinguishable:
+                        publish(optical_sync=dict(state='declined', before=before, before_error_degrees=before_error, **sync))
+                        raise AlpacaError('Reported mount coordinates are too close to the measured field to verify a Sync. '
+                                          'No Sync or reslew was sent. Recheck equipment and the optical field.')
                 retained=self.state.get('retained_pointing_marker')
                 if not retained:self._mark(record['id'],command)
                 publish(phase='executing')
@@ -1044,30 +1067,18 @@ class Motion:
                             after=after,logical_complete=True,verification='tracking_readback_only')
                 else:
                     if recovery is not None:
-                        self.pointing_preparation = None
                         publish(phase='synchronizing')
-                        def sync_readback():
-                            return {member: request(member) for member in
-                                    ('rightascension','declination','altitude','azimuth','alignmentmode','equatorialsystem','athome')}
-                        from .pointing_parameters import reported_separation_degrees
-                        before = sync_readback()
-                        if before['alignmentmode'] != 0 or before['equatorialsystem'] != 1 or before['athome']:
-                            raise AlpacaError('Mount mode or pose changed before optical Sync.')
-                        owner.check_optical_recovery(recovery, targets[0], site)
-                        check_window()
-                        ready(True, False)
-                        sync_coords = sync['coordinates']
                         # A paired, durable record precedes the state change. The motion
                         # marker remains until the entire authorized reslew is reconciled.
-                        owner.record_optical_sync(recovery, dict(state='pending', before=before, **sync))
+                        owner.record_optical_sync(recovery, dict(state='pending', before=before, before_error_degrees=before_error, **sync))
                         request('synctocoordinates', parameters=dict(RightAscension=sync_coords['ra_hours'],
                                                                     Declination=sync_coords['dec_degrees']))
                         after = sync_readback()
-                        sync_state = dict(state='unverified', before=before, after=after, **sync)
+                        from .pointing_parameters import reported_separation_degrees
+                        sync_state = dict(state='unverified', before=before, after=after, before_error_degrees=before_error, **sync)
                         if (after['alignmentmode'] != 0 or after['equatorialsystem'] != 1 or after['athome']
                                 or abs(after['altitude'] - before['altitude']) > .25
-                                or reported_separation_degrees(after, sync_coords) > .25
-                                or reported_separation_degrees(before, sync_coords) < .5):
+                                or reported_separation_degrees(after, sync_coords) > SYNC_READBACK_TOLERANCE_DEGREES):
                             publish(optical_sync=sync_state)
                             raise AlpacaError('Optical Sync did not verify the measured position. No reslew was sent.')
                         ready(True, False)

@@ -161,3 +161,60 @@ class SyncWireTests(TestCase):
                 with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                     wire.pointing_command(endpoint,'synctocoordinates',invalid,1,1)
             exchange.assert_not_called()
+
+
+class SyncReadbackEvidenceTests(TestCase):
+    def test_pre_sync_gap_uses_mount_readback_in_the_same_frame(self):
+        from asterielle.optical_recovery import distinguishable_sync
+
+        measured = dict(ra_hours=0., dec_degrees=0.)
+        for arcminutes, allowed in ((19.99, False), (20., False), (20.01, False),
+                                    (29.99, False), (30., True), (30.01, True)):
+            with self.subTest(arcminutes=arcminutes):
+                pose = dict(rightascension=0., declination=arcminutes / 60)
+                error, distinguishable = distinguishable_sync(pose, measured)
+                self.assertAlmostEqual(error * 60, arcminutes)
+                self.assertIs(distinguishable, allowed)
+
+    def test_pre_sync_gap_respects_right_ascension_wrap(self):
+        from asterielle.optical_recovery import distinguishable_sync
+
+        pose = dict(rightascension=23.99, declination=0.)
+        error, distinguishable = distinguishable_sync(pose, dict(ra_hours=.01, dec_degrees=0.))
+        self.assertAlmostEqual(error, .3)
+        self.assertFalse(distinguishable)
+
+
+class OfflinePointingInputTests(TestCase):
+    def test_corrupted_and_missing_files_fail_before_loading_the_engine(self):
+        from hashlib import sha256
+        from asterielle import blind_astrometry
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            index = root / 'indexes'
+            manifest = root / 'data/installation/pointing-support.json'
+            manifest.parent.mkdir(parents=True)
+            name = 'index-4108.fits'
+            manifest.write_text(json.dumps(dict(indexes=[
+                dict(file=name, bytes=3, sha256=sha256(b'abc').hexdigest())])))
+            with patch.object(blind_astrometry, 'ROOT', root):
+                with self.assertRaisesRegex(ValueError, 'unavailable'):
+                    blind_astrometry.verified_solver(index)
+                index.mkdir()
+                (index / name).write_bytes(b'xyz')
+                with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                    blind_astrometry.verified_solver(index)
+                (index / 'extra.fits').write_bytes(b'abc')
+                with self.assertRaisesRegex(ValueError, 'dedicated directory'):
+                    blind_astrometry.verified_solver(index)
+
+    def test_cancelled_request_does_not_spawn_a_solver(self):
+        from asterielle.blind_astrometry import resolve
+
+        stop = Event()
+        stop.set()
+        with patch('asterielle.blind_astrometry.subprocess.Popen') as spawn:
+            with self.assertRaises(InterruptedError):
+                resolve(Path('unused.fits'), (), stop)
+        spawn.assert_not_called()
