@@ -94,7 +94,7 @@ export function photographicFinish({parent, changed, originalReady, openMenu}) {
     option.value=value;look.append(option);
   }
   const lookLabel=node('label','Finishing style');
-  lookLabel.className='photographic-edge-toggle';
+  lookLabel.className='photographic-preset';
   lookLabel.append(look);
   look.addEventListener('change',()=>{
     settings.look=look.value;
@@ -107,7 +107,7 @@ export function photographicFinish({parent, changed, originalReady, openMenu}) {
     const option=node('option',label);option.value=value;palette.append(option);
   }
   const paletteLabel=node('label','Palette');
-  paletteLabel.className='photographic-edge-toggle';
+  paletteLabel.className='photographic-preset';
   paletteLabel.append(palette);
   const paletteHint=node('small');
   lookLabel.after(paletteLabel,paletteHint);
