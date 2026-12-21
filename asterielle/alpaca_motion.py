@@ -27,7 +27,7 @@ class MotionTransport(HTTPTransport):
         if command=='tracking':
             if set(parameters)!={'Tracking'} or type(parameters['Tracking']) is not bool:raise ValueError('Explicit tracking Boolean required')
             parameters={'Tracking':str(parameters['Tracking']).lower()}
-        elif command=='slewtocoordinatesasync':
+        elif command in ('slewtocoordinatesasync', 'synctocoordinates'):
             if set(parameters)!={'RightAscension','Declination'}:raise ValueError('Exact equatorial coordinates required')
             validate_coordinates(dict(ra_hours=parameters['RightAscension'],dec_degrees=parameters['Declination'],frame=1))
         elif command == 'pulseguide':
@@ -626,7 +626,7 @@ class Motion:
                 s['job'].update(state='complete',finished_at=utc(),requests=count)
                 self.state=s
 
-    def _pointing_action(self,value,*,observing=False,equatorial=False,independent_observe=False,correction=None):
+    def _pointing_action(self,value,*,observing=False,equatorial=False,independent_observe=False,correction=None,owner=None,recovery=None,intended=None):
         from uuid import uuid4
         action=value['action'];service=self.service
         common={'action','id','supervised','no_other_controller','clearance_confirmed','outdoor_setup_confirmed'}
@@ -644,6 +644,15 @@ class Motion:
         if action not in fields or set(value)!=fields[action]:raise ValueError('Exact attended pointing fields required')
         if correction is not None and (not independent_observe or action not in ('motion_pointing_prepare','motion_pointing_execute')):
             raise PermissionError('Sky correction requires the owning independent pointing worker.')
+        if recovery is not None:
+            from threading import current_thread
+            observe = getattr(service, 'immediate_observing', None)
+            if (not independent_observe or not observing or equatorial or correction is not None
+                    or action not in ('motion_pointing_prepare', 'motion_pointing_execute')
+                    or observe is None or observe.adapter is not owner or current_thread() is not observe.worker
+                    or owner.optical_recovery is not recovery or value['id'] != owner.key
+                    or value['target_id'] != recovery['target']['id']):
+                raise PermissionError('Optical Sync requires the owning Observe attempt.')
         with service.lock:
             if equatorial and not observing:raise PermissionError('EQ pointing requires the verified Observe alignment workflow')
             if not observing and (not getattr(service,'supervised_pointing',False) or not service.experimental_motion):
@@ -710,7 +719,7 @@ class Motion:
                 if indoor and action=='motion_pointing_execute' and value['confirmation']=='ONE DIRECT INDOOR GOTO':
                     expected_confirmation = 'ONE DIRECT INDOOR GOTO'
                 if (self.pointing_used and not observing or not prepared or prepared['profile_id']!=record['id'] or
-                        prepared.get('equatorial',False) is not equatorial or prepared.get('correction') != correction or
+                        prepared.get('equatorial',False) is not equatorial or prepared.get('correction') != correction or prepared.get('recovery_id') != (recovery or {}).get('id') or
                         value['target_id']!=prepared['target_id'] or value['review_id']!=prepared['id'] or
                         time.monotonic()-prepared['created_mono']>=60 or value['confirmation']!=expected_confirmation):
                     raise PermissionError('Fresh matching target review and exact one-GoTo confirmation required')
@@ -721,8 +730,8 @@ class Motion:
             self.state.update(phase='preparing',profile_id=record['id'],command=command,kind='pointing',previous_pointing_receipt=previous,
                 operation_id=uuid4().hex,error=None,api_accepted=False,logical_complete=False,physically_confirmed=False,
                 equatorial=equatorial,history=[],retained_pointing_marker=recovering_off,before=None,after=None,
-                verification=None,command_coordinates=None,reported_separation_degrees=None,job=dict(state='running',action=action,requests=0,started_at=utc()))
-            self.thread=Thread(target=self._run_pointing,args=(record,deepcopy(value)),kwargs={'observing':observing,'independent_observe':independent_observe,'correction':correction},daemon=True)
+                verification=None,optical_sync=None,command_coordinates=None,reported_separation_degrees=None,job=dict(state='running',action=action,requests=0,started_at=utc()))
+            self.thread=Thread(target=self._run_pointing,args=(record,deepcopy(value)),kwargs={'observing':observing,'independent_observe':independent_observe,'correction':correction,'owner':owner,'recovery':recovery,'intended':deepcopy(intended)},daemon=True)
             try:self.thread.start()
             except Exception:
                 service._end_hardware();self.state.update(phase='preflight_failed',error='worker_unavailable');self.state['job']['state']='complete'
@@ -757,10 +766,11 @@ class Motion:
         # An acknowledgement does not prove stopped motion; the original guard
         # remains until explicit stationary readback / Human reconciliation.
 
-    def _run_pointing(self,record,value,*,observing=False,independent_observe=False,correction=None):
+    def _run_pointing(self,record,value,*,observing=False,independent_observe=False,correction=None,owner=None,recovery=None,intended=None):
         from datetime import datetime,timezone
         from .settings import SettingsStore
         from .pointing_parameters import outdoor_geometry, safe_catalogue_geometry
+        from .optical_recovery import target_direction
         action=value['action'];service=self.service;raw=None;mutated=False;count=0;rows=[]
         independent = True
         indoor = not observing and independent and getattr(service,'indoor_pointing_proof',False)
@@ -771,6 +781,8 @@ class Motion:
         def publish(**changes):
             with service.lock:self.state.update(changes)
         def check():
+            if owner is not None and action in ('motion_pointing_prepare', 'motion_pointing_execute') and owner.observing.stop.is_set():
+                raise AlpacaError('operator_stop_completion_unverified')
             if self.cancel.is_set():raise AlpacaError('operator_stop_completion_unverified')
             if service._stopped or time.monotonic()>=deadline or count>=150:raise AlpacaError('pointing_deadline_or_request_limit')
             if not service._live.owns(record):raise AlpacaError('mount_ownership_lost')
@@ -778,7 +790,10 @@ class Motion:
             nonlocal count,mutated
             check();count+=1
             path=member if management else f'/api/v1/{kind}/{number}/'+member
-            row=dict(method='GET' if parameters is None else 'PUT',path=path,at=utc(),error_number=None);rows.append(row)
+            row=dict(method='GET' if parameters is None else 'PUT',path=path,at=utc(),error_number=None)
+            if parameters is not None:
+                row['parameters'] = parameters.copy()
+            rows.append(row)
             with service.lock:self.state['history']=deepcopy(rows);self.state['job']['requests']=count
             timeout=min(3,deadline-time.monotonic())
             if parameters is None:
@@ -802,10 +817,19 @@ class Motion:
             if parameters is not None:return None
             if management:return data.get('Value')
             result=_property(data['Value'],(COMMON|PROPERTIES[kind])[member])
+            if member in ('connected','tracking','slewing','athome','atpark','altitude','azimuth','rightascension','declination','alignmentmode','equatorialsystem','cansync'):
+                row['value'] = result
             if kind=='telescope' and member not in ('sitelatitude','sitelongitude','siteelevation','doesrefraction','utcdate'):
                 from .alpaca import AlpacaResult
                 with service.lock:
-                    if member=='connected' and result is True:service._live._renew(record,service._live.links[record['id']])
+                    if member == 'connected':
+                        link = service._live.links[record['id']]
+                        if result is True:
+                            service._live._renew(record, link)
+                        else:
+                            service._live._lose(record['id'], link, 'pointing_mount_connection_lost')
+                            link['connected'] = False
+                            raise AlpacaError('goto_connection_lost' if mutated else 'pointing_mount_not_stationary_connected')
                     service._inspector.property_readback(record,kind,number,member,AlpacaResult('success',
                         'synthetic_fixture' if raw.fixture_only else 'native_http_observation',path,value=result,
                         error_number=0,client_transaction_id=count,server_transaction_id=data.get('ServerTransactionID'),
@@ -838,7 +862,7 @@ class Motion:
                 if not baseline['cansettracking'] or not request('canpark'):
                     raise AlpacaError('independent_pointing_requires_tracking_stop_and_park')
                 if (action in ('motion_pointing_prepare', 'motion_pointing_execute')
-                        and correction is None and baseline['tracking']):
+                        and correction is None and recovery is None and baseline['tracking']):
                     raise AlpacaError('Tracking is already active. Stop the controlling session and verify equipment before GoTo.')
             can_clear_park = direct or independent and action in ('motion_pointing_prepare','motion_pointing_tracking')
             if not stopping_tracking and baseline['atpark'] is not False and not can_clear_park:
@@ -887,20 +911,41 @@ class Motion:
                 height_context=dict(device_metres=elevation,calculation_metres=site['elevation_m'],
                     calculation_source='saved_observatory_site',device_status='not_implemented' if elevation is None else 'matched',
                     getter_error_number=1024 if elevation is None else 0,scope='fixed_catalogue_direction_no_refraction')
+                if intended is not None and target_direction(intended) != target_direction(targets[0]):
+                    raise AlpacaError('The intended coordinates changed. Review the selected field again.')
+                if action == 'motion_pointing_execute' and self.pointing_preparation['target_direction'] != target_direction(targets[0]):
+                    raise AlpacaError('The intended target changed after pointing review.')
                 now=datetime.now(timezone.utc)
                 direction = targets[0]
                 if correction is not None:
                     from astropy.coordinates import SkyCoord
                     from astropy import units as u
+                    from .pointing_parameters import validate_coordinates
+                    if (type(correction) is not dict or set(correction) != {'ra_degrees','dec_degrees','offset_arcmin'}
+                            or any(type(correction[key]) not in (float, int) for key in correction)):
+                        raise AlpacaError('Invalid optical correction coordinates.')
+                    try:
+                        validate_coordinates(dict(frame=1, ra_hours=correction['ra_degrees'] / 15,
+                                                  dec_degrees=correction['dec_degrees']))
+                    except ValueError as error:
+                        raise AlpacaError('Invalid optical correction coordinates.') from error
                     reference = SkyCoord(direction['ra_hours']*u.hourangle, direction['dec_degrees']*u.deg,
                                          frame='icrs' if direction['frame']=='ICRS' else 'fk5').icrs
                     corrected = SkyCoord(correction['ra_degrees']*u.deg, correction['dec_degrees']*u.deg)
                     if reference.separation(corrected).arcminute > 20.01:
                         raise AlpacaError('optical_correction_outside_pointing_budget')
-                    direction = dict(direction, frame='ICRS', ra_hours=corrected.ra.hour, dec_degrees=corrected.dec.deg)
+                    direction = dict(direction, frame='ICRS', ra_hours=float(corrected.ra.hour), dec_degrees=float(corrected.dec.deg))
                     if baseline['arm_position'] != 'away' or baseline['tracking'] is not True:
                         raise AlpacaError('optical_correction_requires_deployed_tracking_mount')
                 geometry=outdoor_geometry(direction,{k:site[k] for k in ('latitude','longitude','elevation_m','timezone')},now)
+                if recovery is not None:
+                    from .optical_recovery import review_sync
+                    owner.check_optical_recovery(recovery, targets[0], site)
+                    if (driver != '1.3.4' or baseline['arm_position'] != 'away' or baseline['atpark']
+                            or baseline['tracking'] is not True or request('cansync') is not True):
+                        raise AlpacaError('Optical Sync requires a supported, stationary tracking S30 Pro in Alt/Az.')
+                    sync = review_sync(recovery['solution'], targets[0], site, now, baseline['altitude'])
+                    publish(optical_sync=dict(state='reviewed', **sync))
                 if indoor:
                     azimuth = request('azimuth')
                     delta = (geometry['azimuth_degrees']-azimuth+180)%360-180
@@ -944,7 +989,7 @@ class Motion:
                     raise AlpacaError('guide_pulse_completion_unverified')
             elif action=='motion_pointing_prepare':
                 from uuid import uuid4
-                with service.lock:self.pointing_preparation=dict(id=uuid4().hex,profile_id=record['id'],target_id=target_id,site_id=site['id'],site=deepcopy(site),created_mono=time.monotonic(),created_at=utc(),geometry=geometry,height_context=height_context,equatorial=equatorial,correction=correction)
+                with service.lock:self.pointing_preparation=dict(id=uuid4().hex,profile_id=record['id'],target_id=target_id,site_id=site['id'],site=deepcopy(site),target_direction=target_direction(targets[0]),created_mono=time.monotonic(),created_at=utc(),geometry=geometry,height_context=height_context,equatorial=equatorial,correction=correction,recovery_id=(recovery or {}).get('id'))
                 publish(phase='pointing_prepared',error=None)
             else:
                 if action=='motion_pointing_execute':
@@ -963,6 +1008,22 @@ class Motion:
                             return
                         raise AlpacaError('tracking_already_in_requested_state_no_setter')
                     command='tracking_on' if value['enabled'] else 'tracking_off';self.tracking_used.add('on' if value['enabled'] else 'off')
+                # Refresh activity and connection at the dispatch boundary. A confirmed
+                # disconnection revokes the lease even if it was valid at preparation.
+                def ready(tracking, parked):
+                    if (request('slewing') is not False or request('tracking') is not tracking
+                            or request('atpark') is not parked
+                            or any(request('connected', kind='camera', number=n) for n in (0, 1))
+                            or request('connected') is not True):
+                        raise AlpacaError('Mount activity, Park or ownership changed before pointing dispatch.')
+
+                def check_window():
+                    if owner is not None and owner.pointing_window is not None and not owner.pointing_window(5):
+                        raise AlpacaError('The physical visit is no longer authorized in its observing window.')
+
+                if action == 'motion_pointing_execute':
+                    check_window()
+                    ready(baseline['tracking'], baseline['atpark'])
                 retained=self.state.get('retained_pointing_marker')
                 if not retained:self._mark(record['id'],command)
                 publish(phase='executing')
@@ -982,6 +1043,44 @@ class Motion:
                     publish(phase='uncertain' if retained else 'complete',error='tracking_off_verified_prior_pointing_unreconciled' if retained else None,
                             after=after,logical_complete=True,verification='tracking_readback_only')
                 else:
+                    if recovery is not None:
+                        self.pointing_preparation = None
+                        publish(phase='synchronizing')
+                        def sync_readback():
+                            return {member: request(member) for member in
+                                    ('rightascension','declination','altitude','azimuth','alignmentmode','equatorialsystem','athome')}
+                        from .pointing_parameters import reported_separation_degrees
+                        before = sync_readback()
+                        if before['alignmentmode'] != 0 or before['equatorialsystem'] != 1 or before['athome']:
+                            raise AlpacaError('Mount mode or pose changed before optical Sync.')
+                        owner.check_optical_recovery(recovery, targets[0], site)
+                        check_window()
+                        ready(True, False)
+                        sync_coords = sync['coordinates']
+                        # A paired, durable record precedes the state change. The motion
+                        # marker remains until the entire authorized reslew is reconciled.
+                        owner.record_optical_sync(recovery, dict(state='pending', before=before, **sync))
+                        request('synctocoordinates', parameters=dict(RightAscension=sync_coords['ra_hours'],
+                                                                    Declination=sync_coords['dec_degrees']))
+                        after = sync_readback()
+                        sync_state = dict(state='unverified', before=before, after=after, **sync)
+                        if (after['alignmentmode'] != 0 or after['equatorialsystem'] != 1 or after['athome']
+                                or abs(after['altitude'] - before['altitude']) > .25
+                                or reported_separation_degrees(after, sync_coords) > .25
+                                or reported_separation_degrees(before, sync_coords) < .5):
+                            publish(optical_sync=sync_state)
+                            raise AlpacaError('Optical Sync did not verify the measured position. No reslew was sent.')
+                        ready(True, False)
+                        owner.check_optical_recovery(recovery, targets[0], site)
+                        now = datetime.now(timezone.utc)
+                        sync = review_sync(recovery['solution'], targets[0], site, now, after['altitude'])
+                        geometry = sync['target_geometry']
+                        sync_state['state'] = 'verified'
+                        publish(optical_sync=sync_state, phase='executing', geometry=geometry)
+                        owner.record_optical_sync(recovery, sync_state)
+                    if recovery is not None or baseline['atpark']:
+                        check_window()
+                        ready(baseline['tracking'], False)
                     coords=geometry['conversion']['selection']
                     publish(command_coordinates=coords)
                     request('slewtocoordinatesasync',parameters=dict(RightAscension=coords['ra_hours'],Declination=coords['dec_degrees']));publish(api_accepted=True,phase='observing_target')
@@ -1011,13 +1110,19 @@ class Motion:
                             break
                     else:raise AlpacaError('goto_completion_unverified')
         except Exception as error:
-            publish(phase='uncertain' if mutated or self.marker.exists() else 'preflight_failed',error=str(error) if isinstance(error,AlpacaError) else 'pointing_transport_or_local_error')
+            if isinstance(error, AlpacaError):
+                reason = str(error)
+            elif recovery is not None and self.state['phase'] == 'synchronizing':
+                reason = 'Optical Sync outcome could not be verified. Check Equipment before another slew.'
+            else:
+                reason = 'pointing_transport_or_local_error'
+            publish(phase='uncertain' if mutated or self.marker.exists() else 'preflight_failed', error=reason)
         finally:
             with service.lock:
                 self.state['history']=deepcopy(rows)
                 if self.cancel.is_set() and mutated:self.state.update(phase='uncertain',error='operator_stop_completion_unverified')
                 self.state['job'].update(state='complete',requests=count,finished_at=utc())
-                receipt={k:deepcopy(self.state.get(k)) for k in ('operation_id','profile_id','command','source','phase','error','api_accepted','logical_complete','physically_confirmed','verification','command_coordinates','reported_separation_degrees','before','after','history','job')}
+                receipt={k:deepcopy(self.state.get(k)) for k in ('operation_id','profile_id','command','source','phase','error','api_accepted','logical_complete','physically_confirmed','verification','command_coordinates','reported_separation_degrees','before','after','history','job','optical_sync')}
                 receipt['action']=action;self.pointing_receipts=(self.pointing_receipts+[receipt])[-8:]
                 service._end_hardware()
 

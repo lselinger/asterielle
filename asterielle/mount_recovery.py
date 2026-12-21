@@ -39,7 +39,8 @@ def review_idle_handoff(read, interfaces, *, owned, deadline):
         return pose
 
     return stationary_pose(sample, deadline=deadline,
-                           error='The telescope did not confirm a stationary position. Check the controlling app.')
+                           error='The telescope did not confirm a stationary position. Check the controlling app.',
+                           stable=('tracking','slewing','athome','atpark','alignmentmode'), reject_change=True)
 
 
 def verify_manual_driver(worker, *, verify_identity=False):
@@ -97,7 +98,7 @@ class MountStopUnverified(RuntimeError):
 
 
 def stationary_pose(read_pose, *, deadline, error, altitude_tolerance=.02, azimuth_tolerance=.02,
-                    while_settling=None):
+                    while_settling=None, stable=(), reject_change=False):
     """Require two consistent encoder readings and no Slewing flag."""
     previous = None
     missing_readback = False
@@ -114,6 +115,10 @@ def stationary_pose(read_pose, *, deadline, error, altitude_tolerance=.02, azimu
             missing_readback = False
             if monotonic() >= deadline:
                 break
+            if previous is not None and any(previous[key] != pose[key] for key in stable):
+                if reject_change:
+                    raise PermissionError('Telescope Park, Home or alignment mode changed during handoff. Check Equipment and retry.')
+                previous = None
             if pose['slewing']:
                 previous = None
             elif (previous is not None

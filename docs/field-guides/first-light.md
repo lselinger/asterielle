@@ -2,7 +2,7 @@
 
 [Outdoor field qualification](index.md)
 
-Use this playbook to qualify the reviewed Alpha.4 candidate on an actual observing night. Start with one dependable target and add a second, a project panel or a survey while conditions permit. Save the first useful astronomical data before running optional interruption tests.
+Use this playbook to qualify a reviewed candidate on an actual observing night. Start with one dependable target and add a second, a project panel or a survey while conditions permit. Save the first useful astronomical data before running optional interruption tests.
 
 ## Before opening the arm
 
@@ -17,7 +17,18 @@ Use this playbook to qualify the reviewed Alpha.4 candidate on an actual observi
 2. For optical qualification, record the actual site, instrument orientation, camera and calibration revision with the survey. Inspect original overlapping captures against outdoor direction references. Compare predicted and observed azimuth, elevation, roll, optical axes and section overlaps. Trace a gap or disjoint obstruction and compare the result with a target trajectory and SMART windows. Leave any unverified or invalidated region unknown.
 3. In **Observe** choose a fixed target within the existing safe pointing geometry. Confirm **The telescope is outdoors, level, facing north and clear to move at this location.** Use **Point at target** or **Image Now** as applicable to the existing independent workflow. Record each distinct result for GoTo, encoders, tracking, local stellar solve, measured centre, autofocus if selected, filter readback and exposure completion. Save one usable scientific integration and its originals early.
 
-If the stars do not verify the field, let Observe stop tracking. The profile's `recorded-sky/pointing/` directory retains the exposure and its `pointing-1.json` receipt, with a second receipt if a bounded correction was attempted. Save these together. Check alignment before retrying. A reported destination is a mount readback. A failed solve can reflect a large pointing error, insufficient stars or an unusable exposure. Consult the actual optical evidence before changing the physical setup.
+In True North Phase II, Observe checks a fresh pointing exposure against the target. If that check fails and offline pointing support is installed, Observe attempts a blind solve on the same original. A verified solution can authorize one equatorial Sync to the measured centre and a reslew to the original target inside the supervised clearance and geometry limits. A new exposure must verify centring within 3′. A residual within 20′ may get one small correction. Confirm clearance for the observed sky and the correction path before starting. A mount arrival report only establishes what the mount reports.
+
+If the stars remain unverified or the driver cannot verify the Sync, let Observe stop tracking or show its recovery hold. Save the originals and the pointing, Sync and continuation receipts in the profile's `recorded-sky/pointing/` directory. Use the indicated equipment recovery procedure for uncertain commands. Check live pose, activity, identity and ownership before retrying.
+
+For repeatability, use two independently initialized outdoor sessions. Start in Asterielle in each session, record the first uncorrected solve and test another clear field during the same deployment when the supported workflow permits it. Park and release, reconnect and verify a field again. Record each original and the optical residual after every movement. Keep engineering qualification separate from normal observing. The programme tests below follow supervised checks of target acquisition, centring, stellar focus, tracking and stow.
+
+### Offline pointing support
+
+Near-target verification uses the bundled HYG catalogue. For broad recovery, add the native `astrometry-net-engine` 1.0.0 GPL-3.0-only wheel to the **isolated application's** Python runtime and provision Astrometry.net's 4108–4110 Tycho-2 FITS indexes in `data/pointing-index/`. The local launch environment can set `ASTERIELLE_POINTING_INDEX` to an absolute path for existing verified copies. Load the engine and solve the recorded qualification fields before taking the telescope outside. There is no network lookup during pointing. Use the file hashes and engine source in the private qualification handoff. Check the upstream engine and index terms before redistributing a support pack.
+
+- [Astrometry.net Tycho-2 indexes](https://data.astrometry.net/)
+- [Astrometry.net engine 1.0.0](https://pypi.org/project/astrometry-net-engine/1.0.0/)
 
 Close and release the native controller after it finishes moving, tracking and imaging. Alpaca can report Park or disconnected interfaces while the native app is tracking. Check Home, altitude, slewing and tracking independently before changing controllers. A previous release message in Observe is historical.
 

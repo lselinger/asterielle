@@ -142,7 +142,7 @@ class LiveDashboard:
             info=self.marker.lstat();now=time.monotonic()
             if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1:raise AlpacaError('invalid_owner_marker')
             self._leases[record['id']]=dict(epoch=self.service._epoch,endpoint=(record['ip'],record['port']),
-                marker=(info.st_dev,info.st_ino),expires_at=now+OWNER_LEASE_SECONDS,last_read_at=now)
+                marker=(info.st_dev,info.st_ino),issued_at=now,expires_at=now+OWNER_LEASE_SECONDS,last_read_at=now)
             if hasattr(self.service,'_session'):self.service._session.ensure_ticker()
 
     def _renew(self, record, link):
@@ -504,6 +504,25 @@ class LiveDashboard:
                 if query() is not False:
                     link['intent']='uncertain' if self.marker.exists() else 'external'
                     raise AlpacaError('already_connected_no_takeover')
+                link.pop('handoff_error', None)
+                session_job = self.service._session.job or {}
+                owned_mount = self.service._live.owns(record)
+                sky_handoff = (owned_mount and independent_camera and self.number == 0
+                               and session_job.get('state') == 'running'
+                               and session_job.get('action') == 'session_camera_connect'
+                               and session_job.get('sky_camera_reconnect') is True)
+                if record.get('model_key') == 's30-pro' and not (
+                        sky_handoff or field_accessory and owned_mount):
+                    try:
+                        pose, reads = self.service._session.review_cold_connection(
+                            record, self.cancel)
+                    except (PermissionError, AlpacaError) as error:
+                        link['handoff_error'] = str(error)
+                        raise AlpacaError(str(error)) from error
+                    link['handoff_pose'] = pose
+                    link['handoff_reads'] = reads
+                    if query() is not False:
+                        raise AlpacaError('already_connected_no_takeover')
                 if deadline-time.monotonic() < 20:raise AlpacaError('insufficient_cleanup_budget')
                 self._mark(key);link['intent']='uncertain';mutated=True
                 try:query(setting=True)

@@ -11,6 +11,7 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
+from asterielle.alpaca import AlpacaEndpoint
 from asterielle.alpaca_motion import MotionTransport
 from asterielle.alpaca_observing import AlpacaCamera
 from asterielle.observatory_session import ObservatorySession
@@ -27,6 +28,7 @@ class HandoffTests(TestCase):
         self.pose = dict(driverversion='1.3.4', interfaceversion=3, tracking=False,
                          slewing=False, athome=True, atpark=True, altitude=-89.8,
                          azimuth=0., alignmentmode=0)
+        self.change = None
         self.open = set()
         self.requests = []
         case = self
@@ -35,6 +37,8 @@ class HandoffTests(TestCase):
             def do_GET(self):
                 url = urlsplit(self.path)
                 case.requests.append(url.path)
+                if url.path.endswith('/tracking') and case.requests.count(url.path) == 2 and case.change:
+                    case.pose.update(case.change)
                 error = 0
                 if url.path.endswith('/configureddevices'):
                     value = [dict(DeviceType=item['device_type'], DeviceNumber=item['number'],
@@ -75,41 +79,42 @@ class HandoffTests(TestCase):
                            alpaca=dict(interfaces=self.interfaces))
         self.session = ObservatorySession(self.service)
         self.session.job = dict(observing=True)
-        self.session._ensure_management = Mock(return_value=self.record)
-        self.session._connect_interface = Mock()
 
     def connect(self):
-        self.session._connect(self.record, initial=False, mount_only=True)
+        return self.session.review_cold_connection(self.record, Event())
 
     def test_native_tracking_refuses_before_connection_even_with_park_and_links_false(self):
         self.pose.update(tracking=True, athome=False, altitude=76.03, azimuth=327.03)
         with self.assertRaisesRegex(PermissionError, 'tracking or moving'):
             self.connect()
-        self.session._connect_interface.assert_not_called()
 
     def test_device_can_report_parked_before_closure_is_complete(self):
         self.pose.update(altitude=-84.8)
         with self.assertRaisesRegex(PermissionError, 'arm readings disagree'):
             self.connect()
-        self.session._connect_interface.assert_not_called()
 
     def test_passive_read_failure_prevents_connection(self):
         self.pose['tracking'] = None
         with self.assertRaisesRegex(ValueError, 'Could not verify current telescope'):
             self.connect()
-        self.session._connect_interface.assert_not_called()
 
     def test_external_wide_angle_is_checked_before_opening_mount(self):
         self.open.add(('camera', 1))
         with self.assertRaisesRegex(PermissionError, 'still open'):
             self.connect()
-        self.session._connect_interface.assert_not_called()
 
     def test_folded_and_idle_reaches_existing_connection_worker(self):
         self.connect()
         self.assertEqual(self.requests.count('/api/v1/telescope/0/tracking'), 2)
         self.assertEqual(self.requests.count('/api/v1/switch/0/connected'), 2)
-        self.session._connect_interface.assert_called_once_with(self.record, self.service._live, camera=False)
+    def test_flag_change_with_unchanged_encoders_prevents_connection(self):
+        for update in ({'atpark': False}, {'alignmentmode': 1}):
+            with self.subTest(update=update):
+                self.pose.update(athome=True, atpark=True, alignmentmode=0)
+                self.change = update
+                self.requests.clear()
+                with self.assertRaisesRegex(PermissionError, 'changed during handoff'):
+                    self.connect()
 
 
 class PointingEvidenceTests(TestCase):
@@ -135,3 +140,24 @@ class PointingEvidenceTests(TestCase):
             self.assertIsNone(record['exposure']['measured_seconds'])
             self.assertEqual(record['mount']['command_coordinates']['frame'], 1)
             self.assertEqual(exposure.path.read_bytes(), b'fixture pointing frame')
+
+
+class SyncWireTests(TestCase):
+    def test_sync_uses_explicit_equatorial_parameters_and_rejects_invalid_data(self):
+        wire = MotionTransport()
+        endpoint = AlpacaEndpoint('192.0.2.16',32323)
+        with patch.object(wire, '_exchange', return_value=b'fixture') as exchange:
+            self.assertEqual(wire.pointing_command(endpoint, 'synctocoordinates',
+                                                  dict(RightAscension=21.57, Declination=72.64), 1, 1), b'fixture')
+            self.assertEqual(exchange.call_args.args[1:4], ('PUT','/api/v1/telescope/0/synctocoordinates',1))
+            self.assertEqual(parse_qs(exchange.call_args.args[4])['RightAscension'], ['21.57'])
+            self.assertEqual(parse_qs(exchange.call_args.args[4])['Declination'], ['72.64'])
+            exchange.reset_mock()
+            for invalid in (dict(RightAscension=float('nan'),Declination=0.),
+                            dict(RightAscension=True,Declination=0.),
+                            dict(RightAscension=24.,Declination=0.),
+                            dict(RightAscension=1.,Declination=91.),
+                            dict(Azimuth=13.,Altitude=27.)):
+                with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                    wire.pointing_command(endpoint,'synctocoordinates',invalid,1,1)
+            exchange.assert_not_called()

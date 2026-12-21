@@ -6,6 +6,7 @@ A requested target or a native FITS pointing supplies the search region only.
 The solution uses HYG J2000 positions and centroids measured in the source pixels.
 This module has no telescope transport or motion authority.
 """
+from hashlib import sha256
 from math import hypot, isfinite
 from os import fstat
 from time import monotonic
@@ -170,14 +171,18 @@ def measured_fit(points, reference, shape):
     return best
 
 
-def verify(path, target=None, *, identity=None, measure_focus=False):
+def file_identity(stat):
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+
+def verify(path, target=None, *, identity=None, measure_focus=False, fingerprint=False):
     start = monotonic()
     with open_registered(path) as stream, fits.open(
             stream, mode='readonly', do_not_scale_image_data=True, memmap=False) as hdus:
         def check_original():
             stat = fstat(stream.fileno())
             if stat.st_size > 64*1024*1024 or (identity is not None and
-                    (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns) != identity):
+                    file_identity(stat) != tuple(identity)):
                 raise ValueError('The accepted exposure changed or exceeds the field verification limit.')
         check_original()
         hdu = hdus[0]
@@ -195,6 +200,7 @@ def verify(path, target=None, *, identity=None, measure_focus=False):
         shape = hdu.shape
         raw = _unsigned_image(hdu)
         points = image_points(raw, pattern)
+        raster = sha256(np.ascontiguousarray(raw)).hexdigest() if fingerprint else None
         if measure_focus:
             from .recorded_stack import stars
             _, metrics = stars(cv2.demosaicing(raw, BAYER[pattern])[:, :, 1])
@@ -208,9 +214,12 @@ def verify(path, target=None, *, identity=None, measure_focus=False):
     result = dict(state='verified', file=path.name, ra_degrees=float(ra)%360, dec_degrees=float(dec),
                 catalogue='HYG v4.1 · J2000', stars=count, rms_px=round(rms, 3),
                 check_median_px=round(held_out, 3), scale_arcsec_px=round(float(np.sqrt(abs(np.linalg.det(fit[:2])))*NOMINAL_SCALE), 4),
+                parity=int(np.sign(np.linalg.det(fit[:2]))),
                 position_angle_deg=float(np.degrees(np.arctan2(*fit[1])) % 180),
                 offset_arcmin=round(separation, 3), seed=target['name'] if target else 'FITS pointing',
                 seconds=round(monotonic()-start, 3))
+    if raster is not None:
+        result['raster_sha256'] = raster
     if measure_focus:
         result['stellar_fwhm_px'] = metrics['fwhm_px']
     return result

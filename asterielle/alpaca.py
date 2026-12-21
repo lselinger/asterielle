@@ -34,7 +34,7 @@ COMMON = {'name': 'text', 'description': 'text', 'driverinfo': 'text', 'driverve
 PROPERTIES = {
     'telescope': {'rightascension': 'ra', 'declination': 'dec', 'altitude': 'alt', 'azimuth': 'az',
                   'tracking': 'bool', 'slewing': 'bool', 'athome': 'bool', 'atpark': 'bool',
-                  'equatorialsystem': 'equatorial', 'canpark': 'bool', 'canunpark': 'bool',
+                  'equatorialsystem': 'equatorial', 'cansync': 'bool', 'canpark': 'bool', 'canunpark': 'bool',
                   'canslew': 'bool', 'canslewasync': 'bool', 'canslewaltaz': 'bool',
                   'canslewaltazasync': 'bool', 'aperturediameter':'nonnegative', 'focallength':'nonnegative',
                   'alignmentmode':'nonnegative_int','cansettracking':'bool','canfindhome':'bool',

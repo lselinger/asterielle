@@ -47,6 +47,9 @@ class AlpacaCamera:
         self.mount_support = False
         self.stopped_arm_altitude = None
         self.last_originals = {}
+        self.optical_recovery = None
+        self.verified_tracking_context = None
+        self.pointing_window = None
 
     @property
     def catalogue_pointing(self):
@@ -99,12 +102,14 @@ class AlpacaCamera:
         finally:
             service.lock.release()
 
-    def observe_mount(self, *, include_site=False):
+    def observe_mount(self, *, include_site=False, include_connections=False):
         """Read onboard encoders only on connection or an explicit status check."""
         from .alpaca import AlpacaDevice, AlpacaEndpoint, ReadPermit, confirmation_token, property_path
         record = self.record
         members = ('driverversion','alignmentmode','athome','altitude','azimuth','slewing','tracking','atpark','interfaceversion',
                    'equatorialsystem','canslewasync','cansettracking','canpark','canpulseguide')
+        if include_connections:
+            members = ('connected',) + members
         if include_site:
             members += ('sitelatitude','sitelongitude','siteelevation')
         endpoint = AlpacaEndpoint(record['ip'], record['port'])
@@ -203,12 +208,12 @@ class AlpacaCamera:
                      supervised=True, no_other_controller=True)
         self.connect()
 
-    def _pointing(self, action, *, correction=None, **fields):
+    def _pointing(self, action, *, correction=None, recovery=None, intended=None, **fields):
         mount = self.service._motion
         mount._pointing_action(dict(action=action, id=self.key, supervised=True,
                                     no_other_controller=True, clearance_confirmed=True,
                                     outdoor_setup_confirmed=True, **fields),
-                               observing=True, independent_observe=True, correction=correction)
+                               observing=True, independent_observe=True, correction=correction, owner=self, recovery=recovery, intended=intended)
         while mount.thread.is_alive():
             mount.thread.join(.15)
             if (action == 'motion_pointing_execute' and self.observing.stop.is_set()
@@ -245,7 +250,8 @@ class AlpacaCamera:
             if mount.state['phase'] != 'reconciled':
                 raise RuntimeError('Stop could not verify stationary, tracking-off encoders.')
         self.tracked = False
-        self.observing.publish(tracking=False)
+        self.verified_tracking_context = None
+        self.observing.publish(tracking=False, field_solution=None, verified_field_target=None)
 
     def point(self, target):
         service = self.service
@@ -267,16 +273,16 @@ class AlpacaCamera:
             raise RuntimeError('Mount ownership could not be verified.')
         return self._move(target)
 
-    def _move(self, target, correction=None):
+    def _move(self, target, correction=None, *, recovery=None):
         service = self.service
-        review = self._pointing('motion_pointing_prepare', target_id=target['id'], correction=correction)
+        review = self._pointing('motion_pointing_prepare', target_id=target['id'], correction=correction, recovery=recovery, intended=target)
         if review['phase'] != 'pointing_prepared':
             raise RuntimeError('The mount did not return a usable pointing review.')
         if self.observing.stop.is_set():
             self.stop_tracking()
             self._action('session_disconnect')
             return False
-        result = self._pointing('motion_pointing_execute', target_id=target['id'], correction=correction,
+        result = self._pointing('motion_pointing_execute', target_id=target['id'], correction=correction, recovery=recovery, intended=target,
                                 review_id=service._motion.pointing_preparation['id'],
                                 confirmation='ONE SUPERVISED GOTO')
         if self.observing.stop.is_set() and result['phase'] == 'reconciled':
@@ -291,66 +297,170 @@ class AlpacaCamera:
         if self.observing.stop.is_set():
             self.stop_tracking()
             return False
-        self._action('session_camera_connect')
+        self._action('session_camera_connect', camera_handoff=True)
         if set(service._session.owned(self.record)) != {('camera', 0), ('telescope', 0)}:
             raise RuntimeError('Tracking is active but telephoto camera ownership was not verified.')
         self.observe_mount()
         return True
 
+    def optical_context(self):
+        """Capture the current site and mount lease without deriving authority from GET."""
+        from .settings import SettingsStore
+        config, _ = SettingsStore(self.service.directory).read()
+        site = next((s for s in config['sites'] if s['id'] == config['active_site_id']), None)
+        live = self.service._live
+        with self.service.lock:
+            lease = live._leases.get(self.key) if live.owns(self.record) else None
+            if not site or not lease:
+                raise RuntimeError('The site or telescope ownership changed. Reconnect and review Equipment.')
+            return site, (lease['epoch'], lease['marker'], lease['issued_at'])
+
+    def check_tracking_pose(self):
+        # Refresh both owner links, then check the mount activity independently.
+        self._action('session_read_state')
+        report = self.observe_mount(include_connections=True)
+        if (report.get('connected') is not True or report.get('tracking') is not True
+                or report.get('slewing') is not False or report.get('atpark') is not False
+                or report.get('athome') is not False or report.get('alignmentmode') != 0
+                or report.get('equatorialsystem') != 1 or not self.service._live.owns(self.record)
+                or not self.service._equipment.owner('camera', 0).owns(self.record)):
+            raise RuntimeError('Stationary tracking or Camera 0 ownership could not be verified.')
+
+    def record_optical_sync(self, recovery, state):
+        from .recorded_sky import _replace
+        suffix = '.sync-pending.json' if state['state'] == 'pending' else '.sync-verified.json'
+        _replace(recovery['receipt'].with_suffix(suffix),
+                 json.dumps(state, allow_nan=False).encode())
+
+    def check_optical_recovery(self, item, target, site):
+        from time import monotonic
+        from .field_astrometry import file_identity
+        from .optical_recovery import target_direction
+
+        if (item is not self.optical_recovery or self.observing.stop.is_set()
+                or monotonic() - item['captured'] > 90 or item['site'] != site
+                or target_direction(item['target']) != target_direction(target)
+                or self.optical_context() != (site, item['lease'])
+                or file_identity(item['path'].stat(follow_symlinks=False)) != item['identity']):
+            raise RuntimeError('Optical evidence or observation context changed before Sync. Reacquire the field.')
+
     def centre(self, target, folder):
+        from uuid import uuid4
+        from time import monotonic
         from astropy.coordinates import SkyCoord
         from astropy import units as u
-        from .field_astrometry import verify
+        from .blind_astrometry import resolve
+        from .field_astrometry import file_identity, verify
         from .recorded_sky import _replace
         from .sky_feedback import recenter
 
-        direction = SkyCoord(target['ra_hours']*u.hourangle, target['dec_degrees']*u.deg,
+        direction = SkyCoord(target['ra_hours'] * u.hourangle, target['dec_degrees'] * u.deg,
                              frame='icrs' if target['frame']=='ICRS' else 'fk5').icrs
-        wanted = direction.ra.deg, direction.dec.deg
-        for attempt in range(2):
+        wanted = float(direction.ra.deg), float(direction.dec.deg)
+        self.verified_tracking_context = None
+        self.observing.publish(field_solution=None)
+        sync_used = correction_used = False
+        seen_rasters = set()
+        # One original frame, one post-Sync frame and one post-correction frame.
+        for attempt in range(3):
+            if self.pointing_window is not None and not self.pointing_window(5):
+                self.observing.stop.set()
+                return False
+            context = self.optical_context() if self.tracked else None
+            if context is not None:
+                self.check_tracking_pose()
+            motion = self.service._motion.state
+            operation = motion.get('operation_id')
             self.observing.publish(status='Measuring the target field from a new exposure')
             frame = self.frame(5, folder, display=False)
-            if frame is None or self.observing.stop.is_set():
+            if frame is None:
                 return False
-            motion = self.service._motion.state
+            captured = monotonic()
+            receipt_path = folder / f'pointing-{attempt + 1}.json'
             receipt = dict(schema_version=1, target=target,
                            mount={key: motion.get(key) for key in
                                   ('operation_id', 'source', 'before', 'after', 'geometry',
-                                   'command_coordinates', 'reported_separation_degrees', 'job', 'history')},
+                                   'command_coordinates', 'reported_separation_degrees', 'job', 'history', 'optical_sync')},
                            encoder_report=self.observing.state.get('encoder_report'),
                            exposure=dict(file=frame.path.name, commanded_at=frame.commanded_at,
                                          device_start=frame.observed, measured_seconds=frame.seconds,
                                          requested_seconds=frame.requested_seconds, filter=frame.filter))
+
+            def save():
+                _replace(receipt_path, json.dumps(receipt, allow_nan=False).encode())
+
             try:
-                result = verify(frame.path, target)
-            except ValueError as error:
+                if self.observing.stop.is_set():
+                    receipt.update(optical=dict(state='stopped'))
+                    return False
+                if frame.invalid or not frame.commanded_at:
+                    raise ValueError('No verified fresh pointing capture was available.')
+                identity = file_identity(frame.path.stat(follow_symlinks=False))
+                receipt['exposure']['identity'] = identity
+                try:
+                    result = verify(frame.path, target, identity=identity, fingerprint=True)
+                except ValueError as error:
+                    receipt['local_failure'] = str(error)
+                    self.observing.publish(status='Searching the sky for the measured stars')
+                    result = resolve(frame.path, identity, self.observing.stop)
+                if context is not None:
+                    self.check_tracking_pose()
+                raster = result['raster_sha256']
+                if (raster in seen_rasters or self.service._motion.state.get('operation_id') != operation
+                        or file_identity(frame.path.stat(follow_symlinks=False)) != identity
+                        or context is None or self.optical_context() != context):
+                    raise ValueError('Pointing frame or equipment context was repeated or changed.')
+                seen_rasters.add(raster)
+                measured = result['ra_degrees'], result['dec_degrees']
+                offset = float(direction.separation(SkyCoord(*measured * u.deg)).arcmin)
+                result['offset_arcmin'] = round(offset, 3)
+                receipt.update(optical=result)
+            except InterruptedError:
+                receipt.update(optical=dict(state='stopped'))
+                return False
+            except (ValueError, OSError, RuntimeError) as error:
                 receipt.update(optical=dict(state='unverified', reason=str(error)))
-                _replace(folder / f'pointing-{attempt + 1}.json', json.dumps(receipt, allow_nan=False).encode())
-                raise RuntimeError(
-                    'The mount reported arrival, but the stars did not verify this field. '
-                    'Tracking will stop. The pointing exposure and mount readings were saved. '
-                    'Check alignment before retrying.') from error
-            receipt.update(optical=result)
-            _replace(folder / f'pointing-{attempt + 1}.json', json.dumps(receipt, allow_nan=False).encode())
-            measured = result['ra_degrees'], result['dec_degrees']
+                raise RuntimeError('The stars did not verify a usable field. Pointing exposure saved. '
+                                   + str(error)) from error
+            finally:
+                save()
+            if self.observing.stop.is_set():
+                return False
             self.observing.publish(field_solution=result)
-            offset = direction.separation(SkyCoord(measured[0]*u.deg, measured[1]*u.deg)).arcminute
             if offset <= CENTRING_TOLERANCE_ARCMIN:
+                self.verified_tracking_context = context
                 self.observing.publish(pointing_evidence='Centre verified against catalogue stars')
                 return True
-            if attempt:
+            if correction_used:
                 break
-            correction = recenter(wanted, measured, wanted, max_arcmin=20)
-            session = self.service._session
-            if self.unsafe() or self.observing.stop.is_set():
+            if self.unsafe() or not self.tracked:
                 raise RuntimeError('Equipment state changed before optical correction.')
+            correction = recovery = None
+            if offset <= 20:
+                correction = recenter(wanted, measured, wanted, max_arcmin=20)
+                correction_used = True
+                self.observing.publish(status='Correcting the remaining pointing error')
+            elif not sync_used and offset <= 1200:
+                site, lease = context
+                recovery = dict(id=uuid4().hex, site=site, lease=lease, target=dict(target), captured=captured,
+                                path=frame.path, identity=identity, solution=result, receipt=receipt_path)
+                sync_used = True
+                self.observing.publish(status='Synchronizing the measured field and returning to the target')
+            else:
+                raise RuntimeError('Optical pointing is outside the supervised correction range. Recheck telescope setup.')
             self._action('session_camera_disconnect', camera_handoff=True)
+            session = self.service._session
             if session.error or set(session.owned(self.record)) != {('telescope', 0)}:
                 raise RuntimeError('Camera release before optical correction was not verified.')
-            if not self._move(target, correction):
-                return False
+            self.optical_recovery = recovery
+            try:
+                if not self._move(target, correction, recovery=recovery):
+                    return False
+            finally:
+                self.optical_recovery = None
+                _replace(receipt_path.with_suffix('.continuation.json'),
+                         json.dumps(self.service._motion.pointing_receipts[-2:], allow_nan=False).encode())
         raise RuntimeError('The measured field is still outside the three-arcminute centring tolerance.')
-
 
     def autofocus(self, target, folder):
         from .field_astrometry import verify
@@ -412,7 +522,8 @@ class AlpacaCamera:
                     ('tracking_readback_only', 'tracking_already_off_readback')):
                 raise RuntimeError('Tracking-off readback was not verified.')
             self.tracked = False
-            self.observing.publish(tracking=False, encoder_report=None)
+            self.verified_tracking_context = None
+            self.observing.publish(tracking=False, encoder_report=None, field_solution=None, verified_field_target=None)
             self.observe_mount()
 
     def dither(self, target, direction):
@@ -543,9 +654,12 @@ class AlpacaCamera:
             self.stopped_arm_altitude = None
             if not keep_connected:
                 self.disconnect()
-            if self.arm_readback(self.observe_mount()) != 'home':
+            final = self.observe_mount()
+            if self.arm_readback(final) != 'home':
                 raise RuntimeError('Home changed during equipment release. Check the mount.')
-            return
+            if not keep_connected and service._session.owned(self.record):
+                raise RuntimeError('Equipment release could not be verified.')
+            return 'Stationary Home and Park verified' if final.get('atpark') is True else 'Stationary Home verified · logical Park unverified'
         if clearance_confirmed is not True:
             raise PermissionError('Confirm that the arm and its path are clear before stowing.')
         # Refresh an expired identity before releasing the camera or preparing
@@ -572,10 +686,10 @@ class AlpacaCamera:
                     raise RuntimeError('Park failed verification. Inspect Equipment before retrying.')
             if mount.state.get('phase') != 'awaiting_observer':
                 raise RuntimeError('Park did not complete. Keep clear and check Equipment.')
-            if self.arm_readback(self.observe_mount()) != 'home':
+            if not self.parked_home():
                 raise RuntimeError('The mount acknowledged Park but its home encoder is unverified.')
             sleep(.7)
-            if self.arm_readback(self.observe_mount()) != 'home':
+            if not self.parked_home():
                 raise RuntimeError('The mount did not retain a stationary home reading.')
             with service.lock:
                 if (mount.state.get('profile_id') != self.key or mount.state.get('command') != 'park'
@@ -590,9 +704,15 @@ class AlpacaCamera:
         self.stopped_arm_altitude = None
         if keep_connected:
             self.connect()
-            return
-        if service._session.owned(self.record):
+        elif service._session.owned(self.record):
             raise RuntimeError('Mount release could not be verified.')
+        if not self.parked_home():
+            raise RuntimeError('Stationary Home and Park did not persist after equipment handoff.')
+        return 'Stationary Home and Park verified'
+
+    def parked_home(self):
+        report = self.observe_mount()
+        return self.arm_readback(report) == 'home' and report.get('atpark') is True
 
     def frame(self, seconds, destination, *, display=True):
         self.observing.storage.require_camera_integration_space(destination)

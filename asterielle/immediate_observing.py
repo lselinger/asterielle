@@ -666,8 +666,7 @@ class ImmediateObserving:
 
                 self.publish(phase='preparing', status='Checking site and mount', error=None, commanded_target=None,
                              observing_sequence=dict(slew='pending', centre='pending'),
-                             verified_field_target=None, field_solution=None, requested_filter=None, verified_filter=None,
-                             settings=None)
+                             field_solution=None, requested_filter=None, verified_filter=None, settings=None)
                 self.start(point_field)
                 return self.snapshot()
             if action == 'field_capture':
@@ -905,20 +904,25 @@ class ImmediateObserving:
         self.publish(field_site_selected=site['name'], **self.visibility(self.state.get('target')))
 
     def prepare_field(self, target, checks):
+        from .optical_recovery import target_direction
+
         adapter = self.adapter
-        if adapter.tracked:
+        continuing = adapter.tracked
+        if continuing:
             previous = self.state.get('verified_field_target')
-            if not previous or previous['id'] != target['id']:
+            if not previous or target_direction(previous) != target_direction(target):
                 raise PermissionError('Stow and reconnect before slewing to a different independent target.')
-            return True
+            if adapter.optical_context() != adapter.verified_tracking_context:
+                raise PermissionError('The former field belongs to a different site or equipment connection. Recheck Equipment.')
+        self.publish(verified_field_target=None, field_solution=None, commanded_target=target)
         verified = False
         try:
-            self.observing_step('slew', 'active')
-            if not adapter.point(target):
-                return False
+            if not continuing:
+                self.observing_step('slew', 'active')
+                if not adapter.point(target):
+                    return False
             self.observing_step('slew', 'done')
             self.observing_step('centre', 'active')
-            self.publish(commanded_target=target)
             if not adapter.centre(target, checks):
                 return False
             self.publish(verified_field_target=target)
@@ -938,15 +942,16 @@ class ImmediateObserving:
             raise PermissionError('Confirm telescope clearance before stowing.')
 
     def stow_field(self, clearance, keep_connected):
-        self.adapter.stow(clearance_confirmed=clearance, keep_connected=keep_connected)
+        evidence = self.adapter.stow(clearance_confirmed=clearance, keep_connected=keep_connected)
         if keep_connected:
             self.publish(phase='ready', status=None, tracking=False, arm='stowed', arm_evidence=None,
-                         hardware_prepared=False, acquired_target=None, stow_evidence='Stationary home verified')
+                         hardware_prepared=False, acquired_target=None, stow_evidence=evidence,
+                         verified_field_target=None, field_solution=None)
             return
         self.adapter = None
         self.hardware_reserved.clear()
         self.publish(phase='disconnected', source=None, status=None, tracking=None, arm=None, arm_evidence=None,
-                     stow_evidence='Stationary home verified · interfaces released')
+                     stow_evidence=evidence + ' · interfaces released', verified_field_target=None, field_solution=None)
 
     def start_field_snapshot(self, seconds, clear_of_sun, *, continuous=False, camera=0):
         from .acquisition import SCENERY_STILL_SECONDS
@@ -1105,7 +1110,8 @@ class ImmediateObserving:
         if not supported():
             raise RuntimeError('Install the portable Photon Engine before starting acquisition.')
         measured_target = self.state.get('verified_field_target') if self.adapter.tracked else None
-        if target and self.adapter.tracked and (not measured_target or measured_target['id'] != target['id']):
+        from .optical_recovery import target_direction
+        if target and self.adapter.tracked and (not measured_target or target_direction(measured_target) != target_direction(target)):
             raise PermissionError('Stow and reconnect before imaging a different independent target.')
         sky_target = target or measured_target
 
@@ -1179,22 +1185,25 @@ class ImmediateObserving:
                     self.publish(verified_filter=wheel['name'], filterwheel=wheel)
                     if not physical_visit.check_window(seconds):
                         raise ObservingCancelled()
-                if target:
+                if sky_target:
+                    adapter.pointing_window = physical_visit.check_window if physical_visit else None
                     checks = self.recorded_root / 'pointing' / identifier
                     checks.mkdir(mode=0o700, parents=True)
-                    if not self.prepare_field(target, checks):
+                    if not self.prepare_field(sky_target, checks):
                         raise ObservingCancelled()
                     for verified in ('slew','centre'):
                         self.observing_step(verified, 'done')
                     if autofocus:
+                        if physical_visit and not physical_visit.check_window(seconds):
+                            raise ObservingCancelled()
                         self.observing_step('focus','active')
                         self.publish(phase='focusing', status='Measuring stellar focus')
-                        if not adapter.autofocus(target, checks):
+                        if not adapter.autofocus(sky_target, checks):
                             raise ObservingCancelled()
                         self.observing_step('focus','done')
                     self.observing_step('capture','active')
-                    label = target['name']
-                    self.publish(phase='preparing', status='Checking telephoto camera', observing_target=target)
+                    label = sky_target['name']
+                    self.publish(phase='preparing', status='Checking telephoto camera', observing_target=sky_target)
                 source = CameraSource(take, count or None, self.stop)
                 integrate(self, 'camera0-'+adapter.key, label, source, folder, provenance='alpaca',
                           plan_visit=physical_visit.link if physical_visit else None)
@@ -1205,7 +1214,8 @@ class ImmediateObserving:
                     if completed:
                         self.observing_step('finish','done')
             finally:
-                if (target or self.stop.is_set()) and adapter.tracked:
+                adapter.pointing_window = None
+                if (sky_target or self.stop.is_set()) and adapter.tracked:
                     try:
                         # The mount worker independently verifies that the
                         # cameras are idle before sending tracking off.
