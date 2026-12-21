@@ -221,15 +221,24 @@ class _DeadlineReader(io.RawIOBase):
 
 
 class _DeadlineSocket:
-    def __init__(self, transport, raw, deadline):
+    def __init__(self, transport, raw, deadline, before_send=None):
         self.transport, self.raw, self.deadline = transport, raw, deadline
+        self.before_send = before_send
 
-    def sendall(self, data):
+    def prepare_write(self):
         self.transport.check_cancel()
         remaining = self.deadline - self.transport.now()
         if remaining <= 0:
             raise TimeoutError()
         self.raw.settimeout(remaining)
+        return remaining
+
+    def sendall(self, data):
+        if self.before_send is None:
+            self.prepare_write()
+        else:
+            admit, self.before_send = self.before_send, None
+            admit(self.prepare_write)
         self.raw.sendall(data)
         self.transport.check_cancel()
         if self.transport.now() >= self.deadline:
@@ -290,12 +299,13 @@ class HTTPTransport:
                 raise ValueError('Only fixed transaction and bounded read indices allowed')
         return self._exchange(endpoint, 'GET', path, timeout)
 
-    def _exchange(self, endpoint, method, path, timeout, body=None):
+    def _exchange(self, endpoint, method, path, timeout, body=None, *, before_send=None, cancel=None):
         """Shared bounded HTTP framing; callers own their exact command allowlists."""
         return self._request(endpoint, method, path, timeout, body,
-                             accept='application/json', consume=self._json_response)
+                             accept='application/json', consume=self._json_response,
+                             before_send=before_send, cancel=cancel)
 
-    def _request(self, endpoint, method, path, timeout, body, *, accept, consume, cancel=None):
+    def _request(self, endpoint, method, path, timeout, body, *, accept, consume, cancel=None, before_send=None):
         if type(timeout) not in (int, float) or not isfinite(timeout) or not 0 < timeout <= 5:
             raise ValueError('Timeout must be <=5 seconds')
         self.received = 0
@@ -305,16 +315,16 @@ class HTTPTransport:
             queue = device_queue(endpoint)
             try:
                 with queue.slot(stop=stop, can_start=can_start, timeout=timeout, cancel=cancel) as remaining:
-                    return self._request_wire(endpoint, method, path, remaining, body, accept, consume, cancel)
+                    return self._request_wire(endpoint, method, path, remaining, body, accept, consume, cancel, before_send)
             except RequestCancelled:
                 raise AlpacaError('cancelled') from None
-        return self._request_wire(endpoint, method, path, timeout, body, accept, consume, cancel)
+        return self._request_wire(endpoint, method, path, timeout, body, accept, consume, cancel, before_send)
 
     def _open_socket(self, family, endpoint):
         return socket.socket(family, socket.SOCK_STREAM)
 
     @measured_exchange('Alpaca HTTP')
-    def _request_wire(self, endpoint, method, path, timeout, body, accept, consume, cancel):
+    def _request_wire(self, endpoint, method, path, timeout, body, accept, consume, cancel, before_send=None):
         self.closed = None
         self._wire_limit = MAX_RESPONSE_BYTES
         self._cancel = cancel
@@ -329,7 +339,7 @@ class HTTPTransport:
                 raw = transport._open_socket(family, endpoint)
                 owned.append(raw)
                 # Publish before any failing syscall so finally always attempts close.
-                self.sock = _DeadlineSocket(transport, raw, deadline)
+                self.sock = _DeadlineSocket(transport, raw, deadline, before_send)
                 remaining = deadline - transport.now()
                 if remaining <= 0:
                     raise TimeoutError()

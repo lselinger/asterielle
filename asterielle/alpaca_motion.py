@@ -20,7 +20,7 @@ from .mount_recovery import s30_alpaca_v3
 
 
 class MotionTransport(HTTPTransport):
-    def pointing_command(self,endpoint,command,parameters,transaction,timeout):
+    def pointing_command(self,endpoint,command,parameters,transaction,timeout,*,before_send=None,cancel=None):
         from .pointing_parameters import validate_coordinates
         if type(endpoint) is not AlpacaEndpoint or type(transaction) is not int or not 1<=transaction<=200:
             raise ValueError('Bounded pointing transaction required')
@@ -36,7 +36,9 @@ class MotionTransport(HTTPTransport):
                     or not 1 <= parameters['Duration'] <= 1000):
                 raise ValueError('A single bounded guide pulse is required')
         elif command not in ('abortslew', 'unpark') or parameters:raise ValueError('Unsupported pointing command')
-        return self._exchange(endpoint,'PUT',BASE+command,timeout,urlencode(dict(ClientID=4262,ClientTransactionID=transaction,**parameters)))
+        return self._exchange(endpoint,'PUT',BASE+command,timeout,
+                              urlencode(dict(ClientID=4262,ClientTransactionID=transaction,**parameters)),
+                              before_send=before_send,cancel=cancel)
 
     def stage_b_command(self, endpoint, command, transaction, timeout):
         # Independent Park also verifies both camera interfaces are closed.
@@ -520,7 +522,7 @@ class Motion:
         transport=None;count=0;mutated=False
         endpoint=AlpacaEndpoint(record['ip'],record['port'])
         def query(member, *, command=False, camera=None):
-            nonlocal count,mutated
+            nonlocal count
             if self.cancel.is_set():raise AlpacaError('operator_stop_no_motor_abort_sent')
             if count>=((17 if s.get('encoder_recovery') else 8 if getattr(self.service,'independent_pointing_proof',False) else 7) if action=='motion_reconcile' else 33 if extended_park else 15) or time.monotonic()>=deadline:raise AlpacaError('operation_deadline')
             count+=1;number=None
@@ -777,24 +779,91 @@ class Motion:
         indoor = not observing and independent and getattr(service,'indoor_pointing_proof',False)
         direct = action=='motion_pointing_execute' and (independent_observe or indoor and value['confirmation']=='ONE DIRECT INDOOR GOTO')
         dithering = action == 'motion_pointing_dither'
+        stopping_tracking = action == 'motion_pointing_tracking' and value['enabled'] is False
         deadline=time.monotonic()+(260 if action=='motion_pointing_initialize' else 150 if action=='motion_pointing_execute' else 45)
         endpoint=AlpacaEndpoint(record['ip'],record['port'])
         def publish(**changes):
             with service.lock:self.state.update(changes)
-        def check():
-            if owner is not None and (action in ('motion_pointing_prepare', 'motion_pointing_execute') or dithering) and owner.observing.stop.is_set():
+        def check_limits():
+            if owner is not None and not stopping_tracking and owner.observing.stop.is_set():
                 raise AlpacaError('operator_stop_completion_unverified')
             if self.cancel.is_set():raise AlpacaError('operator_stop_completion_unverified')
             if service._stopped or time.monotonic()>=deadline or count>=150:raise AlpacaError('pointing_deadline_or_request_limit')
+
+        def check():
+            check_limits()
             if not service._live.owns(record):raise AlpacaError('mount_ownership_lost')
+            check_limits()
+
+        window_closed = 'The physical visit is no longer authorized in its observing window.'
 
         def check_window():
-            if owner is not None and owner.pointing_window is not None and not owner.pointing_window(5):
-                raise AlpacaError('The physical visit is no longer authorized in its observing window.')
+            if owner is not None and not owner.check_pointing_window():
+                raise AlpacaError(window_closed)
+
+        def dispatch(member, parameters, row, timeout):
+            nonlocal mutated
+            forward = member != 'tracking' or parameters['Tracking']
+            visit = owner.pointing_visit if owner is not None and forward else None
+
+            def before_send(wire_budget):
+                # This runs after queueing and socket connect. Authoritative
+                # reads can block. Never take the MAGIC coordinator lock here.
+                check_limits()
+                admission = visit.prepare_pointing(5) if visit is not None and visit.prepare_pointing else None
+                if visit is not None and admission is None:
+                    raise AlpacaError(window_closed)
+                with service.lock:
+                    if forward:
+                        config, _ = SettingsStore(service.directory).read()
+                        current_site = next((s for s in config['sites'] if s['id'] == config['active_site_id']), None)
+                        if current_site != site:
+                            raise AlpacaError('The observing site changed before pointing dispatch.')
+                    self._invalidate_pointing(record, ('tracking', 'slewing') if member == 'tracking' else
+                                             ('tracking', 'slewing', 'rightascension', 'declination', 'altitude', 'azimuth'))
+                    if not service._live.owns(record):
+                        raise AlpacaError('mount_ownership_lost')
+                    lease = service._live._leases[record['id']]
+                    if recovery is not None:
+                        binding = (lease['epoch'], lease['marker'], lease['issued_at'])
+                        owner.check_optical_recovery(recovery, targets[0], site, context=(current_site, binding))
+
+                    def commit():
+                        nonlocal mutated
+                        # The service lock stabilizes the lease. MAGIC's short
+                        # publication lock stabilizes the reviewed run. Neither
+                        # lock is needed by HTTP once this write is committed.
+                        wire_budget()
+                        check_limits()
+                        if time.monotonic() >= lease['expires_at']:
+                            raise AlpacaError('mount_ownership_lost')
+                        if forward and owner is not None and owner.pointing_visit is not visit:
+                            raise AlpacaError(window_closed)
+                        if recovery is not None:
+                            owner.check_optical_recovery_age(recovery)
+                        mutated = row['dispatched'] = True
+
+                    if admission is None:
+                        commit()
+                    elif not admission(commit):
+                        raise AlpacaError(window_closed)
+
+            with self.pointing_dispatch:
+                check()
+                timeout = min(timeout, deadline - time.monotonic())
+                if raw.fixture_only:
+                    before_send(lambda: None)
+                    reply = raw.pointing_command(endpoint, member, parameters, count, timeout)
+                else:
+                    reply = raw.pointing_command(endpoint, member, parameters, count, timeout,
+                                                 before_send=before_send, cancel=self.cancel)
+                return ack(reply, count)
 
         def request(member,*,kind='telescope',number=0,parameters=None,management=False):
             nonlocal count,mutated
-            check();count+=1
+            if parameters is None:
+                check()
+            count+=1
             path=member if management else f'/api/v1/{kind}/{number}/'+member
             row=dict(method='GET' if parameters is None else 'PUT',path=path,at=utc(),error_number=None)
             if parameters is not None:
@@ -806,22 +875,7 @@ class Motion:
             if parameters is None:
                 data=_envelope(raw.get(endpoint,path+('' if management else '?'+urlencode(dict(ClientID=4262,ClientTransactionID=count))),timeout),0 if management else count)
             else:
-                with self.pointing_dispatch:
-                    check()
-                    self._invalidate_pointing(record,('tracking','slewing') if member=='tracking' else ('tracking','slewing','rightascension','declination','altitude','azimuth'))
-                    # Telemetry, receipt writes and lock acquisition can consume the
-                    # rest of a visit. Gate each forward command at transport entry.
-                    if recovery is not None:
-                        owner.check_optical_recovery(recovery, targets[0], site)
-                    if member != 'tracking' or parameters['Tracking']:
-                        check_window()
-                    check()
-                    if recovery is not None:
-                        owner.check_optical_recovery_age(recovery)
-                    timeout = min(3, deadline-time.monotonic())
-                    mutated = True
-                    row['dispatched'] = True
-                    data=ack(raw.pointing_command(endpoint,member,parameters,count,timeout),count)
+                data = dispatch(member, parameters, row, timeout)
             row['error_number']=data['ErrorNumber']
             if raw.closed is not True:raise AlpacaError('pointing_transport_closure_unverified')
             if data['ErrorNumber']:
@@ -868,7 +922,6 @@ class Motion:
             if (not s30_alpaca_v3(driver, interface)
                     or driver != '1.3.1-1' and (not (independent_observe or indoor) or self.state.get('equatorial'))):
                 raise AlpacaError('pointing_driver_changed')
-            stopping_tracking=action=='motion_pointing_tracking' and value['enabled'] is False
             members=('connected','slewing','tracking','cansettracking') if stopping_tracking else ('connected','slewing','tracking','atpark','alignmentmode','equatorialsystem','cansettracking','canslewasync')
             baseline={m:request(m) for m in members}
             if baseline['connected'] is not True or baseline['slewing'] is not False:raise AlpacaError('pointing_mount_not_stationary_connected')

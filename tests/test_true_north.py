@@ -188,6 +188,74 @@ class SyncWireTests(TestCase):
             exchange.assert_not_called()
 
 
+    def test_pointing_admission_runs_after_queue_and_connection_before_request_bytes(self):
+        from asterielle.alpaca import AlpacaError
+        from asterielle.alpaca_schedule import device_queue
+        from time import monotonic
+
+        endpoint = AlpacaEndpoint('192.0.2.16', 32323)
+        wire = MotionTransport()
+        socket = Mock()
+        connected = Event()
+        released = Event()
+        reached = Event()
+        outcomes = []
+
+        def connect(_):
+            connected.set()
+            if not released.wait(1):
+                raise AssertionError('test did not release the simulated connect')
+
+        socket.connect.side_effect = connect
+
+        def admission(check_budget):
+            self.assertTrue(connected.is_set())
+            self.assertGreater(check_budget(), 0)
+            reached.set()
+            raise AlpacaError('visit revoked while connecting')
+
+        def send():
+            try:
+                wire.pointing_command(endpoint, 'unpark', {}, 1, 2, before_send=admission)
+            except (AlpacaError, AssertionError, TimeoutError) as error:
+                outcomes.append(str(error))
+
+        with patch.object(wire, '_open_socket', return_value=socket):
+            queue = device_queue(endpoint)
+            with queue.slot(stop=False, can_start=False, timeout=2, cancel=None):
+                worker = Thread(target=send)
+                worker.start()
+                with queue.condition:
+                    # The actual transport competes for the same device slot.
+                    end = monotonic() + 1
+                    while not queue.requests and monotonic() < end:
+                        queue.condition.wait(.01)
+                    self.assertTrue(queue.requests)
+                self.assertFalse(connected.is_set())
+                self.assertFalse(reached.is_set())
+            try:
+                self.assertTrue(connected.wait(1))
+                self.assertFalse(reached.is_set())
+            finally:
+                released.set()
+                worker.join(3)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(outcomes, ['visit revoked while connecting'])
+        self.assertTrue(wire.closed)
+        socket.sendall.assert_not_called()
+
+    def test_pointing_admits_once_for_multiple_http_writes(self):
+        from asterielle.alpaca import _DeadlineSocket
+
+        transport = MotionTransport()
+        socket, admission = Mock(), Mock()
+        wrapped = _DeadlineSocket(transport, socket, transport.now() + 2, admission)
+        wrapped.sendall(b'headers')
+        wrapped.sendall(b'body')
+        admission.assert_called_once()
+        self.assertEqual([c.args[0] for c in socket.sendall.call_args_list], [b'headers', b'body'])
+
+
 class SyncReadbackEvidenceTests(TestCase):
     def test_pre_sync_gap_uses_mount_readback_in_the_same_frame(self):
         from asterielle.optical_recovery import distinguishable_sync

@@ -153,6 +153,31 @@ class PhysicalAuthorizationTests(TestCase):
             self.assertFalse(admitted())
             monitor.check_authority.assert_not_called()
 
+            # Outstanding local authorization survives slow checks only while
+            # the exact run remains current and covers this exposure.
+            with patch.object(monitor, 'physical_evidence_fault', return_value=(None, [])):
+                monitor.state = dict(current=run, weather={})
+                permit = monitor.physical_visit_admission(visit, 'approved', now, end, 5)
+                commit = Mock()
+                monitor.persist(dict(current=dict(run, authorization='revoked'), version=1, weather={}))
+                self.assertFalse(permit(commit))
+                commit.assert_not_called()
+
+                monitor.state = dict(current=run, weather={})
+                permit = monitor.physical_visit_admission(visit, 'approved', now, end, 5)
+                clock.return_value += timedelta(microseconds=1)
+                self.assertFalse(permit(commit))
+                commit.assert_not_called()
+                clock.return_value = now
+                self.assertTrue(permit(commit))
+                commit.assert_called_once()
+
+                with patch.object(monitor.journal, 'save_state', side_effect=OSError('simulated failed save')):
+                    with self.assertRaises(OSError):
+                        monitor.persist(dict(current=dict(run, authorization='revoked'), version=1, weather={}))
+                    self.assertFalse(permit(commit))
+                commit.assert_called_once()
+
     def test_project_withdrawal_after_pause_reconciles_on_restart(self):
         project, goal, session, objective = (uuid4().hex for _ in range(4))
         plan = dict(projects={project:[1, 0, 'field-digest', 0, 'physical']}, withdrawn={project:0})

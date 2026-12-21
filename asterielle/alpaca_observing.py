@@ -50,7 +50,7 @@ class AlpacaCamera:
         self.last_originals = {}
         self.optical_recovery = None
         self.verified_tracking_context = None
-        self.pointing_window = None
+        self.pointing_visit = None
 
     @property
     def catalogue_pointing(self):
@@ -304,6 +304,10 @@ class AlpacaCamera:
         self.observe_mount()
         return True
 
+    def check_pointing_window(self):
+        visit = self.pointing_visit
+        return visit is None or visit.check_window(5)
+
     def optical_context(self):
         """Capture the current site and mount lease without deriving authority from GET."""
         from .settings import SettingsStore
@@ -333,7 +337,7 @@ class AlpacaCamera:
         _replace(recovery['receipt'].with_suffix(suffix),
                  json.dumps(state, allow_nan=False).encode())
 
-    def check_optical_recovery(self, item, target, site):
+    def check_optical_recovery(self, item, target, site, *, context=None):
         from .field_astrometry import file_identity
         from .optical_recovery import target_direction
 
@@ -341,7 +345,7 @@ class AlpacaCamera:
                 or item['site'] != site or target_direction(item['target']) != target_direction(target)):
             raise AlpacaError('Optical evidence or observation context changed. Reacquire the field.')
         try:
-            current_context = self.optical_context()
+            current_context = self.optical_context() if context is None else context
             current_identity = file_identity(item['path'].stat(follow_symlinks=False))
         except (OSError, ValueError, RuntimeError) as error:
             raise AlpacaError('Could not revalidate the pointing exposure and equipment. Reacquire the field.') from error
@@ -375,7 +379,7 @@ class AlpacaCamera:
         seen_rasters = set()
         # One original frame, one post-Sync frame and one post-correction frame.
         for attempt in range(3):
-            if self.pointing_window is not None and not self.pointing_window(5):
+            if not self.check_pointing_window():
                 self.observing.stop.set()
                 return False
             context = self.optical_context() if self.tracked else None
@@ -422,7 +426,7 @@ class AlpacaCamera:
                         or file_identity(frame.path.stat(follow_symlinks=False)) != identity
                         or context is None or self.optical_context() != context):
                     raise ValueError('Pointing frame or equipment context was repeated or changed.')
-                if self.pointing_window is not None and not self.pointing_window(5):
+                if not self.check_pointing_window():
                     receipt.update(optical=dict(state='stopped', reason='The physical visit is no longer authorized.'))
                     return False
                 seen_rasters.add(raster)

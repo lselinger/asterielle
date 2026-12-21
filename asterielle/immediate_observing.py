@@ -1186,7 +1186,7 @@ class ImmediateObserving:
                     if not physical_visit.check_window(seconds):
                         raise ObservingCancelled()
                 if sky_target:
-                    adapter.pointing_window = physical_visit.check_window if physical_visit else None
+                    adapter.pointing_visit = physical_visit
                     checks = self.recorded_root / 'pointing' / identifier
                     checks.mkdir(mode=0o700, parents=True)
                     if not self.prepare_field(sky_target, checks):
@@ -1214,7 +1214,7 @@ class ImmediateObserving:
                     if completed:
                         self.observing_step('finish','done')
             finally:
-                adapter.pointing_window = None
+                adapter.pointing_visit = None
                 if (sky_target or self.stop.is_set()) and adapter.tracked:
                     try:
                         # The mount worker independently verifies that the

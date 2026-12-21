@@ -21,13 +21,14 @@ def coordinates(target):
 
 
 class PhysicalVisit:
-    def __init__(self, plan, row, session, check_window):
+    def __init__(self, plan, row, session, check_window, *, prepare_pointing=None):
         self.link = dict(plan=plan, entry=row['id'], field=row['centre'], revision=None,
                          session=session, mode='physical', filter=row['capture']['filter'],
                          seconds=row['capture']['seconds'])
         self.project = row['project']
         self.digest = row['composition_digest']
         self.check_window = check_window
+        self.prepare_pointing = prepare_pointing
         self.angle = None
         self.seen = set()
 

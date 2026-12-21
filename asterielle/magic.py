@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 import json
 import logging
 import sqlite3
-from threading import Event, RLock, Thread
+from threading import Event, Lock, RLock, Thread
 from time import monotonic
 from uuid import uuid4
 
@@ -39,6 +39,10 @@ class Magic:
         self.settings = settings
         self.environment = environment
         self.lock = RLock()
+        # The Observe worker can commit a first write against the same published
+        # run without taking the coordinator lock or holding a lock across I/O.
+        self.pointing_publication = Lock()
+        self.publishing = False
         self.signal = Event()
         self.owner = object()
         self.lease = False
@@ -63,8 +67,13 @@ class Magic:
         return self.state['current']
 
     def persist(self, data):
+        with self.pointing_publication:
+            self.publishing = True
+        # A failed save leaves pointing closed until a successful publication.
         self.journal.save_state(data)
-        self.state = data
+        with self.pointing_publication:
+            self.state = data
+            self.publishing = False
 
     def update(self, **changes):
         self.persist({**self.state, 'current':{**self.run, **changes, 'updated':clock().isoformat()}})
@@ -301,22 +310,41 @@ class Magic:
             reason = ambiguous.get('reason') or 'Unconfirmed physical acquisition. Inspect retained session evidence.'
         return reason, records
 
-    def physical_visit_allowed(self, pending, binding_plan, start, end, exposure):
-        # Do not hold the coordinator lock across validation on an Observe
-        # worker. Compare the published run again after the blocking reads.
+    def physical_visit_admission(self, pending, binding_plan, start, end, exposure):
+        """Read current project and environment evidence, then bind the dispatch to this run."""
         active = self.run
-        if (self.closing or self.force_exit or not active or active['kind'] != 'physical'
+
+        def current():
+            now = clock()
+            return (not self.publishing and not self.closing and not self.force_exit
+                    and self.run is active and start <= now and now + timedelta(seconds=exposure) <= end)
+
+        if (not current() or not active or active['kind'] != 'physical'
                 or active['state'] != 'running' or active['authorization'] != 'active'
                 or active['intent'] or active['current'] != pending or active['binding_plan'] != binding_plan):
-            return False
+            return None
         try:
             self.check_authority(active)
         except wish.Changed:
-            return False
+            return None
         reason, _ = self.physical_evidence_fault(active)
-        now = clock()
-        return (not reason and not self.closing and not self.force_exit and self.run is active
-                and start <= now and now + timedelta(seconds=exposure) <= end)
+        if reason or not current():
+            return None
+
+        def admit(commit):
+            # Run publication shares this short lock. The commit can only inspect
+            # local state and mark the write; it never reads files or calls Observe.
+            with self.pointing_publication:
+                if not current():
+                    return False
+                commit()
+                return True
+
+        return admit
+
+    def physical_visit_allowed(self, pending, binding_plan, start, end, exposure):
+        admission = self.physical_visit_admission(pending, binding_plan, start, end, exposure)
+        return admission is not None and admission(lambda: None)
 
     def guard_physical_evidence(self, error=None):
         if self.run['kind']!='physical':
@@ -664,7 +692,11 @@ class Magic:
             def check_window(exposure):
                 return self.physical_visit_allowed(pending, binding_plan, start, end, exposure)
 
-            evidence = PhysicalVisit(binding_plan, row, pending['session'], check_window)
+            def prepare_pointing(exposure):
+                return self.physical_visit_admission(pending, binding_plan, start, end, exposure)
+
+            evidence = PhysicalVisit(binding_plan, row, pending['session'], check_window,
+                                     prepare_pointing=prepare_pointing)
             count = min(minutes*60, int(wall)) // seconds
             self.drive('field_image',session=pending['session'],physical_visit=evidence,
                        setup_confirmed=True, seconds=seconds, count=count, autofocus=row['capture']['focus'])
