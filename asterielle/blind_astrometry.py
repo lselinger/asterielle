@@ -60,9 +60,9 @@ def verified_solver(index):
     pins = json.loads((ROOT / 'data/installation/pointing-support.json').read_text())
     expected = {pin['file'] for pin in pins['indexes']}
     if not index.is_dir():
-        raise ValueError('Offline pointing indexes are unavailable. Extract the pointing-enabled bundle.')
+        raise ValueError('Offline pointing indexes are unavailable. See Offline pointing support in Quick Start.')
     if {path.name for path in index.iterdir()} != expected:
-        raise ValueError('Use a dedicated directory containing only the three pinned offline pointing indexes.')
+        raise ValueError('Use a dedicated directory containing only index-4108.fits, index-4109.fits and index-4110.fits.')
     for pin in pins['indexes']:
         path = index / pin['file']
         if path.is_symlink() or not path.is_file() or path.stat().st_size != pin['bytes']:
@@ -73,7 +73,7 @@ def verified_solver(index):
     try:
         from astrometry_net_engine import Solver, __version__
     except ImportError as error:
-        raise ValueError('The offline pointing engine could not load. Extract the bundle for this architecture.') from error
+        raise ValueError('The offline pointing engine could not load. Extract a bundle with pointing support for this architecture.') from error
     if __version__ != pins['version']:
         raise ValueError('The offline pointing engine version differs from the pinned version.')
     return Solver(index)

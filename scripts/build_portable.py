@@ -276,7 +276,7 @@ def stage_smart_runtime(revision, stage, inputs, scratch, machine, compiler, run
 
 
 def stage_pointing_support(revision, stage, inputs, wheelhouse, index_dir, machine):
-    """Stage the locked engine and three publisher-supplied indexes offline."""
+    """Stage the pinned engine and source. Include indexes only in a local build."""
     pins = json.loads(source_file(revision, 'data/installation/pointing-support.json'))
 
     def artifact(root, pin):
@@ -287,7 +287,7 @@ def stage_pointing_support(revision, stage, inputs, wheelhouse, index_dir, machi
 
     wheel = artifact(wheelhouse, pins['wheels'][machine])
     source = artifact(inputs, pins['source'])
-    indexes = [artifact(index_dir, pin) for pin in pins['indexes']]
+    indexes = [artifact(index_dir, pin) for pin in pins['indexes']] if index_dir is not None else []
     site = stage / 'runtime/lib/python3.14/site-packages'
     package = 'astrometry_net_engine'
     dist_info = f"{package}-{pins['version']}.dist-info"
@@ -301,15 +301,17 @@ def stage_pointing_support(revision, stage, inputs, wheelhouse, index_dir, machi
         archive.extractall(site)
     if elf_machine(site / package / '_an_engine.abi3.so') != machine:
         raise ValueError(f'The offline pointing engine must target {machine}')
-    data = stage / 'data/pointing-index'
-    data.mkdir()
-    for path in indexes:
-        shutil.copyfile(path, data / path.name)
+    if indexes:
+        data = stage / 'data/pointing-index'
+        data.mkdir()
+        for path in indexes:
+            shutil.copyfile(path, data / path.name)
     notices = stage / 'data/licenses/portable-pointing'
     notices.mkdir(parents=True)
     shutil.copyfile(source, notices / source.name)
     return dict(version=pins['version'], wheel=pins['wheels'][machine],
-                source=pins['source'], indexes=pins['indexes'])
+                source=pins['source'], indexes=pins['indexes'],
+                index_delivery='bundled-local' if indexes else 'observer-supplied')
 
 
 def write_archive(stage, archive, timestamp):
@@ -329,6 +331,8 @@ def write_archive(stage, archive, timestamp):
 def build(args):
     revision = git('rev-parse', '--verify', f'{args.revision}^{{commit}}').decode().strip()
     if args.public_version:
+        if args.pointing_indexes is not None:
+            raise ValueError('Public bundles cannot include the pointing indexes. Use --pointing-engine for observer-supplied indexes.')
         if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+-alpha\.[0-9]+(?:\.[0-9]+){0,2}', args.public_version):
             raise ValueError('Use an explicit Alpha release version')
         # Build public artifacts only from the clean release repository tree.
@@ -365,7 +369,7 @@ def build(args):
         release['smart_runtime'] = stage_smart_runtime(
             revision, stage, args.inputs, scratch, args.arch, args.smart_cc, args.runner,
             release.get('required_glibc', '2.34'))
-        if args.pointing_indexes is not None:
+        if args.pointing_engine or args.pointing_indexes is not None:
             release['pointing_support'] = stage_pointing_support(
                 revision, stage, args.inputs, args.wheels, args.pointing_indexes, args.arch)
         (stage / 'portable-release.json').write_text(json.dumps(release, sort_keys=True, indent=2)+'\n')
@@ -386,8 +390,11 @@ def main():
     parser.add_argument('--runner', action='append', default=[],
                         help='Optional build-time emulator prefix, one argument per use')
     parser.add_argument('--smart-cc', default='cc', help='C compiler targeting the bundle architecture and glibc baseline')
-    parser.add_argument('--pointing-indexes', type=lambda path: Path(path).expanduser().resolve(),
-                        help='Stage offline pointing support from the pinned wheel, source and local index directory')
+    pointing = parser.add_mutually_exclusive_group()
+    pointing.add_argument('--pointing-engine', action='store_true',
+                          help='Bundle the pinned offline engine and source for use with observer-supplied indexes')
+    pointing.add_argument('--pointing-indexes', type=lambda path: Path(path).expanduser().resolve(),
+                          help='Bundle the pinned engine, source and indexes for private local use')
     parser.add_argument('--public-version', help='Build from the audited public Alpha tree')
     parser.add_argument('--opencv',type=lambda path:Path(path).expanduser().resolve())
     parser.add_argument('--opencv-source',type=lambda path:Path(path).expanduser().resolve())

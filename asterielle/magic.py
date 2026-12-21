@@ -301,6 +301,23 @@ class Magic:
             reason = ambiguous.get('reason') or 'Unconfirmed physical acquisition. Inspect retained session evidence.'
         return reason, records
 
+    def physical_visit_allowed(self, pending, binding_plan, start, end, exposure):
+        # Do not hold the coordinator lock across validation on an Observe
+        # worker. Compare the published run again after the blocking reads.
+        active = self.run
+        if (self.closing or self.force_exit or not active or active['kind'] != 'physical'
+                or active['state'] != 'running' or active['authorization'] != 'active'
+                or active['intent'] or active['current'] != pending or active['binding_plan'] != binding_plan):
+            return False
+        try:
+            self.check_authority(active)
+        except wish.Changed:
+            return False
+        reason, _ = self.physical_evidence_fault(active)
+        now = clock()
+        return (not reason and not self.closing and not self.force_exit and self.run is active
+                and start <= now and now + timedelta(seconds=exposure) <= end)
+
     def guard_physical_evidence(self, error=None):
         if self.run['kind']!='physical':
             return False
@@ -642,18 +659,12 @@ class Magic:
         if physical:
             from .physical_visit import PhysicalVisit
             seconds = row['capture']['seconds']
+            binding_plan = run['binding_plan']
 
             def check_window(exposure):
-                try:
-                    self.check_authority(run)
-                except EnvironmentChanged:
-                    return False
-                reason, _ = self.physical_evidence_fault(run)
-                if reason:
-                    return False
-                return start <= clock() and clock()+timedelta(seconds=exposure)<=end
+                return self.physical_visit_allowed(pending, binding_plan, start, end, exposure)
 
-            evidence = PhysicalVisit(run['binding_plan'], row, pending['session'], check_window)
+            evidence = PhysicalVisit(binding_plan, row, pending['session'], check_window)
             count = min(minutes*60, int(wall)) // seconds
             self.drive('field_image',session=pending['session'],physical_visit=evidence,
                        setup_confirmed=True, seconds=seconds, count=count, autofocus=row['capture']['focus'])

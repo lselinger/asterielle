@@ -48,6 +48,7 @@ docs/gallery.md
 docs/images/**
 docs/our-story.md
 docs/portable-release-build.md
+docs/offline-pointing.md
 docs/reference/filesystem-lifecycle.md
 docs/reference/clear-horizon.md
 docs/quick-start.md

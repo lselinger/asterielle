@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -125,6 +125,33 @@ class PhysicalAuthorizationTests(TestCase):
         self.pause([dict(outcome='stopped', accepted_seconds=10)])
         reopened = self.reopen()
         self.assertEqual((reopened.run['state'], reopened.run['authorization']), ('paused', 'active'))
+
+    def test_physical_visit_gate_uses_current_run_and_expiry_after_reads(self):
+        from unittest.mock import Mock
+
+        visit = dict(session='current fixture')
+        run = dict(kind='physical', state='running', authorization='active', intent=None,
+                   binding_plan='approved', current=visit, records=[])
+        monitor = self.magic
+        monitor.state = dict(current=run, weather={})
+        monitor.check_authority = Mock()
+        now = datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc)
+        end = now + timedelta(seconds=5)
+        with patch('asterielle.magic.clock', return_value=now) as clock:
+            def admitted():
+                return monitor.physical_visit_allowed(visit, 'approved', now, end, 5)
+            self.assertTrue(admitted())
+            clock.return_value += timedelta(microseconds=1)
+            self.assertFalse(admitted())
+            clock.return_value = now
+
+            def pause_during_reads(_active):
+                monitor.state = dict(current=dict(run, state='pausing', intent='paused'), weather={})
+            monitor.check_authority.side_effect = pause_during_reads
+            self.assertFalse(admitted())
+            monitor.check_authority.reset_mock(side_effect=True)
+            self.assertFalse(admitted())
+            monitor.check_authority.assert_not_called()
 
     def test_project_withdrawal_after_pause_reconciles_on_restart(self):
         project, goal, session, objective = (uuid4().hex for _ in range(4))

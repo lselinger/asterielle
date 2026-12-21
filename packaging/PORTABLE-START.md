@@ -9,6 +9,8 @@ server or a separate trusted device.
 1. Run `./launch --check` in the extracted directory. It checks the bundled
    runtime and profile without touching the telescope or installing
    anything.
+   For wide-field recovery, follow [Offline pointing support](docs/offline-pointing.md)
+   and check the same profile before a field session.
 2. Run `./launch`. Open the printed localhost URL, then choose Simulator.
    See the included LAN access guide for the existing HTTPS setup.
 3. Use Ctrl+C to stop from the terminal after ending imaging and disconnecting.

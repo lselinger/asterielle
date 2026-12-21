@@ -25,9 +25,7 @@ For repeatability, use two independently initialized outdoor sessions. Start in 
 
 ### Offline pointing support
 
-For broad recovery, extract a pointing-enabled portable bundle for your Linux architecture. Run `./launch --check-pointing` using the same profile and environment planned for the field. It validates the three pinned indexes and loads the native engine without contacting equipment. Without verified offline pointing support, Observe can still verify nearby fields with its bundled HYG catalogue. An unsuccessful near-target check in that case cannot authorize a wide correction.
-
-An installation can use a verified index directory specified by the absolute `ASTERIELLE_POINTING_INDEX` environment variable. The directory must contain exactly the three pinned FITS index files. [Pointing-enabled build inputs](../portable-release-build.md#offline-pointing-support).
+Set up [offline pointing support](../offline-pointing.md) before the field session. Run `./launch --check-pointing` with the same profile and environment planned for the field. It verifies the three indexes and loads the native engine without contacting equipment. The bundled HYG catalogue still supports near-target verification when the broader solver is unavailable.
 
 Close and release the native controller after it finishes moving, tracking and imaging. Alpaca can report Park or disconnected interfaces while the native app is tracking. Check Home, altitude, slewing and tracking independently before changing controllers. A previous release message in Observe is historical.
 

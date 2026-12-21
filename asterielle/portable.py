@@ -161,6 +161,8 @@ def main():
     try:
         release = manifest(ROOT)
         config = preflight(ROOT, release, args)
+        if release.get('pointing_support', {}).get('index_delivery') == 'observer-supplied':
+            os.environ.setdefault('ASTERIELLE_POINTING_INDEX', str(config.absolute() / 'pointing-index'))
         version = release.get('version') or release['release']
         if args.preserve_catalogue_centres is not None:
             if remaining:

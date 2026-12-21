@@ -772,6 +772,7 @@ class Motion:
         from .pointing_parameters import outdoor_geometry, safe_catalogue_geometry
         from .optical_recovery import target_direction
         action=value['action'];service=self.service;raw=None;mutated=False;count=0;rows=[]
+        marked_here = False
         independent = True
         indoor = not observing and independent and getattr(service,'indoor_pointing_proof',False)
         direct = action=='motion_pointing_execute' and (independent_observe or indoor and value['confirmation']=='ONE DIRECT INDOOR GOTO')
@@ -781,11 +782,16 @@ class Motion:
         def publish(**changes):
             with service.lock:self.state.update(changes)
         def check():
-            if owner is not None and action in ('motion_pointing_prepare', 'motion_pointing_execute') and owner.observing.stop.is_set():
+            if owner is not None and (action in ('motion_pointing_prepare', 'motion_pointing_execute') or dithering) and owner.observing.stop.is_set():
                 raise AlpacaError('operator_stop_completion_unverified')
             if self.cancel.is_set():raise AlpacaError('operator_stop_completion_unverified')
             if service._stopped or time.monotonic()>=deadline or count>=150:raise AlpacaError('pointing_deadline_or_request_limit')
             if not service._live.owns(record):raise AlpacaError('mount_ownership_lost')
+
+        def check_window():
+            if owner is not None and owner.pointing_window is not None and not owner.pointing_window(5):
+                raise AlpacaError('The physical visit is no longer authorized in its observing window.')
+
         def request(member,*,kind='telescope',number=0,parameters=None,management=False):
             nonlocal count,mutated
             check();count+=1
@@ -793,6 +799,7 @@ class Motion:
             row=dict(method='GET' if parameters is None else 'PUT',path=path,at=utc(),error_number=None)
             if parameters is not None:
                 row['parameters'] = parameters.copy()
+                row['dispatched'] = False
             rows.append(row)
             with service.lock:self.state['history']=deepcopy(rows);self.state['job']['requests']=count
             timeout=min(3,deadline-time.monotonic())
@@ -801,8 +808,19 @@ class Motion:
             else:
                 with self.pointing_dispatch:
                     check()
-                    mutated=True
                     self._invalidate_pointing(record,('tracking','slewing') if member=='tracking' else ('tracking','slewing','rightascension','declination','altitude','azimuth'))
+                    # Telemetry, receipt writes and lock acquisition can consume the
+                    # rest of a visit. Gate each forward command at transport entry.
+                    if recovery is not None:
+                        owner.check_optical_recovery(recovery, targets[0], site)
+                    if member != 'tracking' or parameters['Tracking']:
+                        check_window()
+                    check()
+                    if recovery is not None:
+                        owner.check_optical_recovery_age(recovery)
+                    timeout = min(3, deadline-time.monotonic())
+                    mutated = True
+                    row['dispatched'] = True
                     data=ack(raw.pointing_command(endpoint,member,parameters,count,timeout),count)
             row['error_number']=data['ErrorNumber']
             if raw.closed is not True:raise AlpacaError('pointing_transport_closure_unverified')
@@ -966,6 +984,7 @@ class Motion:
                 if not 1 <= duration <= 1000:
                     raise AlpacaError('reported_guide_rate_unsuitable_for_bounded_dither')
                 self._mark(record['id'], 'guide_pulse')
+                marked_here = True
                 publish(phase='executing', pulse=dict(direction=direction, duration_ms=duration))
                 request('pulseguide', parameters=dict(Direction=direction, Duration=duration))
                 publish(api_accepted=True)
@@ -1017,10 +1036,6 @@ class Motion:
                             or request('connected') is not True):
                         raise AlpacaError('Mount activity, Park or ownership changed before pointing dispatch.')
 
-                def check_window():
-                    if owner is not None and owner.pointing_window is not None and not owner.pointing_window(5):
-                        raise AlpacaError('The physical visit is no longer authorized in its observing window.')
-
                 if action == 'motion_pointing_execute':
                     check_window()
                     ready(baseline['tracking'], baseline['atpark'])
@@ -1048,7 +1063,9 @@ class Motion:
                         raise AlpacaError('Reported mount coordinates are too close to the measured field to verify a Sync. '
                                           'No Sync or reslew was sent. Recheck equipment and the optical field.')
                 retained=self.state.get('retained_pointing_marker')
-                if not retained:self._mark(record['id'],command)
+                if not retained:
+                    self._mark(record['id'],command)
+                    marked_here = True
                 publish(phase='executing')
                 if independent and (direct or value.get('enabled') is True) and baseline['atpark']:
                     request('unpark',parameters={})
@@ -1127,7 +1144,13 @@ class Motion:
                 reason = 'Optical Sync outcome could not be verified. Check Equipment before another slew.'
             else:
                 reason = 'pointing_transport_or_local_error'
-            publish(phase='uncertain' if mutated or self.marker.exists() else 'preflight_failed', error=reason)
+            with service.lock:
+                if marked_here and not mutated and self.abort_receipt is None:
+                    try:
+                        self._clear()
+                    except (OSError, ValueError):
+                        reason = 'No pointing write was sent. The motion marker could not be reconciled. Check Equipment.'
+                publish(phase='uncertain' if mutated or self.marker.exists() else 'preflight_failed', error=reason)
         finally:
             with service.lock:
                 self.state['history']=deepcopy(rows)

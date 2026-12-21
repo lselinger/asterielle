@@ -118,6 +118,31 @@ class HandoffTests(TestCase):
 
 
 class PointingEvidenceTests(TestCase):
+    def test_recovery_expiry_is_measured_after_context_and_file_reads(self):
+        from asterielle.alpaca import AlpacaError
+        from asterielle.field_astrometry import file_identity
+
+        with TemporaryDirectory() as root:
+            path = Path(root) / 'captured.fits'
+            path.write_bytes(b'fixture')
+            observe = SimpleNamespace(telescope=Mock(), stop=Event())
+            camera = AlpacaCamera(observe, 'fixture')
+            target = dict(id='NGC7023', frame='ICRS', ra_hours=21., dec_degrees=68.)
+            site, lease = ({'id': 'site'}, ('epoch', 'marker', 0.))
+            evidence = dict(captured=0., path=path, identity=file_identity(path.stat()), site=site,
+                            lease=lease, target=target)
+            camera.optical_recovery = evidence
+            with patch('time.monotonic', return_value=89.) as clock:
+                camera.optical_context = Mock(return_value=(site, lease))
+                camera.check_optical_recovery(evidence, target, site)
+
+                def context():
+                    clock.return_value = 90.3
+                    return site, lease
+                camera.optical_context.side_effect = context
+                with self.assertRaisesRegex(AlpacaError, 'exposure expired'):
+                    camera.check_optical_recovery(evidence, target, site)
+
     def test_failed_optical_verification_keeps_mount_and_actual_exposure_evidence(self):
         with TemporaryDirectory() as root:
             folder = Path(root)

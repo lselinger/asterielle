@@ -11,6 +11,7 @@ from time import sleep
 
 from .acquisition import FIELD_SECONDS
 from .acquisition_parameters import FIELDS
+from .alpaca import AlpacaError
 from .captures import CaptureStore
 from .fits_export import write
 from .mount_recovery import manual_mount_driver, s30_alpaca_v3
@@ -333,16 +334,27 @@ class AlpacaCamera:
                  json.dumps(state, allow_nan=False).encode())
 
     def check_optical_recovery(self, item, target, site):
-        from time import monotonic
         from .field_astrometry import file_identity
         from .optical_recovery import target_direction
 
         if (item is not self.optical_recovery or self.observing.stop.is_set()
-                or monotonic() - item['captured'] > 90 or item['site'] != site
-                or target_direction(item['target']) != target_direction(target)
-                or self.optical_context() != (site, item['lease'])
-                or file_identity(item['path'].stat(follow_symlinks=False)) != item['identity']):
-            raise RuntimeError('Optical evidence or observation context changed before Sync. Reacquire the field.')
+                or item['site'] != site or target_direction(item['target']) != target_direction(target)):
+            raise AlpacaError('Optical evidence or observation context changed. Reacquire the field.')
+        try:
+            current_context = self.optical_context()
+            current_identity = file_identity(item['path'].stat(follow_symlinks=False))
+        except (OSError, ValueError, RuntimeError) as error:
+            raise AlpacaError('Could not revalidate the pointing exposure and equipment. Reacquire the field.') from error
+        if current_context != (site, item['lease']) or current_identity != item['identity']:
+            raise AlpacaError('Optical evidence or observation context changed. Reacquire the field.')
+        self.check_optical_recovery_age(item)
+
+    @staticmethod
+    def check_optical_recovery_age(item):
+        from time import monotonic
+
+        if monotonic() - item['captured'] > 90:
+            raise AlpacaError('The pointing exposure expired. Reacquire the field.')
 
     def centre(self, target, folder):
         from uuid import uuid4
@@ -410,6 +422,9 @@ class AlpacaCamera:
                         or file_identity(frame.path.stat(follow_symlinks=False)) != identity
                         or context is None or self.optical_context() != context):
                     raise ValueError('Pointing frame or equipment context was repeated or changed.')
+                if self.pointing_window is not None and not self.pointing_window(5):
+                    receipt.update(optical=dict(state='stopped', reason='The physical visit is no longer authorized.'))
+                    return False
                 seen_rasters.add(raster)
                 measured = result['ra_degrees'], result['dec_degrees']
                 offset = float(direction.separation(SkyCoord(*measured * u.deg)).arcmin)
