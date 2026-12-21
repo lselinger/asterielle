@@ -470,6 +470,8 @@ class ObservatorySession:
     def _connect(self,record,initial=True,*,mount_only=False):
         if initial:self.observation=False
         record=self._ensure_management(record);key=record['id']
+        if self.job and self.job.get('observing') and record['model_key']=='s30-pro' and not self.service._live.owns(record):
+            self._observe_handoff(record)
         self.profile_id=key;self.paused=False;self.automatic=True;self.error=None;self.failures=0;self.poll_count=0;self.read_retry=False
         self.samples.pop(key,None);self.unsupported.clear()
         # Each owner makes its own compatible-version/false-baseline decision. An
@@ -496,6 +498,42 @@ class ObservatorySession:
         if self.service.supervised_pointing and self.service._live.owns(record):
             self._event('Mount connected. Connect the telephoto camera explicitly after deployment and pointing; camera connections were left unchanged.')
         if initial and self.active and self.budget.deadline-time.monotonic()>=20:self._cycle(record,static=True)
+
+    def _observe_handoff(self, record):
+        from .alpaca import AlpacaDevice, AlpacaEndpoint
+        from .mount_recovery import MountStopUnverified, review_idle_handoff, s30_alpaca_v3
+        from .survey import AxisPulse
+
+        endpoint = AlpacaEndpoint(record['ip'], record['port'])
+        probe = AxisPulse(endpoint, factory=self.service._motion.factory, stop=self.cancel)
+        inventory = {AlpacaDevice(item['device_type'], item['number'], item['name'])
+                     for item in record['alpaca']['interfaces']}
+        try:
+            driver = probe.get('telescope', 0, 'driverversion')
+            interface = probe.get('telescope', 0, 'interfaceversion')
+            if not s30_alpaca_v3(driver, interface) or set(probe.identity(driver=driver)) != inventory:
+                raise PermissionError('Telescope identity changed. Review Equipment before connecting.')
+
+            def read(kind, number, member):
+                if self.cancel.is_set() or self.service._stopped:
+                    raise PermissionError('Equipment check was stopped.')
+                return probe.get(kind, number, member)
+
+            own = set(self.owned(record))
+            self.job['handoff_pose'] = review_idle_handoff(
+                read, sorted((item.device_type, item.number) for item in inventory),
+                owned=own, deadline=probe.deadline)
+            if self.cancel.is_set() or self.service._stopped:
+                raise PermissionError('Equipment check was stopped.')
+        except PermissionError:
+            raise
+        except (OSError, ValueError, RuntimeError) as error:
+            message = (str(error) if isinstance(error, MountStopUnverified)
+                       else 'Could not verify current telescope activity and pose. Check Equipment and the controlling app.')
+            raise AlpacaError(message) from error
+        finally:
+            self.job['handoff_reads'] = probe.rows
+
     def _connect_interface(self,record,owner,*,camera):
         if owner.owns(record):return
         try:
@@ -908,7 +946,9 @@ class ObservatorySession:
                           or action=='session_guided_connect' and self.service._motion.unsafe())
             if arm_action and self.cancel.is_set():
                 self.error='Arm request cancelled. Inspect state and receipts before continuing; no movement was repeated.'
-            elif isinstance(exc,(AlpacaError,HardwareInterlock)) or safe_context and isinstance(exc,(PermissionError,RuntimeError)):
+            elif (isinstance(exc,(AlpacaError,HardwareInterlock))
+                  or safe_context and isinstance(exc,(PermissionError,RuntimeError))
+                  or self.job.get('observing') and isinstance(exc, PermissionError)):
                 self.error=str(exc)
             else:
                 self.error='session_operation_failed'

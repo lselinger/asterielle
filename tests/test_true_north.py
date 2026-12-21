@@ -1,0 +1,137 @@
+# SPDX-FileCopyrightText: 2026 Lonny Selinger
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Recorded handoff conditions and pointing receipts, with no hardware writes."""
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event, Thread
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import Mock, patch
+from urllib.parse import parse_qs, urlsplit
+
+from asterielle.alpaca_motion import MotionTransport
+from asterielle.alpaca_observing import AlpacaCamera
+from asterielle.observatory_session import ObservatorySession
+from asterielle.recorded_acquisition import Exposure
+
+
+class HandoffTests(TestCase):
+    def setUp(self):
+        self.interfaces = [
+            dict(device_type=kind, number=number, name='Seestar S30 Pro '+kind)
+            for kind, number in [('telescope', 0), ('camera', 0), ('camera', 1),
+                                 ('focuser', 0), ('focuser', 1), ('switch', 0), ('filterwheel', 0)]
+        ]
+        self.pose = dict(driverversion='1.3.4', interfaceversion=3, tracking=False,
+                         slewing=False, athome=True, atpark=True, altitude=-89.8,
+                         azimuth=0., alignmentmode=0)
+        self.open = set()
+        self.requests = []
+        case = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                url = urlsplit(self.path)
+                case.requests.append(url.path)
+                error = 0
+                if url.path.endswith('/configureddevices'):
+                    value = [dict(DeviceType=item['device_type'], DeviceNumber=item['number'],
+                                  DeviceName=item['name']) for item in case.interfaces]
+                elif url.path.endswith('/apiversions'):
+                    value = [1]
+                elif url.path.endswith('/description'):
+                    value = dict(ManufacturerVersion=case.pose['driverversion'])
+                else:
+                    kind, number, member = url.path.split('/')[-3:]
+                    if member == 'connected':
+                        value = (kind, int(number)) in case.open
+                    else:
+                        value = case.pose.get(member)
+                        error = 1024 if value is None else 0
+                tx = int(parse_qs(url.query).get('ClientTransactionID', ['0'])[0])
+                payload = json.dumps(dict(Value=value, ErrorNumber=error, ErrorMessage='',
+                                          ClientTransactionID=tx, ServerTransactionID=1)).encode()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *_args):
+                pass
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        mount = Mock()
+        mount.owns.return_value = False
+        self.service = SimpleNamespace(_live=mount, _stopped=False, supervised_pointing=False,
+                                       _motion=SimpleNamespace(factory=MotionTransport),
+                                       _equipment=SimpleNamespace(owners={}))
+        self.record = dict(id='fixture', model_key='s30-pro', ip='127.0.0.1', port=server.server_port,
+                           alpaca=dict(interfaces=self.interfaces))
+        self.session = ObservatorySession(self.service)
+        self.session.job = dict(observing=True)
+        self.session._ensure_management = Mock(return_value=self.record)
+        self.session._connect_interface = Mock()
+
+    def connect(self):
+        self.session._connect(self.record, initial=False, mount_only=True)
+
+    def test_native_tracking_refuses_before_connection_even_with_park_and_links_false(self):
+        self.pose.update(tracking=True, athome=False, altitude=76.03, azimuth=327.03)
+        with self.assertRaisesRegex(PermissionError, 'tracking or moving'):
+            self.connect()
+        self.session._connect_interface.assert_not_called()
+
+    def test_device_can_report_parked_before_closure_is_complete(self):
+        self.pose.update(altitude=-84.8)
+        with self.assertRaisesRegex(PermissionError, 'arm readings disagree'):
+            self.connect()
+        self.session._connect_interface.assert_not_called()
+
+    def test_passive_read_failure_prevents_connection(self):
+        self.pose['tracking'] = None
+        with self.assertRaisesRegex(ValueError, 'Could not verify current telescope'):
+            self.connect()
+        self.session._connect_interface.assert_not_called()
+
+    def test_external_wide_angle_is_checked_before_opening_mount(self):
+        self.open.add(('camera', 1))
+        with self.assertRaisesRegex(PermissionError, 'still open'):
+            self.connect()
+        self.session._connect_interface.assert_not_called()
+
+    def test_folded_and_idle_reaches_existing_connection_worker(self):
+        self.connect()
+        self.assertEqual(self.requests.count('/api/v1/telescope/0/tracking'), 2)
+        self.assertEqual(self.requests.count('/api/v1/switch/0/connected'), 2)
+        self.session._connect_interface.assert_called_once_with(self.record, self.service._live, camera=False)
+
+
+class PointingEvidenceTests(TestCase):
+    def test_failed_optical_verification_keeps_mount_and_actual_exposure_evidence(self):
+        with TemporaryDirectory() as root:
+            folder = Path(root)
+            exposure = Exposure(folder/'frame.fits', requested_seconds=5,
+                                commanded_at='2026-12-21T00:53:19Z', filter='IR')
+            exposure.path.write_bytes(b'fixture pointing frame')
+            mount = SimpleNamespace(state={'command_coordinates': {'frame': 1}, 'source': 'synthetic_fixture'})
+            observing = SimpleNamespace(telescope=SimpleNamespace(_motion=mount), stop=Event(),
+                                        state={}, publish=Mock())
+            adapter = AlpacaCamera(observing, 'fixture')
+            adapter.frame = Mock(return_value=exposure)
+            target = dict(id='NGC0869', name='h Persei Cluster', frame='J2000',
+                          ra_hours=2.3162666666666665, dec_degrees=57.11725)
+            with patch('asterielle.field_astrometry.verify', side_effect=ValueError('Catalogue solve failed')):
+                with self.assertRaisesRegex(RuntimeError, 'stars did not verify'):
+                    adapter.centre(target, folder)
+            record = json.loads((folder/'pointing-1.json').read_text())
+            self.assertEqual(record['optical']['state'], 'unverified')
+            self.assertEqual(record['exposure']['requested_seconds'], 5)
+            self.assertIsNone(record['exposure']['measured_seconds'])
+            self.assertEqual(record['mount']['command_coordinates']['frame'], 1)
+            self.assertEqual(exposure.path.read_bytes(), b'fixture pointing frame')

@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Independent Camera 0 acquisition through the onboard Alpaca driver."""
+import json
 import os
 from dataclasses import replace
 from datetime import datetime, timezone
@@ -300,6 +301,7 @@ class AlpacaCamera:
         from astropy.coordinates import SkyCoord
         from astropy import units as u
         from .field_astrometry import verify
+        from .recorded_sky import _replace
         from .sky_feedback import recenter
 
         direction = SkyCoord(target['ra_hours']*u.hourangle, target['dec_degrees']*u.deg,
@@ -310,7 +312,26 @@ class AlpacaCamera:
             frame = self.frame(5, folder, display=False)
             if frame is None or self.observing.stop.is_set():
                 return False
-            result = verify(frame.path, target)
+            motion = self.service._motion.state
+            receipt = dict(schema_version=1, target=target,
+                           mount={key: motion.get(key) for key in
+                                  ('operation_id', 'source', 'before', 'after', 'geometry',
+                                   'command_coordinates', 'reported_separation_degrees', 'job', 'history')},
+                           encoder_report=self.observing.state.get('encoder_report'),
+                           exposure=dict(file=frame.path.name, commanded_at=frame.commanded_at,
+                                         device_start=frame.observed, measured_seconds=frame.seconds,
+                                         requested_seconds=frame.requested_seconds, filter=frame.filter))
+            try:
+                result = verify(frame.path, target)
+            except ValueError as error:
+                receipt.update(optical=dict(state='unverified', reason=str(error)))
+                _replace(folder / f'pointing-{attempt + 1}.json', json.dumps(receipt, allow_nan=False).encode())
+                raise RuntimeError(
+                    'The mount reported arrival, but the stars did not verify this field. '
+                    'Tracking will stop. The pointing exposure and mount readings were saved. '
+                    'Check alignment before retrying.') from error
+            receipt.update(optical=result)
+            _replace(folder / f'pointing-{attempt + 1}.json', json.dumps(receipt, allow_nan=False).encode())
             measured = result['ra_degrees'], result['dec_degrees']
             self.observing.publish(field_solution=result)
             offset = direction.separation(SkyCoord(measured[0]*u.deg, measured[1]*u.deg)).arcminute

@@ -666,7 +666,8 @@ class ImmediateObserving:
 
                 self.publish(phase='preparing', status='Checking site and mount', error=None, commanded_target=None,
                              observing_sequence=dict(slew='pending', centre='pending'),
-                             verified_field_target=None, field_solution=None, requested_filter=None, verified_filter=None)
+                             verified_field_target=None, field_solution=None, requested_filter=None, verified_filter=None,
+                             settings=None)
                 self.start(point_field)
                 return self.snapshot()
             if action == 'field_capture':

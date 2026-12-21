@@ -837,6 +837,9 @@ class Motion:
             if independent_observe and not stopping_tracking:
                 if not baseline['cansettracking'] or not request('canpark'):
                     raise AlpacaError('independent_pointing_requires_tracking_stop_and_park')
+                if (action in ('motion_pointing_prepare', 'motion_pointing_execute')
+                        and correction is None and baseline['tracking']):
+                    raise AlpacaError('Tracking is already active. Stop the controlling session and verify equipment before GoTo.')
             can_clear_park = direct or independent and action in ('motion_pointing_prepare','motion_pointing_tracking')
             if not stopping_tracking and baseline['atpark'] is not False and not can_clear_park:
                 raise AlpacaError('pointing_requires_logically_unparked_mount')

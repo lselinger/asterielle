@@ -589,7 +589,7 @@ function paint() {
   if (field && s.phase==='stopped') $('phase').textContent=s.stats?.accepted?'Field capture ended · saved integration':'Field capture ended · inspect exposure results';
   if (checkingLink && s.phase==='ready') $('phase').textContent='Checking telescope connection…';
   if (!recorded && !s.source && s.phase==='disconnected') $('phase').textContent=s.captures?.length ? 'Disconnected · previous images are available below' : 'Disconnected · connect to begin';
-  if(s.phase==='disconnected' && s.stow_evidence) $('phase').textContent=s.stow_evidence;
+  if(s.phase==='disconnected' && s.stow_evidence) $('phase').textContent='Last equipment release · '+s.stow_evidence;
   const settings = s.settings;
   const hasSettings = settings && ['preparing','acquiring','focusing','imaging','stopping','stopped'].includes(s.phase);
   $('session-settings').hidden = !hasSettings;

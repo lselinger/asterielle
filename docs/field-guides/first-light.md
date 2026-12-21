@@ -13,9 +13,13 @@ Use this playbook to qualify the reviewed Alpha.4 candidate on an actual observi
 
 ## Establish the sky field
 
-1. In **Mission Control**, open **Site & skyline**. Review the site, current Clear Horizon survey and Sky Dome. Use the conventional skyline for the first productive visit if it represents the placement. Schedule the wide-angle survey when useful structure is visible and conditions allow it.
+1. In **Mission Control**, open **Site & skyline** to review the site, current Clear Horizon survey and Sky Dome. For a conventional skyline use **Observing window → Local skyline · obstruction measurements**. Use measurements from the current placement. Schedule the wide-angle survey when useful structure is visible and conditions allow it.
 2. For optical qualification, record the actual site, instrument orientation, camera and calibration revision with the survey. Inspect original overlapping captures against outdoor direction references. Compare predicted and observed azimuth, elevation, roll, optical axes and section overlaps. Trace a gap or disjoint obstruction and compare the result with a target trajectory and SMART windows. Leave any unverified or invalidated region unknown.
 3. In **Observe** choose a fixed target within the existing safe pointing geometry. Confirm **The telescope is outdoors, level, facing north and clear to move at this location.** Use **Point at target** or **Image Now** as applicable to the existing independent workflow. Record each distinct result for GoTo, encoders, tracking, local stellar solve, measured centre, autofocus if selected, filter readback and exposure completion. Save one usable scientific integration and its originals early.
+
+If the stars do not verify the field, let Observe stop tracking. The profile's `recorded-sky/pointing/` directory retains the exposure and its `pointing-1.json` receipt, with a second receipt if a bounded correction was attempted. Save these together. Check alignment before retrying. A reported destination is a mount readback. A failed solve can reflect a large pointing error, insufficient stars or an unusable exposure. Consult the actual optical evidence before changing the physical setup.
+
+Close and release the native controller after it finishes moving, tracking and imaging. Alpaca can report Park or disconnected interfaces while the native app is tracking. Check Home, altitude, slewing and tracking independently before changing controllers. A previous release message in Observe is historical.
 
 ## Review a supervised programme
 

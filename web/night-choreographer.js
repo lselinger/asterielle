@@ -235,7 +235,8 @@ export function installChoreographer({context,csrf,handoff}) {
     goalsPanel.append(node('summary','Remaining objectives'));
     for(const row of programme.objectives){
       const remainder=row.remaining_seconds===null?'Remaining time unavailable':formatDuration(row.remaining_seconds)+' remaining';
-      const credit=row.accepted_seconds===null?'':(' · '+formatDuration(row.accepted_seconds)+' finalized Holodeck credit');
+      const credit=row.accepted_seconds===null?'':(' · '+formatDuration(row.accepted_seconds)+
+        ' finalized '+(programme.mode==='simulator'?'Holodeck':'physical')+' credit');
       const reason=!row.remaining_seconds?'':row.remaining_seconds<60?' · Below the whole-minute allocation minimum':
         !row.eligible_seconds?' · No compatible time in the selected windows':
         row.proposed_wall_seconds<row.remaining_seconds?' · Some work remains after the proposed allocations':'';

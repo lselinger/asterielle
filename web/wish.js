@@ -221,7 +221,8 @@ export function installWish({context, csrf, transfer}) {
         item.append(title,node('p',sub.join(' · '),'small'));
         if(Number.isFinite(row.remaining)){
           const progress=row.kind==='project'?
-            (row.accepted!==null?'Finalized Holodeck credit '+formatDuration(row.accepted):'Physical goal credit unqualified'):
+            (row.accepted!==null?'Finalized '+(data.mode==='simulator'?'Holodeck':'physical')+' credit '+formatDuration(row.accepted):
+              'Finalized project credit unavailable'):
             'Desired integration '+formatDuration(row.remaining)+' · no project tracking';
           item.append(node('p',row.kind==='project'?formatDuration(row.remaining)+' remaining · '+progress:progress,'small'));
         }
