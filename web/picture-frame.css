@@ -62,6 +62,7 @@
 .photographic-finish small,.photographic-finish>output{display:block;padding:.25rem .2rem}
 .photographic-adjustments{display:grid;gap:.3rem;margin:.4rem 0}
 .photographic-adjustments label{display:grid;grid-template-columns:minmax(0,1fr) minmax(3.25rem,1fr) 3rem;gap:.3rem;align-items:center;font-size:.82rem}
+.photographic-adjustments label[hidden]{display:none}
 .photographic-adjustments output{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
 .photographic-adjustments .photographic-edge-toggle{display:flex;gap:.4rem}
 .photographic-adjustments input[type=checkbox]{width:auto}

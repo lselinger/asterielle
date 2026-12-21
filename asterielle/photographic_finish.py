@@ -10,6 +10,7 @@ import numpy as np
 from .recorded_stack import common_display_region
 from . import stellar_finish as stellar
 from . import photographic_enhancement as enhancement
+from . import photographic_palette as palettes
 
 VERSION = 'photon-finish-3'
 CLASSIC_VERSION = 'photon-finish-2'
@@ -20,7 +21,7 @@ STRIPE = 128
 LUMA = stellar.LUMA
 BANDS = {
     'background': (-1., 1.), 'contrast': (.55, 1.6), 'warmth': (-1., 1.),
-    'saturation': (0., 1.65), 'highlights': (0., 1.), 'denoise': (0., .35), 'stars': (0., 1.), 'gradient': (0., 1.),
+    'saturation': (0., 1.65), 'highlights': (0., 1.), 'denoise': (0., .35), 'stars': (0., 1.), 'gradient': (0., 1.), 'palette_balance': (-1., 1.),
 }
 
 
@@ -36,6 +37,8 @@ class Settings:
     clean_edges: bool = True
     look: str = 'adaptive'
     gradient: float = .72
+    palette: str = 'natural'
+    palette_balance: float = 0.
 
     @classmethod
     def parse(cls, value):
@@ -48,11 +51,17 @@ class Settings:
             elif name == 'look':
                 if item not in ('adaptive', 'classic'):
                     raise ValueError('Choose a supported photographic finish.')
+            elif name == 'palette':
+                if item not in palettes.PALETTES:
+                    raise ValueError('Choose a supported photographic palette.')
             else:
                 low, high = BANDS[name]
                 if type(item) not in (int, float) or not low <= item <= high:
                     raise ValueError('A finishing adjustment is out of range.')
-        return cls(**value)
+        settings = cls(**value)
+        if settings.look == 'classic' and settings.palette != 'natural':
+            raise ValueError('Artistic palettes require Automatic finishing.')
+        return settings
 
 
 def version(settings):
@@ -119,6 +128,7 @@ class Raster:
     def __init__(self, hdus, check=lambda: None):
         header = hdus[0].header
         self.count = header.get('NCOMBINE')
+        self.palette_availability = palettes.eligibility(header)
         shape = hdus[0].shape
         if (len(shape) != 3 or shape[0] != 3 or min(shape[1:]) < 64 or max(shape[1:]) > 4096
                 or shape[1]*shape[2] > MAX_PIXELS or header.get('BITPIX') != -32
@@ -208,6 +218,9 @@ class Prepared:
     corrected_floor: np.ndarray | None = None
     corrected_white: float | None = None
     native_noise: float | None = None
+    palette_availability: str = 'requires-lp'
+    palette_exposures: int = 0
+    palette_mix: palettes.Mix | None = None
 
 
 def reduced_stripes(raster, box, noise, check, **sampling):
@@ -258,7 +271,8 @@ def prepare(raster, clean_edges, check=lambda: None, *, adaptive=True):
     _, detail, _ = reduced(raster, box, sensor_noise, check, measured=(rgb, valid), adaptive=True)
     return Prepared(box, floor, white, noise, rgb, valid, detail, tilt=tilt,
                     corrected_floor=corrected_floor, corrected_white=corrected_white,
-                    native_noise=sensor_noise)
+                    native_noise=sensor_noise, palette_availability=raster.palette_availability,
+                    palette_exposures=raster.count)
 
 def prepare_stars(raster, prepared, check=lambda: None):
     x0, y0, x1, y1 = prepared.box
@@ -268,6 +282,21 @@ def prepare_stars(raster, prepared, check=lambda: None):
         component = stellar.component(pixels, valid, model.stripes[top//STRIPE], top)
         reduced.append(area_average(component, valid, size, support))
     return PreparedStars(model, np.concatenate(reduced))
+
+
+def prepare_palette(prepared, check=lambda: None):
+    if prepared.palette_availability != 'available':
+        raise ValueError('Artistic palettes need a saved integration with recorded LP filter provenance.')
+    check()
+    rgb, floor = prepared.rgb, prepared.floor
+    if prepared.tilt.reason == 'bounded-tilt':
+        amount = Settings.gradient
+        rgb = rgb - amount * prepared.tilt.offset(0, rgb.shape[:2], rgb.shape[:2])
+        floor = floor + amount * (prepared.corrected_floor - floor)
+    mix = palettes.estimate(rgb - floor, prepared.valid, prepared.noise,
+                            prepared.native_noise, prepared.palette_exposures)
+    check()
+    prepared.palette_mix = mix
 
 
 def apply_finish(prepared, rgb, valid, component, detail, settings, top, shape):
@@ -285,6 +314,11 @@ def apply_finish(prepared, rgb, valid, component, detail, settings, top, shape):
         signal = signal - amount * prepared.tilt.offset(top, rgb.shape[:2], shape)
         floor = floor + amount * (prepared.corrected_floor - floor)
         white = white + amount * (prepared.corrected_white - white)
+    if settings.palette != 'natural':
+        if prepared.palette_mix is None:
+            raise ValueError('The artistic palette source has not been prepared.')
+        return enhancement.render(signal, valid, floor, white, prepared.noise, settings,
+                                  palette=(prepared.palette_mix, top, shape))
     return enhancement.render(signal, valid, floor, white, prepared.noise, settings)
 
 

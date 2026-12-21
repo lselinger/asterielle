@@ -7,6 +7,7 @@ import cv2
 import numpy as np
 
 from .stellar_finish import LUMA
+from . import photographic_palette as palettes
 
 
 @dataclass(frozen=True)
@@ -128,7 +129,7 @@ def texture(rgb, valid, noise):
     residual *= (gentle * support)[..., None]
     return residual
 
-def render(signal, valid, floor, white, noise, settings):
+def render(signal, valid, floor, white, noise, settings, *, palette=None):
     """Smooth toe, protected highlights and signal-dependent chroma restraint."""
     balance = np.array((1. + .17 * settings.warmth, 1., 1. - .17 * settings.warmth), np.float32)
     rgb = signal - floor
@@ -155,6 +156,8 @@ def render(signal, valid, floor, white, noise, settings):
     gain = settings.saturation * low * high * value
     denom = np.maximum(signal_strength, 4.5 * noise + .019 * exposure)
     rgb *= (gain / denom)[..., None]
+    if palette is not None:
+        palettes.recolour(rgb, value, settings, *palette)
     red, green, blue = np.moveaxis(rgb, -1, 0)
     upper, lower = np.maximum(red, green), np.minimum(red, green)
     np.maximum(upper, blue, out=upper)

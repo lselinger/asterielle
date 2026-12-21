@@ -92,8 +92,8 @@ class FinishTests(TestCase):
         color[:,coverage==0]=np.nan
         return color,coverage
 
-    def write_fits(self,duplicate=False):
-        hdr=fits.Header(dict(NCOMBINE=12,CTYPE3='RGB'))
+    def write_fits(self,duplicate=False,**provenance):
+        hdr=fits.Header(dict(NCOMBINE=12,CTYPE3='RGB',**provenance))
         masks=[fits.ImageHDU(self.coverage,name='COVERAGE')]
         if duplicate:masks.append(fits.ImageHDU(self.coverage,name='Coverage'))
         fits.HDUList([fits.PrimaryHDU(self.color,hdr),*masks]).writeto(self.fits_path,overwrite=True)
@@ -162,6 +162,88 @@ class FinishTests(TestCase):
         recipe=json.loads(data[6:4+int.from_bytes(data[4:6], 'big')])
         self.assertEqual(recipe['enhancement']['denoise'],'bounded-local-luminance-and-chroma')
         self.assertEqual(recipe['parameters']['look'], 'adaptive')
+
+    def test_artistic_palettes_share_cached_rgb_estimates_and_preserve_natural(self):
+        y,x=np.mgrid[:160,:128]
+        self.color[0]+=np.float32(260*np.exp(-((x-47)**2+(y-64)**2)/330))
+        self.color[1]+=np.float32(165*np.exp(-((x-81)**2+(y-105)**2)/260))
+        self.color[2]+=np.float32(230*np.exp(-((x-81)**2+(y-105)**2)/260))
+        self.write_fits(ORIGSRC='ARCHIVED',FILTER='LP')
+        before=hashlib.sha256(self.fits_path.read_bytes()).digest()
+
+        def run(action='preview', revision=None, **settings):
+            handler=self.request(action,settings,revision)
+            finish_http.post(handler)
+            self.assertEqual(handler.response[0],200,handler.response[1])
+            return handler
+
+        with mock.patch.object(finish,'prepare_palette',wraps=finish.prepare_palette) as prepare:
+            original=run()
+            self.assertEqual(prepare.call_count,0)
+            self.assertEqual(original.response_headers['X-Asterielle-Palette-Availability'],'available')
+            hoo=run(palette='hoo')
+            sho=run(palette='sho',palette_balance=.35)
+            self.assertEqual(prepare.call_count,1)
+            self.assertEqual(sho.response_headers['X-Asterielle-Palette-State'],'artistic')
+            self.assertNotEqual(hoo.response[1],original.response[1])
+            self.assertNotEqual(sho.response[1],hoo.response[1])
+            self.assertNotEqual(sho.response[1],run(palette='sho',palette_balance=-.35).response[1])
+            self.assertEqual(run(palette='natural').response[1],original.response[1])
+            data=run('export',sho.response_headers['X-Asterielle-Finish-Revision'],
+                     palette='sho',palette_balance=.35).response[1]
+            self.assertEqual(prepare.call_count,1)
+            recipe=json.loads(data[6:4+int.from_bytes(data[4:6],'big')])
+            self.assertEqual(recipe['palette_processing']['version'],finish.palettes.VERSION)
+            self.assertEqual(recipe['palette_processing']['recorded_filter'],'LP')
+            self.assertEqual(recipe['palette_processing']['cool_emphasis'],.35)
+            self.assertEqual(sho.response[1],data[:2]+data[4+int.from_bytes(data[4:6],'big'):])
+        self.assertEqual(hashlib.sha256(self.fits_path.read_bytes()).digest(),before)
+        prepared=finish_http.CACHED[1]
+        a=finish.preview(prepared,finish.Settings())
+        b=finish.preview(prepared,finish.Settings(palette='sho'))
+        self.assertLessEqual(np.max(np.abs(a@finish.LUMA-b@finish.LUMA)),1.0001)
+
+    def test_palette_requires_recorded_lp_and_weak_signal_falls_back(self):
+        for source,filter_,state in [('ARCHIVED','IRCUT','requires-lp'),
+                                     ('SYNTHETIC','LP','unverified-source')]:
+            finish_http.CACHED=None
+            self.write_fits(ORIGSRC=source,FILTER=filter_)
+            original=self.request()
+            finish_http.post(original)
+            self.assertEqual(original.response_headers['X-Asterielle-Palette-Availability'],state)
+            invalid=self.request(settings={'palette':'hoo'})
+            finish_http.post(invalid)
+            self.assertEqual(invalid.response[0],422)
+
+        self.coverage[self.coverage>0]=1
+        self.write_fits(ORIGSRC='ARCHIVED',FILTER='LP')
+        finish_http.CACHED=None
+        sky=finish.palettes.estimate(np.zeros((64,64,3),np.float32),np.ones((64,64),bool),
+                                     1.,1.,10)
+        self.assertEqual(sky.status,'insufficient-colour')
+        with fits.open(self.fits_path,mode='update') as hdus:
+            hdus[0].header['NCOMBINE']=1
+        original=self.request()
+        weak=self.request(settings={'palette':'sho'})
+        finish_http.post(original)
+        finish_http.post(weak)
+        self.assertEqual(weak.response[0],200)
+        self.assertEqual(weak.response_headers['X-Asterielle-Palette-State'],'insufficient-colour')
+        self.assertEqual(weak.response[1],original.response[1])
+
+    def test_artistic_settings_validate_and_native_sampling_is_stripe_consistent(self):
+        for invalid in ({'palette':'sii'}, {'look':'classic','palette':'hoo'}, {'palette_balance':1.1}):
+            with self.assertRaises(ValueError):
+                finish.Settings.parse(invalid)
+        rng=np.random.default_rng(124)
+        planes=rng.random((71,62,2),dtype=np.float32)
+        shape=(217,181)
+        sample=finish.palettes._sample
+        whole=sample(planes,0,shape,shape)
+        cut=97
+        strips=np.concatenate([sample(planes,0,(cut,shape[1]),shape),
+                               sample(planes,cut,(shape[0]-cut,shape[1]),shape)])
+        np.testing.assert_allclose(whole,strips,atol=.04,rtol=0)
 
     def test_full_extent_masks_and_stellar_recombination(self):
         with fits.open(self.fits_path,do_not_scale_image_data=True) as hdus:
