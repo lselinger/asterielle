@@ -87,6 +87,8 @@ The supported telescope path uses the owner-enabled onboard Alpaca service. Alph
 
 ## Learn and contribute
 
+**Development is under feature lock.** See the [qualification roadmap](https://github.com/lselinger/asterielle/blob/develop/docs/roadmap.md) and [engineering workflow](https://github.com/lselinger/asterielle/blob/develop/CONTRIBUTING.md). The development branch includes unqualified work. Use the [published prereleases](https://github.com/lselinger/asterielle/releases) for release snapshots.
+
 The [Knowledge Base](docs/index.md) is the authoritative collection of observer guides, photographic workflows and field preparation. It is available with the source documentation for offline reading. The [GitHub Wiki](https://github.com/lselinger/asterielle/wiki) is a controlled derivative of the versioned guides and may describe an earlier release.
 
 Asterielle began under the working name OpenSeestar and is independent of the telescope manufacturer. Created and maintained by **Lonny Selinger**. Asterielle is pronounced approximately “uh-STAIR-ee-ul.”

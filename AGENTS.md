@@ -1,0 +1,13 @@
+# Asterielle development instructions
+
+**Feature lock effective 2026-12-21. Only an explicit decision by the human maintainer lifts it.** It remains in force through candidate review, qualification and prerelease preparation. Do not remove existing features.
+
+Before work, read [the stabilization roadmap](docs/roadmap.md), [the contributor workflow](CONTRIBUTING.md), and the current issue and comments. GitHub Issues are authoritative for actionable work. Include issue numbers in assignments, consequential commits, pull requests and assurance reports. Record new ideas under deferred issues without implementing them.
+
+- Work on physical acquisition, ownership, safety, pointing, tracking, focus, exposure and integration reliability. Correct defects in existing workflows, usability, practical performance and regressions. Qualification, independent assurance and accurate documentation remain in scope.
+- Defer new observing, photographic or automation capabilities, additional devices, photographic sky textures, narrative histories, lifetime statistics, cosmetic work and unrelated architecture changes. A repair to an existing workflow is allowed.
+- Start from a verified signed revision in isolation. Preserve user changes, published snapshots, tags, original data and qualification evidence. Keep the application independent of external telescope or processing clients. No production switch, push, publication or history rewrite without matching authorization.
+- Sign commits and annotated release tags with the established SSH identity. Check the actual agent and verify signatures, ancestry and reviewed trees. Stop on a signing or verification failure.
+- Use fixtures and loopback peers for regressions. Separate simulation, archived photons, bench readbacks and measured sky evidence. Never present generated data as observations. Use deterministic, reproducible imaging and preserve original exposures, including rejected ones. Apply the [filesystem lifecycle policy](docs/reference/filesystem-lifecycle.md).
+- Hardware work needs current authorization. Begin read-only and verify identity, setup, readiness, exclusive control, physical pose, activity and the stop path. Respect firmware protections, operating limits, actual clearance and solar safety. Stop and reconcile ambiguous outcomes. Never adopt another controller's connection or blindly retry a state-changing command.
+- Keep practical qualification distinct from implementation. Report failures, evidence, skipped tests and residual limits against the issue. An agent's assessment is a technical report. Only an actual GitHub review by a different account can be represented as separate account approval.
