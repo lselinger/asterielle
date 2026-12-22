@@ -30,14 +30,15 @@ function transition(prior,next,estimates) {
   return {target_ms:target?estimates.target*MIN:0,filter_ms:filter?estimates.filter*MIN:0};
 }
 
-function build(assessment,selectedNights,estimates) {
+function build(assessment,selectedNights,estimates,prepared) {
   const observing= parse(assessment.observing_at);
   if(!Number.isFinite(observing)||!selectedNights.length||
     !Object.values(estimates).every(time=>Number.isInteger(time)&&time>=0&&time<=20))
     throw Error('Choose at least one evening and overhead estimates from 0 to 20 whole minutes.');
   const nights=assessment.nights.filter((_,i)=>selectedNights.includes(i)).map(night=>{
     const start=parse(night.start),end=parse(night.end);
-    return {...night,start,end,available_start:Math.max(observing,start)+estimates.setup*MIN,
+    const setup_ms=prepared?.night===night.window.date?0:estimates.setup*MIN;
+    return {...night,start,end,setup_ms,available_start:Math.max(observing,start)+setup_ms,
       available_end:end-estimates.finish*MIN,visits:[]};
   });
   const groups=new Map();
@@ -82,8 +83,8 @@ function build(assessment,selectedNights,estimates) {
   return {nights,groups,jobs};
 }
 
-function scoring(estimates) {
-  const gap=(a,b)=>Object.values(transition(a,b,estimates)).reduce((sum,v)=>sum+v,0);
+function scoring(estimates,prepared) {
+  const gap=(a,b)=>Object.values(transition(a??prepared,b,estimates)).reduce((sum,v)=>sum+v,0);
   return {gap,wall:(job,left)=>acquisitionWall(left,job.cadence,MIN),
   spent:(job,wall,left)=>Math.min(left,acquisitionCapacity(wall,job.cadence)),
   longest:(job,cursor,budget)=>Math.min(budget,floor(Math.max(
@@ -110,7 +111,7 @@ function scoring(estimates) {
   }};
 }
 
-function validate(blocks,jobs,policy) {
+function validate(blocks,jobs,policy,startFloor) {
   const seen=new Set(), usage=new Map(), canonical=new Map(jobs.map(job=>[job.id,job]));
   for(const [index,{job,start,end}] of blocks.entries()){
     const previous=usage.get(job.group)??0;
@@ -119,7 +120,7 @@ function validate(blocks,jobs,policy) {
     if(canonical.get(job.id)!==job||seen.has(job.id)||!Number.isSafeInteger(start)||
        !Number.isSafeInteger(end)||end-start<job.minimum||credit<=0||used>job.budget||
        !job.windows.some(([a,b])=>a<=start&&end<=b)||
-       (index&&start<blocks[index-1].end+policy.gap(blocks[index-1].job,job)))
+       start<(blocks[index-1]?.end??startFloor)+policy.gap(blocks[index-1]?.job,job))
       throw Error('SMART returned an allocation outside a programme constraint.');
     seen.add(job.id);usage.set(job.group,used);
   }
@@ -140,16 +141,17 @@ function explainGaps(night,jobs,visits) {
   return alternatives;
 }
 
-export function optimizeProgramme(assessment,selectedNights,estimates) {
-  const {nights,groups,jobs}=build(assessment,selectedNights,estimates);
-  const policy=scoring(estimates);
-  const result=solveIntervals(jobs,nights[0]?.start??0,false,policy);
-  const usage=validate(result.blocks,jobs,policy);
+export function optimizeProgramme(assessment,selectedNights,estimates,prepared=null) {
+  const {nights,groups,jobs}=build(assessment,selectedNights,estimates,prepared);
+  const policy=scoring(estimates,prepared);
+  const startFloor=Math.max(nights[0]?.start??0,parse(assessment.observing_at));
+  const result=solveIntervals(jobs,startFloor,false,policy);
+  const usage=validate(result.blocks,jobs,policy,startFloor);
   const wallUsage=new Map(), assigned=new Map();
   const nightMap=new Map(nights.map(night=>[night.window.date,night]));
   for(const [index,{job,start,end}] of result.blocks.entries()){
     const prior=result.blocks[index-1], next=result.blocks[index+1], row=job.row;
-    const budget=transition(prior?.job,job,estimates);
+    const budget=transition(prior?.job??prepared,job,estimates);
     const cost=Object.values(budget).reduce((sum,v)=>sum+v,0);
     const night=nightMap.get(job.night);
     const [min,max]=job.windows[0];
@@ -158,7 +160,7 @@ export function optimizeProgramme(assessment,selectedNights,estimates) {
     const integration=policy.spent(job,end-start,job.budget-used);
     assigned.set(job.group,used+integration);
     wallUsage.set(job.group,(wallUsage.get(job.group)??0)+end-start);
-    const earliest=Math.max(min,prior?.job.night===job.night?prior.end+cost:min);
+    const earliest=Math.max(min,prior?.job.night===job.night?prior.end+cost:night.available_start+cost);
     const nextGap=next?.job.night===job.night?policy.gap(job,next.job):0;
     const latest=Math.min(max,next?.job.night===job.night?next.start-nextGap:max)-(end-start);
     night.visits.push({id:job.id,objective:job.group,name:row.name,target:row.target,centre:row.centre,
@@ -167,7 +169,7 @@ export function optimizeProgramme(assessment,selectedNights,estimates) {
       composition_digest:row.composition_digest??null,panel:row.panel??null,mode:assessment.mode,
       start_utc:utc(start),end_utc:utc(end),earliest_start_utc:utc(earliest),latest_start_utc:utc(latest),
       eligible_start_utc:utc(min),eligible_end_utc:utc(max),
-      preparation_start_utc:utc(start-cost-(first?estimates.setup*MIN:0)),
+      preparation_start_utc:utc(start-cost-(first?night.setup_ms:0)),
       transition:{...budget,estimate:true},filter:row.filter,seconds:row.seconds,weather:job.weather,
       clearance:row.clearance,scarce:job.scarce,remaining_seconds_at_review:row.remaining,
       wall_seconds:(end-start)/1000,expected_integration_seconds:null,

@@ -89,6 +89,28 @@ export function testNightProgramme(){
       differences.reasons.includes('Weather forecast changed'),'explain proposal changes');
     assert(bytes===JSON.stringify(before),'reviewed programme untouched');
   });
+  test('only the prepared night uses the measured starting target and filter',()=>{
+    const date='2026-12-16';
+    const prepared={night:date,target:'A',group:'A',filter:'ircut'};
+    const estimates={setup:2,finish:2,target:1,filter:1};
+    for(const [target,filter,gap] of [['A','ircut',0],['A','lp',1],['B','ircut',1],['B','lp',2]]){
+      const a=objective(target,0,[[3,7]],{filter,remaining:60});
+      const b={...objective(target,1440,[[0,4]],{filter,remaining:120}),id:'Following'};
+      const input={...assessment(night(date,0,[a]),night('2026-12-17',1440,[b])),
+        observing_at:at(3)};
+      const build=continuation=>optimizeProgramme(input,[0,1],estimates,continuation);
+      const first=build(prepared).nights[0].visits[0];
+      const cold=build(null).nights[0].visits[0];
+      assert(first.start_utc===at(3+gap)&&first.earliest_start_utc===first.start_utc&&
+        first.preparation_start_utc===at(3),'first transition only once');
+      assert(first.transition.target_ms===(target==='A'?0:M)&&
+        first.transition.filter_ms===(filter==='ircut'?0:M),'transition labels match the first visit');
+      assert(cold.start_utc===at(5)&&cold.preparation_start_utc===at(3),'cold start reserves full setup');
+      const later=build(prepared).nights[1];
+      assert(later.visits[0].start_utc===at(1442)&&later.finalization_ms===2*M,
+        'another night still pays setup and finalization');
+    }
+  });
   test('optional evenings and fractional balances preserve conservative limits',()=>{
     const a=objective('A',0,[[2,59]],{remaining:50});
     const b=objective('B',1440,[[2,59]],{remaining:300});

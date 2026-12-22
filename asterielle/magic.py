@@ -250,6 +250,51 @@ class Magic:
             raise wish.Changed('Holodeck is no longer the selected operating mode.')
         return context['simulator_telemetry']
 
+    def prepared_visit(self, run):
+        """Use the last reconciled visit and current owned equipment for planning only."""
+        last = next((row for row in reversed(run['records']) if row.get('session')), None)
+        if (not last or not last.get('night') or last['outcome'] not in
+                ('completed', 'stopped', 'no accepted exposures') or run['cleanup']):
+            return None
+        physical = run['kind']=='physical'
+        with self.observe.lock:
+            adapter = self.observe.adapter
+            state = self.observe.state
+            if (not self.lease or self.observe.magic_owner is not self.owner or not adapter
+                    or self.observe.worker and self.observe.worker.is_alive()
+                    or state.get('id')!=last['session'] or state.get('phase')!='stopped' or state.get('error')
+                    or state.get('source')!=('alpaca' if physical else 'simulator')):
+                return None
+            target = (state.get('observing_target') or {}).get('id')
+            pose = dict(state.get('encoder_report') or {})
+            band = state.get('verified_filter')
+        if physical:
+            from .project_history import normalize_band
+
+            try:
+                age = clock()-instant(pose.get('read_at'))
+            except ValueError:
+                return None
+            # Use the same freshness window as the owned interface readbacks.
+            if (adapter.key!=run['programme']['profile'] or not timedelta(0)<=age<timedelta(seconds=30)
+                    or pose.get('atpark') is not False or adapter.arm_readback(pose)!='away'
+                    or adapter.link_state(mount=True)!='verified' or adapter.link_state()!='verified'
+                    or adapter.unsafe()):
+                return None
+            band = normalize_band(band or '')
+        else:
+            from .holodeck_observing import observing_filter_key
+
+            report = self.sim_report()
+            if (report.get('connected') is not True or report.get('arm')!='deployed'
+                    or (report.get('encoder') or {}).get('slewing') is not False
+                    or report.get('camera_state')!='Idle'):
+                return None
+            band = observing_filter_key(report.get('filter') or '')
+        if not target or band not in ('ircut', 'lp'):
+            return None
+        return dict(night=last['night'], target=target, filter=band, group=last['objective'])
+
     def check_authority(self, run, *, environmental=True):
         if run['kind']=='recorded':
             if self.observe.telescope.operating_context()['mode']!='live':

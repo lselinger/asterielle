@@ -70,7 +70,7 @@ def programme(handler, source, kind, autofocus, calculate):
     return dict(result, **physical)
 
 
-def checked_programme(request, exported, state, nights, kind, autofocus, *, allow_empty=False):
+def checked_programme(request, exported, state, nights, kind, autofocus, *, allow_empty=False, prepared=None):
     basis = state[-1]
     checked = {n['window']['date']:n for n in nights}
     bands = exported.get('nights')
@@ -91,7 +91,9 @@ def checked_programme(request, exported, state, nights, kind, autofocus, *, allo
             raise ValueError('The programme night does not match the reviewed site and observing window.')
         eligible = {entry['id']:entry for entry in authoritative['rows'] if not entry['problem']}
         required(type(night['visits']) is list and len(night['visits'])<=96, 'Too many visits in the programme.')
-        floor = instant(authoritative['start'])+timedelta(minutes=estimates['setup'])
+        continuation = prepared if prepared and prepared['night']==key else None
+        floor = (instant(continuation['at']) if continuation else
+                 instant(authoritative['start'])+timedelta(minutes=estimates['setup']))
         ceiling = instant(authoritative['end'])-timedelta(minutes=estimates['finish'])
         prior = None
         for value in night['visits']:
@@ -124,6 +126,10 @@ def checked_programme(request, exported, state, nights, kind, autofocus, *, allo
                                   and prior['objective']!=row['id'])
                 gap = timedelta(minutes=estimates['target']*target_changed+estimates['filter']*filter_changed)
                 required(start>=instant(prior['end'])+gap, 'The programme lacks its estimated transition time.')
+            elif continuation:
+                gap = timedelta(minutes=(estimates['target']*(continuation['target']!=row['target'])
+                                         +estimates['filter']*(continuation['filter']!=row['filter'])))
+                required(start>=floor+gap, 'The programme lacks its estimated first transition time.')
             previous = used.get(row['id'], 0)
             if kind=='physical':
                 from .acquisition_budget import integration_capacity, wall_budget
