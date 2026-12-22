@@ -375,7 +375,8 @@ class Projects:
             return result
 
     def prepare(self, db, key, value, *, programme=False):
-        exact(value, 'project version generation plan rows mode')
+        fields = 'project version generation plan rows mode'
+        exact(value, fields + ' nominal_review' if not programme and 'nominal_review' in value else fields)
         project = self.project(db, uuid(value['project']))
         self.assert_version(project, value, True)
         require(not project['archived'] and project['mode'] == value['mode'],
@@ -385,12 +386,24 @@ class Projects:
         self.geometry(doc['root'], doc['digest'])
         goals = {g['id']:g for g in doc['goals']}
         totals = self.totals(db, project['id'])
+        if 'nominal_review' in value:
+            reviewed = value['nominal_review']
+            require(project['mode']=='physical' and type(reviewed) is dict and len(reviewed)<=len(goals))
+            current = self.nominal_totals(db, project['id'])
+            if any(goal not in goals or type(seconds) is not int or
+                   seconds!=totals.get(goal,0)+current.get(goal,0) for goal,seconds in reviewed.items()):
+                raise Conflict('Nominal project progress changed. Reopen Continue project and review the estimate.')
         used, visits = {}, []
         require(type(value['rows']) is list and 1 <= len(value['rows']) <= 100, 'Choose up to 100 visits.')
         db.execute('INSERT INTO project_batches VALUES (?,?,?,?,?,0)',
                    (key, project['id'], plan, project['version'], project['generation']))
         for row in value['rows']:
-            exact(row, 'goal minutes excess entry wall_budget' if programme else 'goal minutes excess')
+            fields = 'goal minutes excess'
+            if programme:
+                fields += ' entry wall_budget'
+                if 'integration_goal_seconds' in row:
+                    fields += ' integration_goal_seconds'
+            exact(row, fields)
             goal_id = uuid(row['goal'])
             require(goal_id in goals and (programme or goal_id not in used))
             goal = goals[goal_id]
@@ -401,11 +414,15 @@ class Projects:
                 from .acquisition_budget import integration_capacity, wall_budget
                 sub = goal['seconds']
                 available = (remaining//sub)*sub
-                amount = min(available, integration_capacity(minutes*60, sub))
+                capacity = min(available, integration_capacity(minutes*60, sub))
+                amount = row.get('integration_goal_seconds', capacity)
+                require(type(amount) is int and 0<amount<=capacity and amount%sub==0,
+                        'The reviewed integration goal does not fit this visit or remaining objective.')
                 require(row['wall_budget'] is True and project['mode']=='physical' and
                         amount>0 and minutes*60<=wall_budget(available, sub),
                         'Review the physical objective and its estimated frame cadence.')
             else:
+                require('integration_goal_seconds' not in row)
                 amount = minutes*60
                 require(type(row['excess']) is bool and remaining>0 and
                         (amount<=remaining or not programme and remaining<60 and minutes==1 and row['excess']),
@@ -416,6 +433,8 @@ class Projects:
                          capture=dict(filter=goal['filter'], seconds=goal['seconds']))
             if wall_budgeted:
                 visit['wall_budget'] = True
+                if 'integration_goal_seconds' in row:
+                    visit['integration_goal_seconds'] = amount
             binding = dict(goal=goal_id, field=goal['centre'], filter=goal['filter'], seconds=goal['seconds'],
                            digest=doc['digest'], root=doc['root'], visit=visit, panel=goal['panel'])
             db.execute('INSERT INTO project_links VALUES (?,?,?,?,?)', (plan,entry,'',key,encoded(binding)))
@@ -445,6 +464,8 @@ class Projects:
                 entries.add(entry)
                 rows.append(dict(goal=row['goal'], minutes=visit['duration_minutes'], excess=False, entry=entry,
                                  wall_budget=visit.get('wall_budget', False)))
+                if 'integration_goal_seconds' in visit:
+                    rows[-1]['integration_goal_seconds'] = visit['integration_goal_seconds']
                 expected.append(visit)
             revision = {k:group[k] for k in ('version', 'generation')}
             batch = self.prepare(db, uuid4().hex,
@@ -762,6 +783,8 @@ class Projects:
                 if (nominal is not None and current['status']!='final'
                         and self.unclaimed_physical_sessions(db, 1)):
                     return
+                if current['digest'] is not None and (nominal is None or current['digest']!=nominal[0]):
+                    nominal = None
                 self.index_nominal(db, session, nominal)
             if current['status']=='review':
                 db.execute('UPDATE project_sessions SET checked=? WHERE id=?', (time_ns(),session))
@@ -799,6 +822,22 @@ class Projects:
             db.execute('UPDATE project_sessions SET digest=?,credit=?,document=?,status=?,checked=? WHERE id=?',
                        (signature,seconds,encoded(details),status,time_ns(),session))
             db.execute('UPDATE projects SET generation=generation+1 WHERE id=?',(row['project'],))
+
+    def recover_pending_physical(self, project):
+        # Rebuild the derived balance if publication survived but the
+        # coordinator did not get to index it. Keep normal reads bounded.
+        key = uuid(project)
+        if self.physical_root is None:
+            return
+        with self.db() as db:
+            sessions = db.execute(
+                'SELECT s.id FROM project_sessions s JOIN projects p ON p.id=s.project '
+                "WHERE s.project=? AND p.mode='physical' AND s.status='pending' ORDER BY s.checked,s.id LIMIT 12",
+                (key,)).fetchall() if db else ()
+        for (session,) in sessions:
+            # index() advances the check position for an unfinished receipt.
+            # Older missing publications cannot starve later finalized ones.
+            self.index(session)
 
     def recover(self, project):
         with self.db() as db:

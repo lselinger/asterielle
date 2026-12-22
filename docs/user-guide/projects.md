@@ -26,4 +26,6 @@ Separate panel and filter goals make a multi-night intention easier to resume. H
 
 Projects shows nominal accepted integration alongside device-verified integration. Nominal time uses the requested durations of unique accepted originals from a finalized visit with matching field, panel and filter evidence. In **Continue project**, choose **Use nominal estimate** to prefill a request for the remaining time, or leave the objective out of this plan when nominal time meets it. Review the whole-minute request and add the selected visits before using SMART.
 
+Projects can report eligible nominal progress from a finalized visit even when MAGIC holds for missing timing. Use **Refresh progress** to recheck retained evidence. If the nominal balance changes while reviewing a request, reopen **Continue project** and review the current estimate.
+
 MAGIC and automatic continuation still require verified evidence. Missing device exposure duration or start time supplies zero verified project credit. Previously saved visits without sufficient retained attribution evidence may have no nominal project progress. Observe and Sessions & Images show nominal time for identifiable accepted Camera 0 originals in the session, including sessions without a project.

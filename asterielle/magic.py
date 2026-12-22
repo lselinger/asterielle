@@ -379,7 +379,7 @@ class Magic:
             visit = dict(id=row['id'], target_id=row['target'], duration_minutes=row['budget_seconds']//60,
                          notes='', assignment=None, capture=capture)
             if 'integration_budget_seconds' in row:
-                visit['wall_budget'] = True
+                visit.update(wall_budget=True,integration_goal_seconds=row['integration_budget_seconds'])
             group['rows'].append(dict(goal=row['goal'],visit=visit))
         if groups:
             self.projects.mutate('bind-programme',run.get('binding_request',run['id']),
@@ -442,6 +442,11 @@ class Magic:
                 if physical:
                     from .physical_visit import accepted_exposures
                     try:
+                        if row['project'] and report.get('plan_visit')==expected:
+                            # Index finalized evidence even when the original
+                            # cannot establish measured timing. The decision
+                            # below still requires a verified receipt.
+                            self.projects.index(active['session'])
                         credit, evidence, exposures = accepted_exposures(folder, report, expected)
                         from .projects import digest
                         signature = digest([sha256(data).hexdigest(), evidence])
@@ -452,7 +457,7 @@ class Magic:
                                               reason='Could not claim physical exposure samples and shutter intervals. Review the retained evidence.')
                                 self.update(records=[*run['records'],record],cursor=run['cursor']+1,current=None)
                                 return
-                    except (OSError, ValueError, KeyError, TypeError):
+                    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
                         record.update(outcome='unverified physical evidence', accepted=stats['accepted'],
                                       rejected=stats.get('rejected',0),
                                       reason='Originals retained. Verified device timing, filter and field evidence are required for credit.')
@@ -462,7 +467,8 @@ class Magic:
                         credit!=stats['accepted']*row['capture']['seconds']):
                     raise ValueError('Mismatched synthetic visit evidence.')
                 if row['project']:
-                    self.projects.index(active['session'])
+                    if not physical:
+                        self.projects.index(active['session'])
                     with self.projects.db() as db:
                         session = db.execute('SELECT status,credit,document,digest FROM project_sessions WHERE id=? AND project=? AND goal=?',
                                              (active['session'],row['project'],row['goal'])).fetchone() if db else None

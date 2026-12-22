@@ -230,6 +230,15 @@ class ProjectTests(TestCase):
         with self.assertRaisesRegex(ValueError,'estimated frame cadence'):
             self.write('bind-programme',too_long)
         self.assertEqual(self.write('bind-programme',payload)['linked'], [visit['id']])
+        explicit = deepcopy(payload)
+        transferred = explicit['groups'][0]['rows'][0]['visit']
+        transferred.update(id=str(uuid4()),duration_minutes=2,integration_goal_seconds=60)
+        self.assertEqual(self.write('bind-programme',explicit)['linked'], [transferred['id']])
+        invalid = deepcopy(explicit)
+        bad = invalid['groups'][0]['rows'][0]['visit']
+        bad.update(id=str(uuid4()),integration_goal_seconds=80)
+        with self.assertRaisesRegex(ValueError,'integration goal does not fit'):
+            self.write('bind-programme',invalid)
         self.assertEqual(self.detail(project)['goals'][0]['remaining'],120)
 
     def test_nominal_withdrawal_and_restart_keep_the_original_reserved(self):
@@ -250,6 +259,63 @@ class ProjectTests(TestCase):
         self.projects.index(duplicate)
         self.assertEqual(self.detail(project)['goals'][0]['nominal'], 0)
         self.assertEqual(path.read_bytes(), original)
+
+    def test_restart_recovers_pending_receipt_and_checks_current_manual_estimate(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        _, path, _ = self.physical_visit_fixture(project, timed=False)
+        self.assertEqual(self.detail(project)['goals'][0]['nominal'],0)
+        self.projects = self.reopen_physical()
+        self.projects.recover_pending_physical(project)
+        detail = self.detail(project)
+        goal = detail['goals'][0]
+        self.assertEqual((goal['nominal'],goal['physical'],goal['remaining']), (10,0,120))
+        request = dict(project=project, mode='physical', plan=self.plan, version=detail['version'],
+                       generation=detail['generation'], rows=[dict(goal=goal['id'],minutes=1,excess=False)],
+                       nominal_review={goal['id']:10})
+        batch = self.write('prepare',request)
+        self.assertEqual(batch['visits'][0]['duration_minutes'],1)
+        receipt = path.parent.parent/'session.json'
+        receipt.rename(receipt.with_suffix('.saved'))
+        self.projects.recover(project)
+        with self.assertRaisesRegex(Conflict,'Nominal project progress changed'):
+            self.write('prepare',request)
+        self.assertEqual(path.read_bytes()[:6],b'SIMPLE')
+
+    def test_untimed_physical_pause_and_restart_index_nominal_while_revoking(self):
+        from types import SimpleNamespace
+        from asterielle import wish
+        from asterielle.magic import Magic
+
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        session, path, _ = self.physical_visit_fixture(project, timed=False)
+        original = path.read_bytes()
+        report = json.loads((path.parent.parent/'session.json').read_text())
+        link = report['plan_visit']
+        goal = self.detail(project)['goals'][0]
+        objective = uuid4().hex
+        visit = dict(id=link['entry'], objective=objective, project=project, goal=goal['id'],
+                     name='Panel fixture', centre=link['field'], capture=dict(filter=link['filter'],seconds=10))
+        run = dict(id=uuid4().hex, state='pausing', kind='physical', authorization='active', intent='paused',
+                   cursor=0, current=dict(session=session,visit=visit), cleanup=None, records=[],
+                   binding_plan=link['plan'], programme=dict(visits=[visit],request=dict(wishes=[])))
+        observe = SimpleNamespace(recorded_root=self.projects.physical_root)
+        def reopen():
+            return Magic(self.root,observe,self.reopen_physical(),None,None,background=False)
+        magic = reopen()
+        magic.persist(dict(version=1,current=run,weather={}))
+        magic = reopen()
+        self.assertEqual((magic.run['state'],magic.run['authorization']), ('held','revoked'))
+        self.assertEqual(magic.run['records'][0]['accepted_seconds'],0)
+        detail = self.detail(project)
+        self.assertEqual(detail['sessions'][0]['status'],'review')
+        g = detail['goals'][0]
+        self.assertEqual((g['nominal'],g['physical'],g['remaining']),(10,0,120))
+        with self.assertRaises(wish.Changed):
+            magic.command('resume',run['id'])
+        self.assertEqual(reopen().run['authorization'],'revoked')
+        self.assertEqual(path.read_bytes(),original)
 
     def test_partial_physical_credit_withdraws_when_timing_evidence_changes(self):
         from hashlib import sha256

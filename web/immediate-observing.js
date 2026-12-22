@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {openPictureFrame,pictureFrame,observingFrame,imageIdentity} from '/picture-frame.js';
-import {acquisitionField,acquisitionTargetId,appendTarget,createStore,formatDuration,loadPlanContext,observingDesignation,observingObjectives,validateLibraryManifest,withPlanWrite} from '/planner-model.js';
+import {acquisitionField,acquisitionTargetId,appendTarget,createStore,formatDuration,visitGoalSeconds,loadPlanContext,observingDesignation,observingObjectives,validateLibraryManifest,withPlanWrite} from '/planner-model.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {installTargetPictures} from '/target-pictures.js';
 import {paintStorage} from '/observatory-storage.js';
@@ -625,25 +625,27 @@ function paint() {
   if (stats) {
     const total = stats.accepted != null && stats.rejected != null ? stats.accepted+stats.rejected : null;
     const prefix=s.source==='simulator'?'':keepImage?'Independent ':s.source==='telescope'?'Native ':'';
-    const rows = [['Accepted',stats.accepted,prefix],['Rejected',stats.rejected,prefix],
-                  ['Nominal accepted',Number.isFinite(stats.nominal_integration_seconds)?
+    const nominal=Number.isFinite(stats.nominal_integration_seconds);
+    const rows = [['accepted','Accepted',stats.accepted,prefix],['rejected','Rejected',stats.rejected,prefix],
+                  ['nominal',nominal?'Nominal accepted':'Requested integration',nominal?
                       formatDuration(stats.nominal_integration_seconds)+' · '+stats.nominal_accepted+' unique accepted exposures':
                       stats.integration_seconds==null && stats.requested_integration_seconds?
                         formatDuration(stats.requested_integration_seconds)+' requested · shutter time unavailable':null],
-                  ['Acceptance',total ? Math.round(100*stats.accepted/total)+'%' : null],
-                  [(Number.isFinite(stats.nominal_integration_seconds)?'Device-timed integration':'Integration'),stats.integration_seconds == null ? null : formatDuration(stats.integration_seconds)]];
-    for (const [label,value,scope=''] of rows) {
-      let metric = $('stats').querySelector('[data-metric="'+label+'"]');
+                  ['acceptance','Acceptance',total ? Math.round(100*stats.accepted/total)+'%' : null],
+                  ['integration',nominal?'Device-timed integration':'Integration',stats.integration_seconds == null ? null : formatDuration(stats.integration_seconds)]];
+    for (const [key,label,value,scope=''] of rows) {
+      let metric = $('stats').querySelector('[data-metric="'+key+'"]');
       if (!metric) {
         metric=node('div');
-        metric.dataset.metric=label;
+        metric.dataset.metric=key;
         metric.append(node('dt'),node('dd'));
         $('stats').append(metric);
       }
       metric.hidden=value==null;
       const term=(stats.emulated?'Simulated ':'')+(scope?scope+label.toLowerCase():label);
       if(metric.firstChild.textContent!==term) metric.firstChild.textContent=term;
-      if(value!=null && metric.lastChild.textContent!==String(value)) metric.lastChild.textContent=value;
+      const reading=value==null?'':String(value);
+      if(metric.lastChild.textContent!==reading) metric.lastChild.textContent=reading;
     }
   }
   const captures = s.captures || [];
@@ -799,6 +801,8 @@ $('image').onclick = async () => {
         const field=acquisitionField(state.target);
         if(acquisitionTargetId(actual)!==state.target?.id||
            planned.duration_minutes!==actual.duration_minutes||
+           planned.wall_budget!==actual.wall_budget||
+           visitGoalSeconds(planned)!==visitGoalSeconds(actual)||
            planned.visit_revision!==actual.visit_revision||
            JSON.stringify(planned.capture)!==JSON.stringify(actual.capture)||
            JSON.stringify(field)!==JSON.stringify(plannedVisit.field)||
@@ -873,11 +877,17 @@ async function start() {
       target=acquisitionTargetId(context.item);
       if(context.item.capture?.filter)$('filter').value=context.item.capture.filter;
       if(context.item.capture?.seconds)$('exposure').value=String(context.item.capture.seconds);
-      $('goal').value='custom';$('minutes').value=String(context.item.duration_minutes);
+      const integration=visitGoalSeconds(context.item);
+      // Observe's manual duration input accepts whole minutes. Leave a
+      // fractional request for explicit capture review.
+      $('goal').value=integration>=60&&integration%60===0?'custom':'';
+      if($('goal').value==='custom')$('minutes').value=String(integration/60);
       const back=node('a','Return to Mission Control');back.className='button';
       back.href='/planner?plan='+encodeURIComponent(context.plan.id)+'#plan';
       $('target-name').after(back);
-      const summary=node('p',context.plan.name+' · '+formatDuration(context.item.duration_minutes*60)+' visit goal · Holodeck can verify visit credit');
+      const summary=node('p',context.plan.name+' · '+formatDuration(integration)+' integration goal'+
+        (context.item.wall_budget?' · '+formatDuration(context.item.duration_minutes*60)+' reserved wall time':'')+
+        ($('goal').value?'':' · Choose a supported capture duration')+' · Holodeck can verify visit credit');
       $('target-name').after(summary);
     }
     if (target && !state.busy && target !== state.target?.id) await send('target',{target_id:target});

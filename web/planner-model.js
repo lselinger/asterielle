@@ -28,6 +28,27 @@ export function newPlanItem(targetId, minutes, catalogue) {
  return item;
 }
 
+// Legacy programme visits stored only whole minutes of occupancy.
+export function visitGoalSeconds(item) {
+ if (!item.wall_budget) return item.duration_minutes*60;
+ return item.integration_goal_seconds ?? visitFrameCapacity(item,item.duration_minutes*60);
+}
+
+export function visitFrameCapacity(item, wallSeconds) {
+ return acquisitionCapacity(wallSeconds*1000,acquisitionCadence('live',item.capture?.seconds))/1000;
+}
+
+export function programmePlanItem(visit, catalogue) {
+ const item=newPlanItem(visit.target,visit.wall_seconds/60,catalogue);
+ item.capture={filter:visit.filter,seconds:visit.seconds};
+ if(visit.cadence) {
+   item.wall_budget=true;
+   const goal=visit.integration_goal_seconds??visit.integration_ceiling_seconds;
+   if(goal!=null)item.integration_goal_seconds=goal;
+ }
+ return item;
+}
+
 export function acquisitionTargetId(item) {
  return item?.catalogue_centre==='previous'&&!item.target_id.startsWith('previous:')?'previous:'+item.target_id:item?.target_id;
 }
@@ -69,9 +90,7 @@ export function observingObjectives(plan) {
    if(!groups.has(id))groups.set(id,{id,targetId:visit.target_id,visits:[],requested:0,allocated:0});
    const objective=groups.get(id),block=blocks.get(visit.id);
    objective.visits.push(visit);
-   objective.requested+=visit.wall_budget ?
-     acquisitionCapacity(visit.duration_minutes*60000,acquisitionCadence('live',visit.capture?.seconds))/1000 :
-     visit.duration_minutes*60;
+   objective.requested+=visitGoalSeconds(visit);
    if(block)objective.allocated+=(Date.parse(block.end_utc)-Date.parse(block.start_utc))/1000;
  }
  return [...groups.values()];
@@ -123,16 +142,36 @@ export function appendVisit(plan,source,minutes) {
  if(!plan||!source||!plan.items.some(item=>item.id===source.id))fail('This visit changed. Reopen the observing objective.');
  const visit={...structuredClone(source),id:newId(),duration_minutes:minutes,notes:''};
  delete visit.visit_revision;
+ delete visit.wall_budget;
+ delete visit.integration_goal_seconds;
  plan.items.splice(plan.items.indexOf(source)+1,0,visit);
  return visit;
 }
 
-export function splitVisit(plan,entry,firstMinutes) {
- const item=plan?.items.find(candidate=>candidate.id===entry);
+export function splitVisitGoals(item, firstMinutes) {
  if(!item||!Number.isInteger(firstMinutes)||firstMinutes<1||firstMinutes>=item.duration_minutes)
    fail('Both visits must retain at least one whole minute.');
+ const secondMinutes=item.duration_minutes-firstMinutes;
+ if(!item.wall_budget)return [firstMinutes*60,secondMinutes*60];
+ const sub=acquisitionCadence('live',item.capture?.seconds).sub;
+ const total=visitGoalSeconds(item);
+ const first=Math.min(visitFrameCapacity(item,firstMinutes*60),total-sub);
+ const second=total-first;
+ if(first<sub||second>visitFrameCapacity(item,secondMinutes*60))
+   fail('These wall reservations cannot fit the reviewed goal in two visits. Choose a different split or reassess the programme.');
+ return [first,second];
+}
+
+export function splitVisit(plan,entry,firstMinutes) {
+ const item=plan?.items.find(candidate=>candidate.id===entry);
+ const [firstGoal,secondGoal]=splitVisitGoals(item,firstMinutes);
  const second=appendVisit(plan,item,item.duration_minutes-firstMinutes);
  item.duration_minutes=firstMinutes;
+ if(item.wall_budget){
+   item.integration_goal_seconds=firstGoal;
+   second.wall_budget=true;
+   second.integration_goal_seconds=secondGoal;
+ }
  return second;
 }
 
@@ -204,6 +243,8 @@ export function validateState(state, catalogue) {
       if (Object.hasOwn(item,'capture'))itemFields.push('capture');
       if (Object.hasOwn(item,'visit_revision'))itemFields.push('visit_revision');
       if (item.wall_budget===true)itemFields.push('wall_budget');
+      if (item.wall_budget===true && Object.hasOwn(item,'integration_goal_seconds'))
+        itemFields.push('integration_goal_seconds');
       if (!exact(item,itemFields) || (Object.hasOwn(item,'catalogue_centre')&&
           (!catalogue.previousCentreIds?.has(item.target_id)||!['previous','current'].includes(item.catalogue_centre))) ||
           (Object.hasOwn(item,'visit_revision')&&!uuid(item.visit_revision)) ||
@@ -211,6 +252,11 @@ export function validateState(state, catalogue) {
             ![null,'ircut','lp'].includes(item.capture.filter)||![null,10,20,30,60].includes(item.capture.seconds))) || !hasTarget(item.target_id)
           || !Number.isInteger(item.duration_minutes) || item.duration_minutes < 1 || item.duration_minutes > 720
           || !string(item.notes, 2000)) fail('Plan items need a catalogue target, 1–720 whole minutes and notes up to 2000 characters.');
+      if (Object.hasOwn(item,'integration_goal_seconds')) {
+        const goal=item.integration_goal_seconds, sub=acquisitionCadence('live',item.capture?.seconds).sub;
+        if (!Number.isSafeInteger(goal)||goal<sub||goal%sub||goal>visitFrameCapacity(item,item.duration_minutes*60))
+          fail('The planned exposure and wall reservation must fit the reviewed integration goal. Reassess the programme to change the goal.');
+      }
       validateAssignment(item.assignment);
       itemIds.push(item.id);
     }

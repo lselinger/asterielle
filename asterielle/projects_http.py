@@ -86,6 +86,8 @@ def get(handler, url):
         elif 'id' in query and set(query)<={'id','offset','version'}:
             offset = integer(int(query.get('offset','0')),0,1000000)
             version = integer(int(query['version']),1,2**53-1) if 'version' in query else None
+            if offset==0 and version is None:
+                projects.recover_pending_physical(query['id'])
             result = projects.detail(query['id'],offset,version)
         else:
             raise ValueError('Invalid project query.')
@@ -160,6 +162,8 @@ def post(handler):
                 context = ObservatoryContext.read_saved(handler.settings().directory)
                 mode = 'simulator' if context['mode']=='simulator' else 'physical'
                 require(value.get('mode')==mode, 'Switch to the project’s observing mode before continuing.')
+            if action=='prepare' and 'nominal_review' in value:
+                projects.recover(value['project'])
             result = projects.mutate(action,request_id,value)
         handler.reply(200,result)
     except ERRORS as error:

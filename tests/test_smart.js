@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {previewOptimization} from '/smart-optimize.js';
-import {validateSchedule,validateState,emptyState,createStore,mergeImport,STORAGE_KEY,observingObjectives,splitVisit,acceptedVisits,acquisitionTargetId,planWithAcquisitionTargets,scheduleIntervals,reviewAcquisitionWindow} from '/planner-model.js';
+import {validateSchedule,validateState,emptyState,createStore,mergeImport,STORAGE_KEY,observingObjectives,programmePlanItem,splitVisit,appendVisit,acceptedVisits,acquisitionTargetId,planWithAcquisitionTargets,scheduleIntervals,reviewAcquisitionWindow} from '/planner-model.js';
 import {coversOpportunity} from '/celestial-trajectory.js';
 import sky from '/sky.js';
 
@@ -83,6 +83,38 @@ function cases() {
     input.plan.items[0].wall_budget=true;
     report=checked(input);
     assert(report.after.occupied_ms===120000&&report.after.goal_coverage_ceiling_ms===70000,'transferred wall budget is not padded twice');
+  });
+  test('programme transfer and split keep reviewed goals separate from wall minutes',()=>{
+    const input=example([2],10,{names:['A'],blocks:[block(0,0,2)]});
+    const item=programmePlanItem({target:'A',wall_seconds:120,filter:'lp',seconds:10,
+      integration_ceiling_seconds:60,cadence:{overhead:7}});
+    input.mode='live';
+    input.plan.items=[{...item,id:id(0)}];
+    const state={...emptyState(),plans:[{...input.plan,schedule:input.draft}],selected_plan_id:input.plan.id};
+    const restored=validateState(JSON.parse(JSON.stringify(state)),[{id:'A'}]).plans[0];
+    const report=checked(input);
+    assert(report.after.goal_ms===60000&&report.after.goal_coverage_ceiling_ms===60000&&
+      report.after.occupied_ms===120000,'rounded reservation grew or was padded twice');
+    assert(observingObjectives(restored)[0].requested===60,'reviewed seconds lost after save');
+    const extra=splitVisit(restored,id(0),1);
+    assert(restored.items[0].integration_goal_seconds===30&&extra.integration_goal_seconds===30&&
+      observingObjectives(restored)[0].requested===60,'split lost complete exposures');
+    const newVisit=appendVisit(restored,extra,30);
+    assert(!newVisit.wall_budget&&!newVisit.integration_goal_seconds,'manual request inherited programme wall units');
+
+    const blocked={items:[{...item,capture:{filter:'lp',seconds:60}}]};
+    const before=JSON.stringify(blocked);
+    rejects(()=>splitVisit(blocked,item.id,1),'cannot fit');
+    assert(JSON.stringify(blocked)===before,'impossible split changed the plan');
+
+    for(const [seconds,goal] of [[10,10],[null,20]]){
+      const visit=programmePlanItem({target:'A',wall_seconds:60,filter:'lp',seconds,
+        integration_ceiling_seconds:null,integration_goal_seconds:goal,cadence:{overhead:8}});
+      const plan=example([1],10,{names:['A'],blocks:[block(0,0,1)]});
+      plan.mode='live';
+      plan.plan.items=[{...visit,id:id(0)}];
+      assert(checked(plan).after.goal_ms===goal*1000,'sub-minute or deferred goal changed');
+    }
   });
   test('forecasts intersect each panel opportunity without changing goal credit',()=>{
     const input=example([6,9],60,{names:['East panel','West panel'],windows:[[[0,16]],[[25,60]]]});

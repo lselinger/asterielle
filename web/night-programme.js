@@ -172,6 +172,7 @@ export function optimizeProgramme(assessment,selectedNights,estimates) {
       clearance:row.clearance,scarce:job.scarce,remaining_seconds_at_review:row.remaining,
       wall_seconds:(end-start)/1000,expected_integration_seconds:null,
       integration_ceiling_seconds:row.seconds?integration/1000:null,
+      ...(job.cadence ? {integration_goal_seconds:integration/1000} : {}),
       cadence:job.cadence,
       deferred_settings:[...(row.filter===null?['filter']:[]),...(row.seconds===null?['subexposure']:[])],
       completion:'Stop at the reviewed wall-time boundary or on a verified safety or acquisition stop. Use finalized eligible evidence to reassess.'});

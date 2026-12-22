@@ -35,7 +35,9 @@ The browser uses the current plan and calculated observing opportunities. SMART 
   measurements in [#17](https://github.com/lselinger/asterielle/issues/17).
   Use eight seconds when a comparable measurement is unavailable, including
   deferred settings that use a 10-second estimate. A transferred Night
-  Choreographer wall allocation already includes recurring overhead. Holodeck
+  Choreographer visit keeps separate integration and wall-time values. Its
+  reservation already includes recurring overhead. A split must fit the whole
+  exposures for the original goal in both new reservations. Holodeck
   uses its simulated timing. SMART leaves setup, transitions, finalization and
   rejection for review. Actual integration remains unset in a proposal.
 

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A pure Plan Check operation. It neither writes storage nor controls hardware.
 import {intersectIntervals, reviewAcquisitionWindow, scheduleConflicts, scheduleGaps,
-        validateSchedule, continuousIntervals as union, scheduleIntervals as intervals} from '/planner-model.js';
+        validateSchedule, visitGoalSeconds, continuousIntervals as union, scheduleIntervals as intervals} from '/planner-model.js';
 import {coversOpportunity} from '/celestial-trajectory.js';
 import {acquisitionCadence, acquisitionCapacity, acquisitionWall} from '/acquisition-budget.js';
 import {MIN_BLOCK, solveIntervals} from '/smart-intervals.js';
@@ -103,8 +103,8 @@ function prepare(input) {
       byTarget.set(target,science(row,window,darkness,weather?.intervals));
     }
     const data=byTarget.get(target), requested=item.duration_minutes*MIN_BLOCK;
-    const cadence=acquisitionCadence(input.mode,item.capture?.seconds);
-    const integrationGoal=item.wall_budget ? acquisitionCapacity(requested,cadence) : requested;
+    const cadence=acquisitionCadence(item.wall_budget?'live':input.mode,item.capture?.seconds);
+    const integrationGoal=visitGoalSeconds(item)*1000;
     const goal=item.wall_budget ? requested : acquisitionWall(integrationGoal,cadence);
     const minimum=Math.max(MIN_BLOCK,acquisitionWall(1,cadence));
     const capacity=wall=>acquisitionCapacity(wall,cadence);
@@ -265,7 +265,7 @@ function calculate(problem) {
 function token(input, applied=false) {
   const plan=input.plan;
   const scope=applied ? [plan.id,plan.site_id,plan.schedule,
-    plan.items.map(({id,target_id,duration_minutes,assignment,capture,wall_budget})=>[id,target_id,duration_minutes,assignment,capture,wall_budget])]
+    plan.items.map(({id,target_id,duration_minutes,assignment,capture,wall_budget,integration_goal_seconds})=>[id,target_id,duration_minutes,assignment,capture,wall_budget,integration_goal_seconds])]
     : [input.revision,plan];
   return JSON.stringify([scope,input.draftVersion,input.windowRevision,input.draft,
     input.context,input.inputs,input.mode,input.fixedEntryIds,input.weather,input.projection.inputs,

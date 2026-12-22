@@ -167,7 +167,7 @@ def resolve_objectives(wishes, projects, library, mode):
     return objectives, targets, dict(projects=versions, fields=fields, withdrawn=withdrawn)
 
 
-def inputs(handler, request):
+def inputs(handler, request, *, refresh_pending=False):
     directory, site, mode = site_state(handler, request)
     survey = SurveyStore(directory)
     revision = survey.snapshot()['revision']
@@ -193,7 +193,11 @@ def inputs(handler, request):
         if not clock:
             raise Changed('The Holodeck clock is unavailable. Open Mission Control and review the mode again.')
     project_mode = 'simulator' if simulated else 'physical'
-    objectives, targets, revisions = resolve_objectives(request['wishes'], project_service(handler), handler.library(), project_mode)
+    projects = project_service(handler)
+    if refresh_pending and project_mode=='physical':
+        for key in dict.fromkeys(w['project'] for w in request['wishes'] if w['kind']=='project'):
+            projects.recover_pending_physical(key)
+    objectives, targets, revisions = resolve_objectives(request['wishes'], projects, handler.library(), project_mode)
     basis = dict(site=site_binding(site), site_name=site['name'], mode=mode, survey=revision,
                  weather=[outlook['revision'], outlook['forecast_state']],
                  simulator_revision=clock['scenario_revision'] if clock else None, **revisions)
@@ -366,7 +370,7 @@ def post(handler, calculations, calculate):
         exact(body, 'action request' if action == 'assess' else 'action request revision assessed_at valid_before')
         request = body['request']
         configure(request)
-        state = inputs(handler, request)
+        state = inputs(handler, request, refresh_pending=action=='assess')
         basis = state[-1]
         if action == 'verify':
             stamp = instant(body['assessed_at'])

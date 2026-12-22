@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {projectContinueReason} from '/observatory-preferences.js';
-import {formatDuration, newId} from '/planner-model.js';
+import {formatDuration, newId, visitGoalSeconds} from '/planner-model.js';
 
 const route = '/api/projects/v1';
 const bands = {lp:'LP', ircut:'IR/CUT'};
@@ -597,7 +597,7 @@ function showBalance(ui, project, show, hooks) {
       await projectWrite('archive',{project:project.id,version:project.version,archived:!project.archived});
       await show(project.id);
     })));
-    if(project.mode==='simulator')secondary.append(button('Refresh progress',processing(ui,async()=>{await projectWrite('recover',{project:project.id});await show(project.id);})));
+    secondary.append(button('Refresh progress',processing(ui,async()=>{await projectWrite('recover',{project:project.id});await show(project.id);})));
   }
   if(project.previous_versions){
     const revisions=select(Array.from({length:project.version},(_,i)=>[String(project.version-i),'Goals v'+(project.version-i)]),String(project.viewed_version));
@@ -648,7 +648,7 @@ export async function openProjects({saved,getReference,projectId=null,projectVer
 
 function sameVisit(a,b) {
   return a && a.id===b.id && a.target_id===b.target_id && a.duration_minutes===b.duration_minutes &&
-    a.notes===b.notes && a.wall_budget===b.wall_budget && a.assignment===null && a.capture?.filter===b.capture.filter &&
+    a.notes===b.notes && a.wall_budget===b.wall_budget && a.integration_goal_seconds===b.integration_goal_seconds && a.assignment===null && a.capture?.filter===b.capture.filter &&
     a.capture?.seconds===b.capture.seconds && !a.visit_revision;
 }
 
@@ -666,6 +666,7 @@ export async function reviewProjectVisits(projectId, hooks) {
     const grid=table(['Select','Field and filter',project.mode==='physical'?'Verified goal remaining':'Remaining',
       'Already in this plan','Request tonight']);
     const inputs=[];
+    const nominalReview=new Map();
     const wished=hooks.wish?.rows;
     for(const goal of project.goals.filter(g=>g.remaining&&(!wished||wished.has(g.id)))){
       const matching=plan.items.filter(item=>lookup[item.id]?.project===project.id&&
@@ -673,7 +674,7 @@ export async function reviewProjectVisits(projectId, hooks) {
         item.capture?.filter===goal.filter&&item.capture?.seconds===goal.seconds);
       const isScheduled=item=>plan.schedule?.blocks.some(b=>b.entry_id===item.id);
       const allocated=matching.filter(isScheduled), unscheduled=matching.filter(i=>!isScheduled(i));
-      const sum=rows=>formatDuration(rows.reduce((n,item)=>n+item.duration_minutes*60,0));
+      const sum=rows=>formatDuration(rows.reduce((n,item)=>n+visitGoalSeconds(item),0));
       const label=fieldLabel(goal)+' · '+bands[goal.filter]+' · '+goal.seconds+' s subs';
       const pick=node('input');
       pick.type='checkbox';
@@ -689,6 +690,7 @@ export async function reviewProjectVisits(projectId, hooks) {
       if(Number.isFinite(goal.nominal_remaining)&&goal.nominal_remaining<goal.remaining){
         cell.append(node('small',formatDuration(goal.nominal_remaining)+' remaining on nominal evidence'));
         cell.append(button(goal.nominal_remaining ? 'Use nominal estimate' : 'Leave out on nominal estimate',()=>{
+          nominalReview.set(goal.id,goal.nominal);
           pick.checked=goal.nominal_remaining>0;
           if(pick.checked)minutes.value=Math.min(maximum,Math.ceil(goal.nominal_remaining/60));
         }));
@@ -757,11 +759,13 @@ export async function reviewProjectVisits(projectId, hooks) {
       const selected=rows.map(row=>({goal:row.goal.id,minutes:row.minutes.valueAsNumber,excess:row.excess.checked}));
       if(selected.some((r,i)=>r.minutes*60>rows[i].goal.remaining&&!r.excess))
         throw Error('Confirm the whole-minute request for the objective with less than one minute left.');
-      const signature=JSON.stringify(selected);
+      const nominal=Object.fromEntries(nominalReview);
+      const signature=JSON.stringify([selected,nominal]);
       if(signature!==fingerprint||!attempt){attempt=identifier();fingerprint=signature;batch=null;}
       if(!batch && hooks.plan()?.items.length+selected.length>100)throw Error('Choose fewer objectives. A plan can hold up to 100 visits.');
       await hooks.wish?.verify();
-      batch??=await projectWrite('prepare',{project:project.id,plan:plan.id,rows:selected,mode:project.mode,...revision},attempt);
+      batch??=await projectWrite('prepare',{project:project.id,plan:plan.id,rows:selected,mode:project.mode,...revision,
+        ...(nominalReview.size?{nominal_review:nominal}:{})},attempt);
       await saveBatch(batch);
     }));
     submit.disabled=!validMode||!inputs.length;
