@@ -8,7 +8,7 @@ import json
 import logging
 import re
 import sqlite3
-from time import time_ns
+from time import monotonic, time_ns
 from uuid import uuid4
 
 from .compositions import Compositions, Conflict, FIELD, encoded
@@ -21,6 +21,12 @@ SUBS = (10, 20, 30, 60)
 MAX_PROJECTS = 200
 MAX_MINUTES = 600000
 UUID = re.compile(r'[0-9a-f]{32}')
+NOMINAL_REVIEW_LIMIT = 64
+NOMINAL_REVIEW_SECONDS = 8
+NOMINAL_CHANGED = ('Nominal project progress changed. Reopen Continue project and review the estimate. '
+                   'Any saved visits remain in the plan.')
+NOMINAL_INCOMPLETE = ('The relevant project receipts could not all be checked. '
+                      'Retry with the receipts available, or review a request without the nominal estimate.')
 
 SCHEMA = (
     """CREATE TABLE IF NOT EXISTS projects (
@@ -38,6 +44,8 @@ SCHEMA = (
     """CREATE TABLE IF NOT EXISTS project_batches (
         id TEXT PRIMARY KEY, project TEXT NOT NULL, plan TEXT NOT NULL,
         version INTEGER NOT NULL, generation INTEGER NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0)""",
+    """CREATE TABLE IF NOT EXISTS project_handoff_reviews (
+        batch TEXT PRIMARY KEY, nominal TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS project_links (
         plan TEXT NOT NULL, entry TEXT NOT NULL, revision TEXT NOT NULL, batch TEXT NOT NULL,
         document TEXT NOT NULL, PRIMARY KEY(plan, entry, revision))""",
@@ -341,6 +349,100 @@ class Projects:
             return dict(id=row['id'],name=row['name'],session=session,
                         panel=binding['panel'],filter=binding['filter'],version=binding['version'])
 
+    def nominal_handoff(self, db, action, request_id, value):
+        """Find the assumptions for a new request or a pending handoff."""
+        if action == 'prepare':
+            batch_id = request_id
+        elif action in ('resume', 'confirm'):
+            batch_id = uuid(value['batch'])
+        else:
+            return None, {}
+        batch = db.execute(
+            """SELECT b.project,b.confirmed,p.mode FROM project_batches b
+            JOIN projects p ON p.id=b.project WHERE b.id=? AND b.plan=?""",
+            (batch_id, identifier(value['plan']))).fetchone()
+        if batch:
+            if batch['confirmed'] or batch['mode'] != 'physical':
+                return None, {}
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='project_handoff_reviews'").fetchone():
+                record = db.execute('SELECT nominal FROM project_handoff_reviews WHERE batch=?',
+                                    (batch_id,)).fetchone()
+                if record:
+                    return batch['project'], json.loads(record[0])
+            raise Conflict('This earlier handoff has no saved nominal review. '
+                           'Review a new request. Any saved visits remain in the plan.')
+        if action == 'prepare' and 'nominal_review' in value:
+            reviewed = value['nominal_review']
+            require(type(reviewed) is dict and 0 < len(reviewed) <= 100)
+            for goal, seconds in reviewed.items():
+                uuid(goal)
+                require(type(seconds) is int and seconds >= 0)
+            return uuid(value['project']), reviewed
+        return None, {}
+
+    @staticmethod
+    def nominal_review_sessions(db, project, reviewed):
+        # Limit by the reviewed goals, including omissions, independently of
+        # the rotating maintenance queue. Pending receipts can change the
+        # balance if finalization completed before its index update.
+        has_nominal = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='physical_nominal_receipts'").fetchone()
+        active = ('OR EXISTS (SELECT 1 FROM physical_nominal_receipts n WHERE n.session=s.id AND n.active=1)'
+                  if has_nominal else '')
+        params = ','.join('?' for _ in reviewed)
+        return {row[0] for row in db.execute(f"""
+            SELECT s.id FROM project_sessions s WHERE s.project=? AND s.goal IN ({params})
+            AND (s.status='pending' OR (s.status='final' AND s.credit>0) {active}) LIMIT ?
+            """, (project, *reviewed, NOMINAL_REVIEW_LIMIT + 1))}
+
+    def refresh_nominal_handoff(self, action, request_id, value, signature):
+        if action not in ('prepare', 'confirm', 'resume'):
+            return set()
+        with self.db() as db:
+            if db is None:
+                return set()
+            old = db.execute('SELECT digest FROM project_requests WHERE key=?', (request_id,)).fetchone()
+            if old and old['digest'] != signature:
+                raise Conflict('This request ID already has a different receipt.')
+            project, reviewed = self.nominal_handoff(db, action, request_id, value)
+            if not reviewed:
+                return set()
+            sessions = self.nominal_review_sessions(db, project, reviewed)
+        if len(sessions) > NOMINAL_REVIEW_LIMIT:
+            raise Conflict('Too many relevant receipts to verify the nominal estimate in one request. '
+                           'Review the request using the verified balance.')
+        deadline = monotonic() + NOMINAL_REVIEW_SECONDS
+
+        def check_budget():
+            if monotonic() >= deadline:
+                raise Conflict(NOMINAL_INCOMPLETE)
+
+        for session in sorted(sessions):
+            check_budget()
+            if not self.index(session, backfill=False, check_budget=check_budget):
+                raise Conflict(NOMINAL_INCOMPLETE)
+        check_budget()
+        return sessions
+
+    def check_nominal_handoff(self, db, action, request_id, value, checked):
+        project, reviewed = self.nominal_handoff(db, action, request_id, value)
+        if not reviewed:
+            return
+        if not self.nominal_review_sessions(db, project, reviewed) <= checked:
+            raise Conflict(NOMINAL_INCOMPLETE)
+        record = self.project(db, project)
+        require(record['mode'] == 'physical' and not record['archived'])
+        goals = {g['id'] for g in self.previous(db, record)['goals']}
+        batch_id = request_id if action == 'prepare' else value['batch']
+        batch = db.execute('SELECT version FROM project_batches WHERE id=?', (batch_id,)).fetchone()
+        if batch and record['version'] != batch['version']:
+            raise Conflict(NOMINAL_CHANGED)
+        totals = self.totals(db, project)
+        nominal = self.nominal_totals(db, project)
+        if any(goal not in goals or seconds != totals.get(goal, 0) + nominal.get(goal, 0)
+               for goal, seconds in reviewed.items()):
+            raise Conflict(NOMINAL_CHANGED)
+
     def mutate(self, action, request_id, value):
         uuid(request_id)
         signature = digest([action, value])
@@ -351,11 +453,15 @@ class Projects:
             exact(value, 'plan entry revision visits')
             anchor = visit_revisions.visit_key(value['plan'],value['entry'],value['revision'])
             split = visit_revisions.split_history(self.virtual_root,anchor[0]),anchor
+        checked = self.refresh_nominal_handoff(action, request_id, value, signature)
         with self.db(True) as db:
             old = db.execute('SELECT digest,receipt FROM project_requests WHERE key=?', (request_id,)).fetchone()
             if old:
                 if old['digest'] != signature:
                     raise Conflict('This request ID already has a different receipt.')
+            if action in ('prepare', 'confirm', 'resume'):
+                self.check_nominal_handoff(db, action, request_id, value, checked)
+            if old:
                 return json.loads(old['receipt'])
             if action in ('create','edit','adopt','archive'):
                 result = self.create_or_edit(db, action, value, record)
@@ -386,17 +492,13 @@ class Projects:
         self.geometry(doc['root'], doc['digest'])
         goals = {g['id']:g for g in doc['goals']}
         totals = self.totals(db, project['id'])
-        if 'nominal_review' in value:
-            reviewed = value['nominal_review']
-            require(project['mode']=='physical' and type(reviewed) is dict and len(reviewed)<=len(goals))
-            current = self.nominal_totals(db, project['id'])
-            if any(goal not in goals or type(seconds) is not int or
-                   seconds!=totals.get(goal,0)+current.get(goal,0) for goal,seconds in reviewed.items()):
-                raise Conflict('Nominal project progress changed. Reopen Continue project and review the estimate.')
         used, visits = {}, []
         require(type(value['rows']) is list and 1 <= len(value['rows']) <= 100, 'Choose up to 100 visits.')
         db.execute('INSERT INTO project_batches VALUES (?,?,?,?,?,0)',
                    (key, project['id'], plan, project['version'], project['generation']))
+        if project['mode'] == 'physical':
+            db.execute('INSERT INTO project_handoff_reviews VALUES (?,?)',
+                       (key, encoded(value.get('nominal_review', {}))))
         for row in value['rows']:
             fields = 'goal minutes excess'
             if programme:
@@ -707,7 +809,7 @@ class Projects:
         db.executemany('INSERT OR IGNORE INTO physical_nominal_samples VALUES (?,?,?)',
                        ((raster, session, seconds) for raster, seconds in exposures.items()))
 
-    def index(self, session, *, backfill=True):
+    def index(self, session, *, backfill=True, check_budget=None):
         """Index a pinned server-side session in its own evidence domain, by exact ID."""
         with self.db() as db:
             row = db.execute('SELECT * FROM project_sessions WHERE id=?',(uuid(session),)).fetchone() if db else None
@@ -734,9 +836,9 @@ class Projects:
             if physical:
                 from .physical_visit import accepted_exposures
                 try:
-                    seconds, evidence, exposures = accepted_exposures(root/session, report, link)
+                    seconds, evidence, exposures = accepted_exposures(root/session, report, link, check_budget=check_budget)
                 except (OSError, ValueError, TypeError, KeyError, AttributeError):
-                    _, evidence, samples = accepted_exposures(root/session, report, link, nominal=True)
+                    _, evidence, samples = accepted_exposures(root/session, report, link, nominal=True, check_budget=check_budget)
                     if samples:
                         nominal = (digest([signature, evidence]), samples)
                     raise
@@ -767,14 +869,17 @@ class Projects:
         except FileNotFoundError:
             if row['status']=='pending':
                 with self.db(True) as db:
-                    db.execute("UPDATE project_sessions SET checked=? WHERE id=? AND status='pending'",(time_ns(),session))
-                return
+                    advanced = db.execute("UPDATE project_sessions SET checked=? WHERE id=? AND status='pending'",
+                                          (time_ns(),session)).rowcount
+                return advanced == 1
             signature, details, seconds, status = None, {}, None, 'review'
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             signature, details, seconds, status = None, {}, None, 'review'
         if physical and nominal is not None and backfill:
             # Backfill bounded batches before letting a new claim take precedence.
             self.recheck_unclaimed_physical()
+        if check_budget is not None:
+            check_budget()
         with self.db(True) as db:
             current = db.execute('SELECT digest,status FROM project_sessions WHERE id=?',(session,)).fetchone()
             if current is None:
@@ -788,7 +893,7 @@ class Projects:
                 self.index_nominal(db, session, nominal)
             if current['status']=='review':
                 db.execute('UPDATE project_sessions SET checked=? WHERE id=?', (time_ns(),session))
-                return
+                return True
             if current['status']=='final':
                 reason = None
                 if current['digest']==signature and status=='final':
@@ -801,7 +906,7 @@ class Projects:
                         reason = self.claim_physical(db, session, signature, exposures)
                     if reason is None:
                         db.execute('UPDATE project_sessions SET checked=? WHERE id=?',(time_ns(),session))
-                        return
+                        return True
                 # Keep the original indexed digest and details for audit.
                 db.execute("UPDATE project_sessions SET credit=NULL,status='review',checked=? WHERE id=?",
                            (time_ns(),session))
@@ -809,7 +914,7 @@ class Projects:
                     db.execute("UPDATE project_sessions SET document=json_set(document,'$.review_reason',?) WHERE id=?",
                                (reason,session))
                 db.execute('UPDATE projects SET generation=generation+1 WHERE id=?',(row['project'],))
-                return
+                return True
             if physical and status == 'final':
                 if self.unclaimed_physical_sessions(db, 1):
                     # Let regular recovery complete the bounded legacy recheck
@@ -822,6 +927,7 @@ class Projects:
             db.execute('UPDATE project_sessions SET digest=?,credit=?,document=?,status=?,checked=? WHERE id=?',
                        (signature,seconds,encoded(details),status,time_ns(),session))
             db.execute('UPDATE projects SET generation=generation+1 WHERE id=?',(row['project'],))
+            return True
 
     def recover_pending_physical(self, project):
         # Rebuild the derived balance if publication survived but the

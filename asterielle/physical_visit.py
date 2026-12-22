@@ -100,7 +100,7 @@ class PhysicalVisit:
         return replace(frame, verified_field=dict(measured, max_displacement_arcmin=offset, original_sha256=original_digest))
 
 
-def accepted_exposures(folder, report, link, *, nominal=False):
+def accepted_exposures(folder, report, link, *, nominal=False, check_budget=None):
     """Check finalized originals. The nominal path claims samples without a shutter interval."""
     from astropy.io import fits
 
@@ -141,6 +141,8 @@ def accepted_exposures(folder, report, link, *, nominal=False):
                 or row['requested_seconds'] != link['seconds']
                 or normalize_band(row['filter'] or '') != link['filter']):
             raise ValueError('Physical acquisition evidence contains an ineligible exposure.')
+        if check_budget is not None:
+            check_budget()
         with open_registered(originals / name) as stream:
             if (os.fstat(stream.fileno()).st_size > 64*1024*1024
                     or file_digest(stream,'sha256').hexdigest() != geometry['original_sha256']):

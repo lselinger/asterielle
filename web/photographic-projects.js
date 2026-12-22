@@ -750,7 +750,7 @@ export async function reviewProjectVisits(projectId, hooks) {
       ui.body.append(message);
     }
     const actions=node('div',undefined,'project-actions');
-    let attempt, fingerprint, batch;
+    let attempt, fingerprint;
     const submit=button('Add selected unscheduled visits',processing(ui,async()=>{
       if(!validMode||hooks.mode()!==project.mode)throw Error('The project and current observing mode must match.');
       const rows=inputs.filter(row=>row.pick.checked);
@@ -761,10 +761,13 @@ export async function reviewProjectVisits(projectId, hooks) {
         throw Error('Confirm the whole-minute request for the objective with less than one minute left.');
       const nominal=Object.fromEntries(nominalReview);
       const signature=JSON.stringify([selected,nominal]);
-      if(signature!==fingerprint||!attempt){attempt=identifier();fingerprint=signature;batch=null;}
-      if(!batch && hooks.plan()?.items.length+selected.length>100)throw Error('Choose fewer objectives. A plan can hold up to 100 visits.');
+      const retry=attempt&&signature===fingerprint;
+      if(!retry&&hooks.plan()?.items.length+selected.length>100)throw Error('Choose fewer objectives. A plan can hold up to 100 visits.');
+      if(!retry){attempt=identifier();fingerprint=signature;}
       await hooks.wish?.verify();
-      batch??=await projectWrite('prepare',{project:project.id,plan:plan.id,rows:selected,mode:project.mode,...revision,
+      // The server rechecks pending nominal assumptions before returning an
+      // earlier prepare result. Keep the request ID, even after a failed save.
+      const batch=await projectWrite('prepare',{project:project.id,plan:plan.id,rows:selected,mode:project.mode,...revision,
         ...(nominalReview.size?{nominal_review:nominal}:{})},attempt);
       await saveBatch(batch);
     }));

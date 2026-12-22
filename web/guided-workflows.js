@@ -4,7 +4,11 @@
 import {formatDuration} from '/planner-model.js';
 const KEY='openseestar.guides.v1',SESSION='openseestar.guide-active.v1';
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
-const finiteGoal=v=>Number.isInteger(v)&&v>=1&&v<=720;
+function finiteGoal(minutes) {
+ if(!Number.isFinite(minutes))return false;
+ const seconds=Math.round(minutes*60);
+ return seconds>=1&&seconds<=43200&&minutes===seconds/60;
+}
 const targetValid=t=>t&&typeof t.id==='string'&&Number.isFinite(t.ra_hours)&&Number.isFinite(t.dec_degrees)&&['J2000','ICRS','FK5'].includes(t.frame);
 const configKey=c=>c?JSON.stringify([c.target?.id,c.origin?.planId,c.origin?.entryId,c.minutes,c.exposure,c.source,c.camera,c.mode,c.count,c.durationApplied]):null;
 const sameOrigin=(c,p)=>c?.origin?.planId===p.planId&&c?.origin?.entryId===p.entryId&&c.target?.id===p.targetId;

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 from uuid import uuid4
 
 from asterielle.compositions import Compositions, Conflict, as_target
@@ -281,6 +282,145 @@ class ProjectTests(TestCase):
         with self.assertRaisesRegex(Conflict,'Nominal project progress changed'):
             self.write('prepare',request)
         self.assertEqual(path.read_bytes()[:6],b'SIMPLE')
+
+    def test_nominal_handoff_revalidates_omission_through_retry_resume_and_confirm(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        session, path, _ = self.physical_visit_fixture(project, timed=False)
+        self.projects.index(session)
+        detail = self.detail(project)
+        omitted, selected = detail['goals'][:2]
+        self.assertEqual((omitted['nominal'], omitted['physical']), (10, 0))
+        request = dict(project=project, mode='physical', plan=self.plan, version=detail['version'],
+                       generation=detail['generation'], rows=[dict(goal=selected['id'], minutes=1, excess=False)],
+                       nominal_review={omitted['id']:10})
+        attempt = uuid4().hex
+        batch = self.write('prepare', request, attempt)
+        confirmed_control = self.write('prepare', request)
+        self.assertEqual(self.confirm(confirmed_control, detail)['visits'], confirmed_control['visits'])
+        resume = dict(batch=batch['batch'], plan=self.plan, version=detail['version'],
+                      generation=detail['generation'], mode='physical', excess=False)
+        resume_id = uuid4().hex
+        self.projects = self.reopen_physical()
+        self.assertEqual(self.write('resume', resume, resume_id), batch)
+        self.assertEqual(self.write('prepare', request, attempt), batch)
+
+        original = path.read_bytes()
+        receipt = path.parent.parent/'session.json'
+        receipt.rename(receipt.with_suffix('.saved'))
+        self.projects = self.reopen_physical()
+        with self.assertRaisesRegex(Conflict, 'Nominal project progress changed'):
+            self.write('prepare', request, attempt)
+        self.assertEqual(self.detail(project)['generation'], detail['generation'])
+        with self.assertRaisesRegex(Conflict, 'Nominal project progress changed'):
+            self.write('resume', resume, resume_id)
+        with self.assertRaisesRegex(Conflict, 'Nominal project progress changed'):
+            self.confirm(batch, detail)
+        [pending] = self.projects.handoff(project, self.plan)
+        self.assertEqual(pending, batch)
+        entry = batch['visits'][0]['id']
+        self.assertFalse(self.projects.links(self.plan, [dict(id=entry,revision=None)])[entry]['confirmed'])
+        self.assertEqual(self.detail(project)['goals'][0]['nominal'], 0)
+        self.assertEqual(path.read_bytes(), original)
+        # An already confirmed handoff remains an idempotent receipt.
+        self.assertEqual(self.confirm(confirmed_control, detail)['visits'], confirmed_control['visits'])
+        ordinary = self.write('prepare', {k:v for k,v in request.items() if k!='nominal_review'})
+        self.assertEqual(self.confirm(ordinary, detail)['visits'], ordinary['visits'])
+
+    def test_nominal_review_checks_receipts_beyond_recovery_page(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        paths = []
+        for i in range(14):
+            session, path, _ = self.physical_visit_fixture(project, timed=False, second=20*i, samples=i,
+                                                           goal_index=int(i==13))
+            self.projects.index(session)
+            paths.append(path)
+        detail = self.detail(project)
+        goal = detail['goals'][0]
+        self.assertEqual((goal['nominal'], goal['physical']), (130, 0))
+        request = dict(project=project, mode='physical', plan=self.plan, version=detail['version'],
+                       generation=detail['generation'], rows=[dict(goal=goal['id'],minutes=1,excess=False)],
+                       nominal_review={goal['id']:130})
+        # Rotating recovery can leave the thirteenth relevant receipt untouched.
+        receipt = paths[12].parent.parent/'session.json'
+        receipt.rename(receipt.with_suffix('.saved'))
+        self.projects = self.reopen_physical()
+        with self.assertRaisesRegex(Conflict, 'Nominal project progress changed'):
+            self.write('prepare', request)
+        self.assertEqual(self.detail(project)['goals'][0]['nominal'], 120)
+        self.assertEqual(self.projects.handoff(project, self.plan), [])
+        request['nominal_review'][goal['id']] = 120
+        self.assertEqual(self.write('prepare',request)['visits'][0]['duration_minutes'],1)
+
+    def test_pending_nominal_confirmation_checks_the_saved_receipt(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        session, path, _ = self.physical_visit_fixture(project, timed=False)
+        self.projects.index(session)
+        detail = self.detail(project)
+        goal = detail['goals'][0]
+        request = dict(project=project, mode='physical', plan=self.plan, version=detail['version'],
+                       generation=detail['generation'], rows=[dict(goal=goal['id'],minutes=1,excess=False)],
+                       nominal_review={goal['id']:10})
+        batch = self.write('prepare', request)
+        receipt = path.parent.parent/'session.json'
+        receipt.rename(receipt.with_suffix('.saved'))
+        self.projects = self.reopen_physical()
+        with self.assertRaisesRegex(Conflict, 'Nominal project progress changed'):
+            self.confirm(batch, detail)
+        self.assertEqual(self.projects.handoff(project, self.plan), [batch])
+        self.assertEqual(self.detail(project)['goals'][0]['nominal'], 0)
+        self.assertTrue(path.is_file())
+
+    def test_legacy_unconfirmed_physical_handoff_requires_review(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        request_id = uuid4().hex
+        detail = self.detail(project)
+        goal = detail['goals'][0]
+        request = dict(project=project, plan=self.plan, version=detail['version'], mode='physical',
+                       generation=detail['generation'], rows=[dict(goal=goal['id'], minutes=1, excess=False)])
+        batch = self.write('prepare', request, request_id)
+        with self.projects.db(True) as db:
+            db.execute('DELETE FROM project_handoff_reviews WHERE batch=?', (batch['batch'],))
+        self.projects = self.reopen_physical()
+        with self.assertRaisesRegex(Conflict, 'no saved nominal review'):
+            self.write('prepare',request,request_id)
+        with self.assertRaisesRegex(Conflict, 'no saved nominal review'):
+            self.confirm(batch,detail)
+        self.assertEqual(self.projects.handoff(project, self.plan), [batch])
+        fresh = self.write('prepare',request)
+        self.assertEqual(self.confirm(fresh,detail)['visits'],fresh['visits'])
+
+    def test_nominal_handoff_declines_incomplete_coverage(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        session, path, _ = self.physical_visit_fixture(project, timed=False)
+        self.projects.index(session)
+        detail = self.detail(project)
+        goal = detail['goals'][0]
+        request = dict(project=project, mode='physical', plan=self.plan, version=detail['version'],
+                       generation=detail['generation'], rows=[dict(goal=goal['id'],minutes=1,excess=False)],
+                       nominal_review={goal['id']:10})
+        with patch('asterielle.projects.NOMINAL_REVIEW_LIMIT',0):
+            with self.assertRaisesRegex(Conflict, 'Too many relevant receipts'):
+                self.write('prepare',request)
+        with patch('asterielle.projects.NOMINAL_REVIEW_SECONDS',0):
+            with self.assertRaisesRegex(Conflict, 'could not all be checked'):
+                self.write('prepare',request)
+        refresh = self.projects.refresh_nominal_handoff
+        def add_pending(action, key, value, signature):
+            checked = refresh(action, key, value, signature)
+            if value is request:
+                self.physical_visit_fixture(project, timed=False, second=20, samples=2)
+            return checked
+        with patch.object(self.projects, 'refresh_nominal_handoff', side_effect=add_pending):
+            with self.assertRaisesRegex(Conflict, 'could not all be checked'):
+                self.write('prepare',request)
+        self.assertFalse(self.projects.handoff(project, request['plan']))
+        self.assertEqual(self.detail(project)['goals'][0]['nominal'], 10)
+        self.assertTrue(path.is_file())
 
     def test_untimed_physical_pause_and_restart_index_nominal_while_revoking(self):
         from types import SimpleNamespace

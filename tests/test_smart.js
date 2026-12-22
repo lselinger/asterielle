@@ -3,6 +3,8 @@ import {previewOptimization} from '/smart-optimize.js';
 import {validateSchedule,validateState,emptyState,createStore,mergeImport,STORAGE_KEY,observingObjectives,programmePlanItem,splitVisit,appendVisit,acceptedVisits,acquisitionTargetId,planWithAcquisitionTargets,scheduleIntervals,reviewAcquisitionWindow} from '/planner-model.js';
 import {coversOpportunity} from '/celestial-trajectory.js';
 import sky from '/sky.js';
+import {imagingGuide,reconcileImaging} from '/guided-workflows.js';
+import {guidePlan} from '/observatory-preferences.js';
 
 const M=60000, epoch=Date.parse('2026-12-11T00:00:00Z');
 const stamp=ms=>new Date(ms).toISOString();
@@ -114,6 +116,25 @@ function cases() {
       plan.mode='live';
       plan.plan.items=[{...visit,id:id(0)}];
       assert(checked(plan).after.goal_ms===goal*1000,'sub-minute or deferred goal changed');
+    }
+  });
+  test('capture guide accepts exact programme goals through the review',()=>{
+    const target={id:'A',ra_hours:1,dec_degrees:47,frame:'ICRS'};
+    for(const goal of [10,30,60,90,120]){
+      const item=programmePlanItem({target:target.id,wall_seconds:240,filter:'lp',seconds:10,
+        integration_goal_seconds:goal,cadence:{overhead:7}});
+      const plan=guidePlan({id:id(99),name:'Programme',items:[item]});
+      const initial={step:0,goal:null,entryId:null,planId:null,targetId:null,configuration:null,review:null};
+      const state={route:{task:'plan',path:'/planner'},planner:{plan,ready:true,selectedTarget:target}};
+      const goalStep=reconcileImaging(initial,state,'plan-kept');
+      assert(imagingGuide.steps[3].confirm.available(goalStep,state),'goal unavailable: '+goal);
+      const confirmed=reconcileImaging(goalStep,state,'goal-kept');
+      assert(confirmed.step===4&&confirmed.goal===goal/60,'wrong goal: '+goal);
+      const restored=JSON.parse(JSON.stringify(confirmed));
+      const capture={target,origin:{planId:plan.id,entryId:item.id},minutes:goal/60,
+        mode:'deep_sky',durationApplied:true,limitsAvailable:true,exposure:10,review:{valid:true}};
+      const checked=reconcileImaging(restored,{...state,capture,route:{path:'/imaging',task:'capture'}},'configuration-checked');
+      assert(checked.step===7&&checked.review.minutes===goal/60,'review stalled: '+goal);
     }
   });
   test('forecasts intersect each panel opportunity without changing goal credit',()=>{

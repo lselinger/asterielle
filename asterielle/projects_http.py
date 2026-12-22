@@ -162,8 +162,6 @@ def post(handler):
                 context = ObservatoryContext.read_saved(handler.settings().directory)
                 mode = 'simulator' if context['mode']=='simulator' else 'physical'
                 require(value.get('mode')==mode, 'Switch to the project’s observing mode before continuing.')
-            if action=='prepare' and 'nominal_review' in value:
-                projects.recover(value['project'])
             result = projects.mutate(action,request_id,value)
         handler.reply(200,result)
     except ERRORS as error:
