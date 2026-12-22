@@ -6,7 +6,7 @@ Asterielle is a local, open-source observatory for Seestar smart telescopes. Exp
 
 [Get started](docs/getting-started/first-night.md) · [Knowledge Base](docs/index.md) · [Asterielle in Pictures](docs/gallery.md) · [Downloads](https://github.com/lselinger/asterielle/releases) · [Alpha.4 notes](docs/alpha-4-release.md)
 
-> This snapshot describes Asterielle v0.1.0-alpha.4 — Intelligent Observing. Outdoor astronomical qualification remains outstanding.
+> The published release is v0.1.0-alpha.4 — Intelligent Observing. This development branch also documents unreleased corrections. Outdoor astronomical qualification remains outstanding. See the [development status](docs/index.md).
 
 ## From a wish to an observing programme
 

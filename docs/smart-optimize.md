@@ -2,6 +2,8 @@
 
 Open **SMART Optimize** from **Plan check** in Mission Control. Review its comparison, then apply or cancel the proposal. You can undo an applied proposal until you save or make another relevant schedule edit. [Illustrated walkthrough](plan-your-first-night.md#optimize-the-whole-night).
 
+The published Alpha.4 release provides SMART planning. The recurring acquisition overhead described in the planning contract below is an unreleased development change.
+
 The browser uses the current plan and calculated observing opportunities. SMART preserves the requested targets and goals. Each block proposes telescope occupancy. Your integration goal is a request, and accepted integration is measured during observation. SMART Correct reviews an individual window.
 
 ## Scientific and planning contract

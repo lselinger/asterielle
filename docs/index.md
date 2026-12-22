@@ -1,6 +1,6 @@
 # Asterielle Knowledge Base
 
-**Asterielle v0.1.0-alpha.4 — Intelligent Observing** · Qualified application baseline `b03b4a6240a7f1f4e43243af730e3aa433f74099`.
+The published release is **v0.1.0-alpha.4 — Intelligent Observing**. This development branch also describes unreleased corrections. Check the labels in each guide when using the published release.
 
 Start with a first virtual night, then follow the paths that suit your own observing.
 
@@ -38,4 +38,4 @@ Start with a first virtual night, then follow the paths that suit your own obser
 
 The guide text and images can be read offline with the repository or source archive. External resources and optional sky surveys need a connection. The [documentation lifecycle](reference/documentation-process.md) defines review and controlled Wiki publication.
 
-These guides describe the Alpha.4 release. Outdoor astronomical qualification remains outstanding. Holodeck is simulated. Recorded Sky replays archived exposures. Physical acquisition and project credit require their own evidence.
+Outdoor astronomical qualification remains outstanding. Holodeck is simulated. Recorded Sky replays archived exposures. Physical acquisition and project credit require their own evidence. [Published Alpha.4 release notes](alpha-4-release.md) describe the released build. The development guides for [offline pointing](offline-pointing.md), [Projects](user-guide/projects.md), [Night Choreographer](reference/night-choreographer.md) and [Photon Finish](user-guide/workbench.md) identify subsequent changes.

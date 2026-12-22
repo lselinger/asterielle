@@ -11,6 +11,8 @@ The [feature lock and engineering rules](AGENTS.md) apply until the maintainer e
 5. **Integrate with evidence.** SSH-sign every commit and annotated release tag. Verify signatures with the trusted maintainer key and inspect the resulting tree. Include `Refs #<number>` in commits and link relevant issues in the PR. Prefer a PR for risky, multi-contributor or nontrivial integration work. A reviewed, authorized small documentation correction can go directly to develop. Preserve signed commits during integration. Never auto-close a physical gate with a code merge.
 6. **Record disposition.** An implementer posts scope, revision, results and limits. An independent reviewer posts the tested revision, environment, decisive observations, verdict and remaining gates in the issue or PR. Label retrospective work historical and use actual evidence dates. Close an implementation record only for its verified scope. Keep unresolved defects and field gates open. The human maintainer decides release readiness, publication and deployment separately.
 
+Photographic changes must follow the [Photographic Integrity Charter](docs/user-guide/workbench.md#photographic-integrity-charter), preserve originals and document processing provenance. Compare against genuine retained evidence and identify synthetic test fixtures.
+
 The maintainer sets priorities. Planning records the intended outcome. Implementation, independent assurance and documentation each report their own evidence. Identify an agent assessment by role when a shared account posts it. Do not count multiple reports from one account as independent GitHub approvals.
 
 ## Find the same record from a browser or CLI

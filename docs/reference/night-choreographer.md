@@ -1,5 +1,7 @@
 # Night Choreographer
 
+This guide covers the Alpha.4 workflow and identifies the unreleased cadence and nominal-progress changes below.
+
 Night Choreographer turns a group of photographic wishes into a programme you can review before committing observing time. It is useful when your targets compete for the same part of the night, when an obstruction interrupts a field, or when a later night offers a better chance to finish a project panel.
 
 ## Propose a programme
@@ -19,7 +21,7 @@ Return to **Night Choreographer → Saved observing programme → Reassess saved
 
 A project visit that stops early can still leave eligible finalized integration. Reassessment uses the project ledger's updated balance. Only qualified finalized Holodeck receipts contributed project integration in this scope. Holodeck creates simulated evidence. Recorded Sky can replay genuine archived exposures, with its own provenance, and does not turn those exposures into physical acquisition now. Ordinary wishes keep their requested integration until the observer revises them or uses a tracked project.
 
-SMART compares opportunities using priority and scarcity, then forecast evidence, clearance, transition cost and geometric preferences. It accounts for a bounded set of alternative interval allocations. Proposed wall time is the scheduled interval available for the visit. The integration ceiling reflects whole subexposures at the estimated frame cadence. The 10-second S30 Pro estimate adds seven seconds per frame, rounded up from a small indoor normal Observe sample. Other durations use an eight-second planning allowance. Deferred exposure settings reserve time on a 10-second assumption and still need review. Setup, target changes, filter changes and finalization retain their separate reserves. Expected accepted integration remains unknown. [SMART allocation](../smart-optimize.md) · [Photographic Projects](../user-guide/projects.md)
+**Unreleased development build.** SMART compares opportunities using priority and scarcity, then forecast evidence, clearance, transition cost and geometric preferences. It accounts for a bounded set of alternative interval allocations. Proposed wall time is the scheduled interval available for the visit. The integration ceiling reflects whole subexposures at the estimated frame cadence. The 10-second S30 Pro estimate adds seven seconds per frame, rounded up from two indoor normal Observe cycles. This is an estimate, not a guarantee of accepted frames or field throughput. Other durations use an eight-second planning allowance. Deferred exposure settings reserve time on a 10-second assumption and still need review. Setup, target changes, filter changes and finalization retain their separate reserves. Expected accepted integration remains unknown. [SMART allocation](../smart-optimize.md) · [Photographic Projects](../user-guide/projects.md)
 
 ## Programme handoff
 

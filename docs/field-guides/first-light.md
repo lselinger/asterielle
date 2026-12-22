@@ -2,6 +2,8 @@
 
 [Outdoor field qualification](index.md)
 
+This field playbook includes unreleased development pointing and accounting changes. Use the guide and offline pointing instructions for the candidate under test. Physical acquisition remains on hold pending repeatable outdoor qualification.
+
 Use this playbook to qualify a reviewed candidate on an actual observing night. Start with one dependable target and add a second, a project panel or a survey while conditions permit. Save the first useful astronomical data before running optional interruption tests.
 
 ## Before opening the arm

@@ -1,6 +1,6 @@
 # Your personal Workbench
 
-[Knowledge Base](../index.md) · Alpha.4 guide
+[Knowledge Base](../index.md) · Alpha.4 workflow with unreleased photographic controls identified below
 
 ## What and why
 
@@ -39,6 +39,8 @@ In **Workbench**, choose the **+ Image viewer** control in **Your instruments** 
 
 In **Sessions & Images**, choose a completed Asterielle stack in **Image Library** and select **Finish photograph**. In a detached Picture Frame, open **Picture Frame controls → Finish photograph**. Wait for **Automatic** to render the finish. **Finishing style → Classic (Alpha.4)** opens the earlier rendering on the same saved stack. **Compare original** shows the saved presentation. **Show finish** returns to your current adjustments.
 
+**Unreleased development build.** The automatic finishing refinements and palette controls in the next two paragraphs were added after Alpha.4. Classic finishing and reversible star reduction are available in Alpha.4.
+
 Automatic finishing uses a soft photographic stretch, highlight restraint and local chroma noise treatment. When supported sky samples agree on a broad tilt, it applies bounded **Gradient correction**. The status reports when a correction is applied. Set it to zero to keep the measured background variation in the presentation. Use background, contrast, warmth, saturation, highlight restraint and noise reduction to refine the result. Colour in the preview is a photographic interpretation. **Star reduction** starts at **Original**. Move it to the right to reduce the prominence of fitted stellar profiles. The first adjustment estimates the stellar profiles and may take longer on slower hardware. The status beneath the controls reports when the finish is ready. Move the slider back to **Original** to restore the stars while keeping your other finishing adjustments. Clear **Crop to supported edges** to see the full grid with low-support pixels masked.
 
 **Palette → Natural** keeps the automatic colours. With a saved integration recorded using the LP dual-band filter, **HOO-inspired** maps red-rich and cool-rich structures to red and cyan. **Artistic SHO-inspired** maps the same two RGB estimates to gold, turquoise and blue. These are photographic interpretations of overlapping RGB response. The camera recorded no separate sulphur channel. Broadband data keeps Natural, and the status tells you when there is too little colour evidence to apply an artistic palette. Use **Cool emphasis** to vary the balance and **Star reduction** to draw attention away from stars.
@@ -46,3 +48,11 @@ Automatic finishing uses a soft photographic stretch, highlight restraint and lo
 Choose **Export finished JPEG** after the preview updates. It renders at the selected crop's native resolution and carries the algorithm versions, gradient evidence, applied stellar strength, finishing parameters, applied palette and source identity in its image comment. Picture Frame pan, zoom and rotation are viewing controls. **Reset finish** restores the saved rendering. The FITS and original exposures are separate downloads.
 
 Preparation and export may take longer than the preview. Finish is available for completed local Asterielle RGB integrations with a supported contribution map. Finish can pause while observing is active. Preview settings are local to the open image and are recorded in the exported derivative.
+
+## Photographic Integrity Charter
+
+Asterielle's astrophotography processing is permanently non-generative and evidence-preserving. Original exposures, including rejected frames, remain available. Processing uses deterministic, documented and reproducible operations traceable to measured pixels or calibration inputs.
+
+Measured, interpolated, corrected, calibrated and integrated values have distinct provenance. Asterielle prohibits generative reconstruction, hallucinated detail and unverified sensor assumptions. Synthetic fixtures are labelled tests, never evidence of the sky. Operations that might suppress real signal use conservative defaults.
+
+Photographic finishing produces a separate presentation from the scientific integration. Artistic palettes interpret recorded RGB signal and do not establish independently measured emission channels. See [Projects](projects.md) for the distinction between nominal and verified integration.
