@@ -626,9 +626,12 @@ function paint() {
     const total = stats.accepted != null && stats.rejected != null ? stats.accepted+stats.rejected : null;
     const prefix=s.source==='simulator'?'':keepImage?'Independent ':s.source==='telescope'?'Native ':'';
     const rows = [['Accepted',stats.accepted,prefix],['Rejected',stats.rejected,prefix],
-                  ['Requested integration',stats.integration_seconds==null && stats.requested_integration_seconds?formatDuration(stats.requested_integration_seconds)+' requested · shutter time unavailable':null],
+                  ['Nominal accepted',Number.isFinite(stats.nominal_integration_seconds)?
+                      formatDuration(stats.nominal_integration_seconds)+' · '+stats.nominal_accepted+' unique accepted exposures':
+                      stats.integration_seconds==null && stats.requested_integration_seconds?
+                        formatDuration(stats.requested_integration_seconds)+' requested · shutter time unavailable':null],
                   ['Acceptance',total ? Math.round(100*stats.accepted/total)+'%' : null],
-                  ['Integration',stats.integration_seconds == null ? null : formatDuration(stats.integration_seconds)]];
+                  [(Number.isFinite(stats.nominal_integration_seconds)?'Device-timed integration':'Integration'),stats.integration_seconds == null ? null : formatDuration(stats.integration_seconds)]];
     for (const [label,value,scope=''] of rows) {
       let metric = $('stats').querySelector('[data-metric="'+label+'"]');
       if (!metric) {

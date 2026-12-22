@@ -12,7 +12,7 @@ from uuid import uuid4
 
 from asterielle import wish
 from asterielle.magic import Magic
-from asterielle.magic_programme import programme
+from asterielle.magic_programme import checked_programme, programme
 from asterielle.magic_state import Journal
 from asterielle.settings import Conflict
 from test_wish import configured
@@ -271,3 +271,29 @@ class ProgrammeTests(TestCase):
             observed['weather_intervals']=[[at(0),at(11),'unfavourable']]
             with self.assertRaisesRegex(ValueError,'forecast limit'):
                 programme(handler,source,'holodeck',False,None)
+
+    def test_physical_review_checks_wall_and_verified_integration_separately(self):
+        identity = dict(target='NGC0224',centre=['NGC0224',1,45,'J2000'],project=None,goal=None,
+                        objective_version=None,objective_generation=None,composition_revision=None,
+                        composition_digest=None,panel=None,filter='lp',seconds=10)
+        row = dict(identity,id='tested',name='Andromeda',remaining=60,nominal=60,
+                   problem=None,clearance='survey',weather_reasons=[],intervals=[[at(0),at(600)]],
+                   weather_intervals=[])
+        window = dict(date='2026-12-16')
+        sky = [dict(window=window,start=at(0),end=at(600),rows=[row])]
+        visit = dict(identity,objective='tested',start_utc=at(0),end_utc=at(120))
+        night = dict(window=window,start_utc=at(0),end_utc=at(600),visits=[visit])
+        exported = dict(assessment_revision='test',estimates=dict(setup=0,target=0,filter=0,finish=0),
+                        nights=[night])
+        basis = dict(mode={'mode':'live'},site=None,survey=2,simulator_revision=None,weather=['A','available'])
+        request = configured()
+        state = [dict(name='Prairie'),basis]
+        result = checked_programme(request,exported,state,sky,'physical',True)['visits'][0]
+        self.assertEqual(result['budget_seconds'],120)
+        self.assertEqual(result['integration_budget_seconds'],60)
+        visit['end_utc'] = at(180)
+        with self.assertRaisesRegex(ValueError,'estimated cadence'):
+            checked_programme(request,exported,state,sky,'physical',True)
+        visit['end_utc'] = at(60)
+        partial = checked_programme(request,exported,state,sky,'physical',True)['visits'][0]
+        self.assertEqual(partial['integration_budget_seconds'],30)

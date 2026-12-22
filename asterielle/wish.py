@@ -135,6 +135,9 @@ def resolve_objectives(wishes, projects, library, mode):
                            filter=goal['filter'], seconds=goal['seconds'], version=record['version'],
                            generation=record['generation'], panel=goal['panel'], mode=record['mode'],
                            revision=record['number'], composition=record['composition_name'])
+                if record['mode']=='physical':
+                    row.update(nominal=goal.get('nominal', goal['physical']),
+                               nominal_remaining=goal.get('nominal_remaining', goal['remaining']))
                 if record['archived']:
                     row['problem'] = 'project_archived'
                 elif record['mode'] != mode:

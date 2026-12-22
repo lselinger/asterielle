@@ -11,11 +11,12 @@ const link=(label,href)=>{const element=node('a',label);element.href=href;elemen
 const date=stamp=>stamp?new Date(stamp).toLocaleDateString():null;
 
 function sessionLabel(row) {
-  const {accepted,integration_seconds}=row.stats;
+  const {accepted,integration_seconds,nominal_integration_seconds}=row.stats;
   const status={completed:'Completed',stopped:'Stopped · partial',failed:'Failed',interrupted:'Interrupted'}[row.outcome];
   return [status,imageProvenance(row).label,row.filter,
     row.exposure_seconds?row.exposure_seconds+' s subs':null,
     accepted!=null?accepted+' accepted':null,integration_seconds?formatDuration(integration_seconds)+(row.source==='synthetic_fixture'?' simulated integration':' integrated'):null,
+    Number.isFinite(nominal_integration_seconds)?formatDuration(nominal_integration_seconds)+' nominal accepted':null,
     row.ended_at?new Date(row.ended_at).toLocaleString():null,
     row.qualification?'Engineering run':null].filter(Boolean).join(' · ');
 }

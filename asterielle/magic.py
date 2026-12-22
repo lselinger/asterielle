@@ -376,8 +376,11 @@ class Magic:
             group = groups.setdefault(row['project'], dict(project=row['project'],version=row['objective_version'],
                                                             generation=row['objective_generation'], rows=[]))
             capture = {k:row['capture'][k] for k in ('filter','seconds')}
-            group['rows'].append(dict(goal=row['goal'],visit=dict(id=row['id'], target_id=row['target'],
-              duration_minutes=row['budget_seconds']//60, notes='', assignment=None, capture=capture)))
+            visit = dict(id=row['id'], target_id=row['target'], duration_minutes=row['budget_seconds']//60,
+                         notes='', assignment=None, capture=capture)
+            if 'integration_budget_seconds' in row:
+                visit['wall_budget'] = True
+            group['rows'].append(dict(goal=row['goal'],visit=visit))
         if groups:
             self.projects.mutate('bind-programme',run.get('binding_request',run['id']),
                                  dict(plan=run['binding_plan'],mode='physical' if run['kind']=='physical' else 'simulator',
@@ -696,8 +699,15 @@ class Magic:
         # separate stop, and a fractional leftover never grants project credit
         # beyond the observer's authorised objective.
         wall=(end-at).total_seconds()
+        sub=row['capture']['seconds']
         minutes=min(row['budget_seconds']//60, remaining//60, ceil(wall/60))
-        if not minutes or wall<row['capture']['seconds']:
+        if physical and 'integration_budget_seconds' in row:
+            from .acquisition_budget import integration_capacity
+            count=min(row['integration_budget_seconds'],remaining,
+                      integration_capacity(wall,sub,deferred=row['seconds'] is None))//sub
+        else:
+            count=min(minutes*60,int(wall))//sub
+        if not count:
             self.skip(row,'No complete exposure fits the remaining visit or whole-minute objective.')
             return None
         self.drive('target',target_id=row['target'])
@@ -716,7 +726,6 @@ class Magic:
 
             evidence = PhysicalVisit(binding_plan, row, pending['session'], check_window,
                                      prepare_pointing=prepare_pointing)
-            count = min(minutes*60, int(wall)) // seconds
             self.drive('field_image',session=pending['session'],physical_visit=evidence,
                        setup_confirmed=True, seconds=seconds, count=count, autofocus=row['capture']['focus'])
         else:

@@ -319,7 +319,7 @@ function renderItems(plan) {
       const duration = el('input'); duration.type = 'number'; duration.min = '1'; duration.max = '720'; duration.step = '1';
       duration.dataset.guideId='plan.goal';duration.dataset.guideEntry=item.id;duration.value = item.duration_minutes; duration.id = `duration-${item.id}`; duration.disabled = !store.writable;
       duration.addEventListener('change', async () => {if(await update(i => { i.duration_minutes = duration.valueAsNumber; }))document.dispatchEvent(new CustomEvent('openseestar:workflow-action',{detail:{action:'goal-saved',entryId:item.id}}));});
-      const durationWrap = el('div'), durationLabel = el('label', 'Target integration · minutes'); durationLabel.htmlFor = duration.id; durationWrap.append(durationLabel, duration);
+      const durationWrap = el('div'), durationLabel = el('label', item.wall_budget?'Programme wall time · minutes':'Target integration · minutes'); durationLabel.htmlFor = duration.id; durationWrap.append(durationLabel, duration);
       const assignment = el('select'); assignment.id = `assignment-${item.id}`; assignment.disabled = !store.writable;
       assignment.append(option('', 'Unassigned · plan intent only'));
       for (const [deviceRef, profile] of Object.entries(ASSIGNMENTS)) {
@@ -899,6 +899,7 @@ async function start() {
         const items=night.visits.map(visit=>{
           const item={...newPlanItem(visit.target,visit.wall_seconds/60,catalogue),
             capture:{filter:visit.filter,seconds:visit.seconds}};
+          if(visit.cadence)item.wall_budget=true;
           if(visit.project){
             let group=groups.get(visit.project);
             if(!group){

@@ -54,6 +54,11 @@ SCHEMA = (
     """CREATE TABLE IF NOT EXISTS physical_exposure_times (
         raster TEXT PRIMARY KEY, starts INTEGER NOT NULL, ends INTEGER NOT NULL)""",
     """CREATE INDEX IF NOT EXISTS physical_exposure_times_end ON physical_exposure_times(ends)""",
+    """CREATE TABLE IF NOT EXISTS physical_nominal_receipts (
+        session TEXT PRIMARY KEY, digest TEXT NOT NULL, active INTEGER NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS physical_nominal_samples (
+        raster TEXT PRIMARY KEY, session TEXT NOT NULL, seconds INTEGER NOT NULL)""",
+    """CREATE INDEX IF NOT EXISTS physical_nominal_samples_session ON physical_nominal_samples(session)""",
     """CREATE TABLE IF NOT EXISTS project_import_reviews (
         project TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, document TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS project_coverage_products (
@@ -238,6 +243,21 @@ class Projects:
         return {row[0]: row[1] for row in db.execute(
             """SELECT goal, sum(credit) FROM project_sessions WHERE project=? AND status='final' GROUP BY goal""", (key,))}
 
+    def nominal_totals(self, db, key):
+        if db.execute("""SELECT count(*) FROM sqlite_master WHERE name IN
+                         ('physical_nominal_receipts','physical_nominal_samples','physical_exposure_claims')
+                      """).fetchone()[0] != 3:
+            return {}
+        # Verified claims have precedence. The advisory ledger cannot reserve
+        # a raster against verified credit or count it in two projects.
+        return dict(db.execute("""
+            SELECT s.goal, sum(n.seconds) FROM project_sessions s
+            JOIN physical_nominal_receipts r ON r.session=s.id AND r.active=1
+            JOIN physical_nominal_samples n ON n.session=s.id
+            LEFT JOIN physical_exposure_claims c ON c.raster=n.raster
+            WHERE s.project=? AND c.raster IS NULL GROUP BY s.goal
+        """, (key,)))
+
     def summary(self, db, project, document):
         totals = self.totals(db, project['id'])
         credit = 'simulated' if project['mode']=='simulator' else 'physical'
@@ -245,6 +265,11 @@ class Projects:
                       physical=totals.get(g['id'], 0) if credit=='physical' else 0,
                       remaining=max(0,g['requested']-totals.get(g['id'],0)),
                       surplus=max(0,totals.get(g['id'],0)-g['requested'])) for g in document['goals']]
+        if credit == 'physical':
+            advisory = self.nominal_totals(db, project['id'])
+            for goal in goals:
+                goal['nominal'] = goal['physical'] + advisory.get(goal['id'], 0)
+                goal['nominal_remaining'] = max(0, goal['requested'] - goal['nominal'])
         from .project_history import history_summary
         historical = history_summary(db,project['id']) if project['mode']=='physical' else {}
         return dict(**project, **{k:v for k,v in document.items() if k not in ('name','goals')},
@@ -365,19 +390,32 @@ class Projects:
         db.execute('INSERT INTO project_batches VALUES (?,?,?,?,?,0)',
                    (key, project['id'], plan, project['version'], project['generation']))
         for row in value['rows']:
-            exact(row, 'goal minutes excess entry' if programme else 'goal minutes excess')
+            exact(row, 'goal minutes excess entry wall_budget' if programme else 'goal minutes excess')
             goal_id = uuid(row['goal'])
             require(goal_id in goals and (programme or goal_id not in used))
             goal = goals[goal_id]
             minutes = integer(row['minutes'],1,720)
             remaining = goal['requested']-totals.get(goal_id,0)-used.get(goal_id,0)
-            require(type(row['excess']) is bool and remaining>0 and
-                    (minutes*60<=remaining or not programme and remaining<60 and minutes==1 and row['excess']),
-                    'Review the current remaining time and whole-minute request.')
-            used[goal_id] = used.get(goal_id,0)+minutes*60
+            wall_budgeted = programme and row['wall_budget']
+            if wall_budgeted:
+                from .acquisition_budget import integration_capacity, wall_budget
+                sub = goal['seconds']
+                available = (remaining//sub)*sub
+                amount = min(available, integration_capacity(minutes*60, sub))
+                require(row['wall_budget'] is True and project['mode']=='physical' and
+                        amount>0 and minutes*60<=wall_budget(available, sub),
+                        'Review the physical objective and its estimated frame cadence.')
+            else:
+                amount = minutes*60
+                require(type(row['excess']) is bool and remaining>0 and
+                        (amount<=remaining or not programme and remaining<60 and minutes==1 and row['excess']),
+                        'Review the current remaining time and whole-minute request.')
+            used[goal_id] = used.get(goal_id,0)+amount
             entry = identifier(row['entry']) if programme else str(uuid4())
             visit = dict(id=entry, target_id=goal['field'], duration_minutes=minutes, notes='', assignment=None,
                          capture=dict(filter=goal['filter'], seconds=goal['seconds']))
+            if wall_budgeted:
+                visit['wall_budget'] = True
             binding = dict(goal=goal_id, field=goal['centre'], filter=goal['filter'], seconds=goal['seconds'],
                            digest=doc['digest'], root=doc['root'], visit=visit, panel=goal['panel'])
             db.execute('INSERT INTO project_links VALUES (?,?,?,?,?)', (plan,entry,'',key,encoded(binding)))
@@ -405,7 +443,8 @@ class Projects:
                 entry = identifier(visit['id'])
                 require(entry not in entries and len(entries) < 96, 'Repeated or excessive programme visits.')
                 entries.add(entry)
-                rows.append(dict(goal=row['goal'], minutes=visit['duration_minutes'], excess=False, entry=entry))
+                rows.append(dict(goal=row['goal'], minutes=visit['duration_minutes'], excess=False, entry=entry,
+                                 wall_budget=visit.get('wall_budget', False)))
                 expected.append(visit)
             revision = {k:group[k] for k in ('version', 'generation')}
             batch = self.prepare(db, uuid4().hex,
@@ -632,18 +671,34 @@ class Projects:
                 return False
             return self.claim_physical(db, session, evidence, exposures) is None
 
+    @staticmethod
+    def index_nominal(db, session, proof):
+        existing = db.execute('SELECT digest FROM physical_nominal_receipts WHERE session=?',
+                              (session,)).fetchone()
+        if existing:
+            if proof is None or proof[0] != existing['digest']:
+                db.execute('UPDATE physical_nominal_receipts SET active=0 WHERE session=?', (session,))
+            return
+        if proof is None:
+            return
+        signature, exposures = proof
+        db.execute('INSERT INTO physical_nominal_receipts VALUES (?,?,1)', (session, signature))
+        db.executemany('INSERT OR IGNORE INTO physical_nominal_samples VALUES (?,?,?)',
+                       ((raster, session, seconds) for raster, seconds in exposures.items()))
+
     def index(self, session, *, backfill=True):
         """Index a pinned server-side session in its own evidence domain, by exact ID."""
         with self.db() as db:
             row = db.execute('SELECT * FROM project_sessions WHERE id=?',(uuid(session),)).fetchone() if db else None
-        if row is None or row['status'] == 'review':
+        if row is None:
             return
         binding = json.loads(row['binding'])
         link = binding['link']
         physical = binding['mode']=='physical'
         root = self.physical_root if physical else self.virtual_root/'recorded-sky'
-        if root is None:
+        if root is None or row['status']=='review' and not physical:
             return
+        nominal = None
         from .recorded_sky import open_registered
         try:
             with open_registered(root/session/'session.json') as stream:
@@ -657,8 +712,15 @@ class Projects:
             captured = integer(stats.get('captured',accepted+rejected),accepted+rejected,10**7)
             if physical:
                 from .physical_visit import accepted_exposures
-                seconds, evidence, exposures = accepted_exposures(root/session, report, link)
+                try:
+                    seconds, evidence, exposures = accepted_exposures(root/session, report, link)
+                except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                    _, evidence, samples = accepted_exposures(root/session, report, link, nominal=True)
+                    if samples:
+                        nominal = (digest([signature, evidence]), samples)
+                    raise
                 signature = digest([signature, evidence])
+                nominal = (signature, dict.fromkeys(exposures, link['seconds']))
             else:
                 try:
                     with open_registered(root/'qualification-sessions.json') as stream:
@@ -689,12 +751,20 @@ class Projects:
             signature, details, seconds, status = None, {}, None, 'review'
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             signature, details, seconds, status = None, {}, None, 'review'
-        if physical and status == 'final' and backfill:
+        if physical and nominal is not None and backfill:
             # Backfill bounded batches before letting a new claim take precedence.
             self.recheck_unclaimed_physical()
         with self.db(True) as db:
             current = db.execute('SELECT digest,status FROM project_sessions WHERE id=?',(session,)).fetchone()
-            if current is None or current['status']=='review':
+            if current is None:
+                return
+            if physical:
+                if (nominal is not None and current['status']!='final'
+                        and self.unclaimed_physical_sessions(db, 1)):
+                    return
+                self.index_nominal(db, session, nominal)
+            if current['status']=='review':
+                db.execute('UPDATE project_sessions SET checked=? WHERE id=?', (time_ns(),session))
                 return
             if current['status']=='final':
                 reason = None
@@ -737,6 +807,11 @@ class Projects:
             rows = [row for status in ('pending', 'final') for row in (db.execute(
                 'SELECT id FROM project_sessions WHERE status=? AND project=? ORDER BY checked,id LIMIT 12',
                 (status,key)).fetchall() if db else [])]
+            if mode is not None and mode[0]=='physical' and db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE name='physical_nominal_receipts'").fetchone():
+                rows += db.execute("""SELECT s.id FROM project_sessions s JOIN physical_nominal_receipts n
+                                      ON s.id=n.session AND n.active=1 WHERE s.status='review' AND s.project=?
+                                      ORDER BY s.checked,s.id LIMIT 12""", (key,)).fetchall()
         if mode is not None and mode[0] == 'physical':
             self.recheck_unclaimed_physical()
         for row in rows:

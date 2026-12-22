@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {formatDuration} from '/planner-model.js';
+import {acquisitionCadenceLabel} from '/acquisition-budget.js';
 import {bindOptimizationReport} from '/smart-optimize.js';
 
 const duration = milliseconds => formatDuration(Math.round(milliseconds / 1000));
@@ -106,8 +107,8 @@ export function createSmartPreview({snapshot, inspect, applyDraft, verify, targe
     const coverage = data => data.valid ? data.goals_covered_by_wall_time + ' of ' + count : 'Invalid draft';
     for (const [label, before, after] of [
       ['Allocated wall time', time(report.before.occupied_ms), time(report.after.occupied_ms)],
-      ['Time toward goals', time(report.before.goal_coverage_ceiling_ms), time(report.after.goal_coverage_ceiling_ms)],
-      ['Goals covered by wall time', coverage(report.before), coverage(report.after)],
+      ['Estimated integration toward goals', time(report.before.goal_coverage_ceiling_ms), time(report.after.goal_coverage_ceiling_ms)],
+      ['Goals covered at estimated cadence', coverage(report.before), coverage(report.after)],
       ['Scheduled entries', report.before.blocks, report.after.blocks],
       ['Schedule issues', report.issues.length, 0],
     ]) {
@@ -126,7 +127,7 @@ export function createSmartPreview({snapshot, inspect, applyDraft, verify, targe
     }
     const headlines = {
       feasible_proposal:report.before.valid ? 'SMART found a better allocation.' : 'SMART found a valid replacement for this draft.',
-      already_satisfactory:'This schedule already covers every goal in wall time.',
+      already_satisfactory:'This schedule already covers every goal at the estimated cadence.',
       no_improvement_found:'SMART found no meaningful improvement.',
       no_allocation:'None of the current entries can be allocated under these constraints.',
     };
@@ -146,7 +147,9 @@ export function createSmartPreview({snapshot, inspect, applyDraft, verify, targe
     summary.append(idle);
     const identities = new Set(input.plan.items.map(item => item.target_id)).size;
     summary.append(element('p', identities + ' targets retained across ' + count +
-      ' plan entries. Wall time is an integration ceiling before overhead and frame rejection.', 'small'));
+      ' plan entries. Estimates include recurring frame overhead. Setup, transitions, finalization and frame rejection can reduce achievable integration.', 'small'));
+    const sources=new Set(report.entries.map(entry=>acquisitionCadenceLabel(entry.cadence)));
+    summary.append(element('p',[...sources].join(' · '),'small'));
     if (report.goal_assessment === 'infeasible') {
       summary.append(element('p', report.capacity_shortfall_ms
         ? 'The goals exceed the total usable time by at least ' + duration(report.capacity_shortfall_ms) + '. Review the affected entries below.'

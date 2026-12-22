@@ -144,7 +144,7 @@ class SignalFidelity(TestCase):
             for index, duration in enumerate((None, 10, 5, None)):
                 path = folder/f'{index}.fits'
                 header = fits.Header({'BAYERPAT':'RGGB','ORIGSRC':'ALPACA','XBAYROFF':0,'YBAYROFF':0})
-                fits.PrimaryHDU(pixels+index, header).writeto(path)
+                fits.PrimaryHDU(pixels+(0 if index==3 else index), header).writeto(path)
                 frames.append(Exposure(path, seconds=duration, filter='LP', requested_seconds=10))
             stack = Stack(live_camera=True)
             for frame in frames[:2]:
@@ -155,6 +155,7 @@ class SignalFidelity(TestCase):
             self.assertEqual(stack.accepted, 3)
             self.assertIsNone(stack.integration)
             self.assertEqual(stack.requested_integration, 30)
+            self.assertEqual(list(stack.nominal_samples.values()), [10, 10])
             self.assertGreaterEqual(stack.coverage.max(), 3)
             output = folder/'integration.fits'
             stack.save(output, 'Controlled field', source='alpaca')

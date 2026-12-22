@@ -499,16 +499,20 @@ function showBalance(ui, project, show, hooks) {
   const remaining=project.goals.reduce((sum,g)=>sum+g.remaining,0);
   const progress=node('progress');
   progress.max=requested;progress.value=requested-remaining;
-  progress.setAttribute('aria-label',project.mode==='simulator'?'Simulated project goal progress':'Physical project goal progress');
+  progress.setAttribute('aria-label',project.mode==='simulator'?'Simulated project goal progress':'Device-verified project goal progress');
   const pinned=link('Open framing','/framing',projectFraming(project,{field:project.root}));
   const banner=node('p',project.mode==='simulator'?'Holodeck simulation':'Real observatory project · historical imports retain separate evidence','project-mode');
   const metrics=node('p',project.mode==='simulator'?(`${formatDuration(requested-remaining)} of ${formatDuration(requested)} simulated goal work · ${formatDuration(remaining)} left`+
-    (!remaining?' · Simulated time met':'')):`${formatDuration(requested-remaining)} finalized physical integration · ${formatDuration(remaining)} remaining`);
-  const grid=table(['Field','Filter','Goal',project.mode==='simulator'?'Simulated accepted':'Finalized physical','Remaining']);
+    (!remaining?' · Simulated time met':'')):`${formatDuration(requested-remaining)} device-verified integration · ${formatDuration(remaining)} remaining`);
+  const grid=table(['Field','Filter','Goal',project.mode==='simulator'?'Simulated accepted':'Device-verified',
+    'Remaining',...(project.mode==='physical'?['Nominal accepted']:[])]);
   for(const goal of project.goals)
     cells(grid.body,fieldLabel(goal),bands[goal.filter]+' · '+goal.seconds+' s',formatDuration(goal.requested),
       project.mode==='simulator'?formatDuration(goal.simulated)+(historical&&goal.at_close!==null?' · '+formatDuration(goal.at_close)+' when superseded':'')+(goal.surplus?' · '+formatDuration(goal.surplus)+' extra':''):formatDuration(goal.physical||0),
-      goal.remaining?formatDuration(goal.remaining):project.mode==='simulator'?'Simulated time met':'Physical time met');
+      goal.remaining?formatDuration(goal.remaining):project.mode==='simulator'?'Simulated time met':'Verified time met',
+      ...(project.mode==='physical'?[formatDuration(goal.nominal??goal.physical)]:[]));
+  if(project.mode==='physical')metrics.append(node('small',
+    ' · Nominal time uses requested durations of unique, accepted, attributed exposures. It can inform manual planning.'));
   const history=node('details'), historyList=node('ul');
   const defaultView=project.sessions.length?null:node('li','No linked finalized sessions yet.');
   const loadSessions=rows=>{
@@ -644,7 +648,7 @@ export async function openProjects({saved,getReference,projectId=null,projectVer
 
 function sameVisit(a,b) {
   return a && a.id===b.id && a.target_id===b.target_id && a.duration_minutes===b.duration_minutes &&
-    a.notes===b.notes && a.assignment===null && a.capture?.filter===b.capture.filter &&
+    a.notes===b.notes && a.wall_budget===b.wall_budget && a.assignment===null && a.capture?.filter===b.capture.filter &&
     a.capture?.seconds===b.capture.seconds && !a.visit_revision;
 }
 
@@ -659,7 +663,8 @@ export async function reviewProjectVisits(projectId, hooks) {
     const {pending}=await getProject({id:projectId,plan:plan.id});
     ui.heading.textContent='Continue '+project.name;
     const validMode=project.mode===hooks.mode()&&!project.archived;
-    const grid=table(['Select','Field and filter','Remaining','Already in this plan','Request tonight']);
+    const grid=table(['Select','Field and filter',project.mode==='physical'?'Verified goal remaining':'Remaining',
+      'Already in this plan','Request tonight']);
     const inputs=[];
     const wished=hooks.wish?.rows;
     for(const goal of project.goals.filter(g=>g.remaining&&(!wished||wished.has(g.id)))){
@@ -681,6 +686,13 @@ export async function reviewProjectVisits(projectId, hooks) {
       const cell=node('div');
       cell.append(minutes);
       if(goal.remaining<60)cell.append(labelled('Allow whole-minute request above remaining time',excess));
+      if(Number.isFinite(goal.nominal_remaining)&&goal.nominal_remaining<goal.remaining){
+        cell.append(node('small',formatDuration(goal.nominal_remaining)+' remaining on nominal evidence'));
+        cell.append(button(goal.nominal_remaining ? 'Use nominal estimate' : 'Leave out on nominal estimate',()=>{
+          pick.checked=goal.nominal_remaining>0;
+          if(pick.checked)minutes.value=Math.min(maximum,Math.ceil(goal.nominal_remaining/60));
+        }));
+      }
       const rowLabel=node('div');
       rowLabel.append(label);
       const opportunity=node('small',' · Visibility awaits calculation');

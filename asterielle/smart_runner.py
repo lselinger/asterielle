@@ -10,6 +10,7 @@ from .storage import ROOT
 
 MODULES = (
     ('browser-id', ('newBrowserId',)),
+    ('acquisition-budget', ('acquisitionCadence', 'acquisitionCapacity', 'acquisitionWall')),
     ('planner-model', ('continuousIntervals', 'intersectIntervals', 'scheduleIntervals')),
     ('smart-intervals', ('MIN_BLOCK', 'solveIntervals')),
     ('night-programme', ('optimizeProgramme',)),

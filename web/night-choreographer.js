@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {formatDuration,newId,withPlanWrite} from '/planner-model.js';
 import {readWishes,wishApi,wishRequest} from '/wish.js';
+import {acquisitionCadenceLabel} from '/acquisition-budget.js';
 import {compareProgrammes,PROGRAMME_VERSION} from '/night-programme.js';
 
 const KEY='asterielle.night-programme.v1';
@@ -201,13 +202,14 @@ export function installChoreographer({context,csrf,handoff}) {
             (visit.composition_revision?' · Composition R'+visit.composition_revision:'')+project,'small'));
           const reasons=[visit.scarce?'Scarce opportunity':null,visit.weather==='favourable'?'Favourable forecast':'Weather unconfirmed',
             visit.clearance==='unknown'?'Clearance unverified':null,overhead?'Transition estimate '+formatDuration(overhead/1000):null,
+            visit.cadence?acquisitionCadenceLabel(visit.cadence):null,
             visit.deferred_settings.length?'Settings to review before execution readiness':null].filter(Boolean);
           item.append(node('p',reasons.join(' · '),'small'));
           const limits=node('details');
           limits.append(node('summary','Timing and completion criteria'),node('p',
             'Eligible start '+stamp(visit.earliest_start_utc)+' through '+stamp(visit.latest_start_utc)+
             ' at this duration. Estimated preparation starts '+stamp(visit.preparation_start_utc)+'.','small'));
-          if(visit.integration_ceiling_seconds!==null)limits.append(node('p','Integration ceiling before delays or rejections '+
+          if(visit.integration_ceiling_seconds!==null)limits.append(node('p','Estimated integration ceiling '+
             formatDuration(visit.integration_ceiling_seconds)+'. Expected accepted integration is unknown.','small'));
           limits.append(node('p',visit.completion,'small'));item.append(limits);list.append(item);
         }
@@ -236,11 +238,15 @@ export function installChoreographer({context,csrf,handoff}) {
     for(const row of programme.objectives){
       const remainder=row.remaining_seconds===null?'Remaining time unavailable':formatDuration(row.remaining_seconds)+' remaining';
       const credit=row.accepted_seconds===null?'':(' · '+formatDuration(row.accepted_seconds)+
-        ' finalized '+(programme.mode==='simulator'?'Holodeck':'physical')+' credit');
-      const reason=!row.remaining_seconds?'':row.remaining_seconds<60?' · Below the whole-minute allocation minimum':
+        (programme.mode==='simulator'?' finalized Holodeck credit':' device-verified integration'));
+      const nominal=Number.isFinite(row.nominal_accepted_seconds)?
+        ' · '+formatDuration(row.nominal_accepted_seconds)+' nominal accepted · '+
+        formatDuration(row.nominal_remaining_seconds)+' nominal remaining for manual planning':'';
+
+      const reason=!row.remaining_seconds?'':row.remaining_seconds<60&&programme.mode==='simulator'?' · Below the whole-minute allocation minimum':
         !row.eligible_seconds?' · No compatible time in the selected windows':
-        row.proposed_wall_seconds<row.remaining_seconds?' · Some work remains after the proposed allocations':'';
-      goalsPanel.append(node('p',name(row)+' · '+remainder+credit+' · '+formatDuration(row.proposed_wall_seconds)+' proposed wall time'+reason,'small'));
+        (row.proposed_integration_ceiling_seconds??row.proposed_wall_seconds)<row.remaining_seconds?' · Some work remains after the proposed allocations':'';
+      goalsPanel.append(node('p',name(row)+' · '+remainder+credit+nominal+' · '+formatDuration(row.proposed_wall_seconds)+' proposed wall time'+reason,'small'));
     }
     host.append(goalsPanel);
   }

@@ -65,6 +65,25 @@ function checked(input) {
 function cases() {
   const passed=[];
   const test=(name,fn)=>{fn();passed.push(name);};
+  test('live SMART budgets complete frames using measured and fallback cadence',()=>{
+    for(const [seconds,ceiling,overhead] of [[10,30,7],[20,40,8],[30,30,8],[60,0,8],[null,30,8]]){
+      const input=example([2],1);
+      input.mode='live';
+      input.plan.items[0].capture={filter:'lp',seconds};
+      const report=checked(input);
+      assert(report.after.goal_coverage_ceiling_ms===ceiling*1000,'whole-frame ceiling for '+seconds);
+      assert(report.entries[0].cadence.overhead===overhead,'cadence basis for '+seconds);
+      assert(report.after.accepted_integration_ms===null,'a schedule carries no accepted integration');
+    }
+    const input=example([2],6);
+    input.mode='live';
+    input.plan.items[0].capture={filter:'lp',seconds:10};
+    let report=checked(input);
+    assert(report.after.occupied_ms===204000&&report.after.goal_coverage_ceiling_ms===120000,'12 frames × 17 s');
+    input.plan.items[0].wall_budget=true;
+    report=checked(input);
+    assert(report.after.occupied_ms===120000&&report.after.goal_coverage_ceiling_ms===70000,'transferred wall budget is not padded twice');
+  });
   test('forecasts intersect each panel opportunity without changing goal credit',()=>{
     const input=example([6,9],60,{names:['East panel','West panel'],windows:[[[0,16]],[[25,60]]]});
     const east=input.projection.results.get('East panel');

@@ -141,7 +141,7 @@ class ProjectTests(TestCase):
         self.assertEqual(restarted.detail(self.project)['generation'],3)
         self.assertEqual(restarted.detail(self.project)['sessions'][0]['status'],'review')
 
-    def physical_visit_fixture(self, project, *, second=0, samples=1, goal_index=0, check_centre=False):
+    def physical_visit_fixture(self, project, *, second=0, samples=1, goal_index=0, check_centre=False, timed=True):
         from datetime import datetime, timedelta, timezone
         from hashlib import sha256
         from astropy.io import fits
@@ -168,23 +168,88 @@ class ProjectTests(TestCase):
         start = datetime(2026,12,17,2,tzinfo=timezone.utc)+timedelta(seconds=second)
         stamp = start.isoformat()
         band = 'LP' if link['filter']=='lp' else 'IR'
-        fits.PrimaryHDU(np.full((4,4), samples, dtype=np.uint16),fits.Header({
-            'ORIGSRC':'ALPACA','EXPTIME':10,'REQEXPT':10,'FILTER':band,
-            'DATE-OBS':stamp,'CMDSTART':stamp,
-            'DATE-REC':(start+timedelta(seconds=11)).isoformat()})).writeto(path)
-        row = dict(file=path.name,accepted=True,observed_at=stamp,commanded_at=stamp,
-                   requested_seconds=10,exposure_seconds=10,filter=band,
+        header = fits.Header({'ORIGSRC':'ALPACA','REQEXPT':10,'FILTER':band,
+                              'CMDSTART':stamp,'DATE-REC':(start+timedelta(seconds=11)).isoformat()})
+        if timed:
+            header['EXPTIME'], header['DATE-OBS'] = 10, stamp
+        fits.PrimaryHDU(np.full((4,4), samples, dtype=np.uint16),header).writeto(path)
+        row = dict(file=path.name,accepted=True,observed_at=stamp if timed else None,commanded_at=stamp,
+                   requested_seconds=10,exposure_seconds=10 if timed else None,filter=band,
                    verified_field=dict(file=path.name,state='verified',max_displacement_arcmin=.8,
                                        original_sha256=sha256(path.read_bytes()).hexdigest()))
         (folder/'frames.jsonl').write_text(json.dumps(row)+'\n')
         report = dict(source='alpaca',id=link['session'],plan_visit=link,outcome='stopped',
                       products=['fits'],started_at=stamp,ended_at=(start+timedelta(seconds=15)).isoformat(),
-                      stats=dict(accepted=1,rejected=0,integration_seconds=10))
+                      stats=dict(accepted=1,rejected=0,integration_seconds=10 if timed else None))
         (folder/'session.json').write_text(json.dumps(report))
         return link['session'], path, row
 
     def reopen_physical(self):
         return Projects(self.compositions, self.root/'holodeck', self.root/'physical')
+
+    def test_nominal_samples_are_unique_and_do_not_change_verified_balance(self):
+        self.projects = self.reopen_physical()
+        project, other = self.create(mode='physical'), self.create(mode='physical')
+        first, path, row = self.physical_visit_fixture(project, timed=False)
+        second, _, _ = self.physical_visit_fixture(other, second=20, timed=False)
+        folder = path.parent.parent
+        journal, receipt = folder/'frames.jsonl', folder/'session.json'
+        journal.write_text(journal.read_text()+json.dumps(dict(accepted=False, rejection='test'))+'\n')
+        report = json.loads(receipt.read_text())
+        report['stats']['rejected'] = 1
+        receipt.write_text(json.dumps(report))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(self.projects.index, [first, second]))
+        self.projects = self.reopen_physical()
+        goals = [self.detail(key)['goals'][0] for key in (project, other)]
+        self.assertEqual(sum(goal['nominal'] for goal in goals), 10)
+        self.assertTrue(all(goal['physical']==0 and goal['remaining']==120 for goal in goals))
+        self.assertEqual(sum(goal['nominal_remaining'] for goal in goals), 230)
+        self.assertEqual(self.projects.physical_evidence([project,other], [first,second])[1], {})
+
+        # A later device-verified claim takes precedence over any estimate.
+        verified, _, _ = self.physical_visit_fixture(other, second=40)
+        self.projects.index(verified)
+        goals = [self.detail(key)['goals'][0] for key in (project, other)]
+        self.assertEqual([goal['nominal'] for goal in goals], [0,10])
+        self.assertEqual(goals[1]['physical'], 10)
+        self.assertEqual(goals[1]['remaining'], 110)
+
+    def test_physical_programme_binding_keeps_reviewed_wall_and_exact_capture_settings(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        detail = self.detail(project)
+        goal = detail['goals'][0]
+        visit = dict(id=str(uuid4()), target_id=goal['field'], duration_minutes=4, notes='', assignment=None,
+                     capture=dict(filter=goal['filter'],seconds=goal['seconds']),wall_budget=True)
+        group = dict(project=project,version=detail['version'],generation=detail['generation'],
+                     rows=[dict(goal=goal['id'],visit=visit)])
+        payload = dict(plan=self.plan,mode='physical',groups=[group])
+        too_long = deepcopy(payload)
+        too_long['groups'][0]['rows'][0]['visit']['duration_minutes']=5
+        with self.assertRaisesRegex(ValueError,'estimated frame cadence'):
+            self.write('bind-programme',too_long)
+        self.assertEqual(self.write('bind-programme',payload)['linked'], [visit['id']])
+        self.assertEqual(self.detail(project)['goals'][0]['remaining'],120)
+
+    def test_nominal_withdrawal_and_restart_keep_the_original_reserved(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        session, path, _ = self.physical_visit_fixture(project, timed=False)
+        self.projects.index(session)
+        self.assertEqual(self.detail(project)['goals'][0]['nominal'], 10)
+        original = path.read_bytes()
+        journal = path.parent.parent/'frames.jsonl'
+        journal.write_text(journal.read_text()+'\n')
+        generation = self.detail(project)['generation']
+        self.projects = self.reopen_physical()
+        self.projects.recover(project)
+        self.assertEqual(self.detail(project)['goals'][0]['nominal'], 0)
+        self.assertEqual(self.detail(project)['generation'], generation)
+        duplicate, _, _ = self.physical_visit_fixture(project, second=20, timed=False)
+        self.projects.index(duplicate)
+        self.assertEqual(self.detail(project)['goals'][0]['nominal'], 0)
+        self.assertEqual(path.read_bytes(), original)
 
     def test_partial_physical_credit_withdraws_when_timing_evidence_changes(self):
         from hashlib import sha256

@@ -35,7 +35,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  function optimizationSnapshot({saving=false}={}){
   const write=getPlanWriteState();
   return {...write,...getOptimizationProjection(),plan:getPlan(),draft,context:context(),
-    weather:weather.mode(),draftVersion,gesture:!!gesture,externalPending:write.externalPending||
+    weather:weather.mode(),mode:getSite()?.simulation_site ? 'simulator' : 'live',draftVersion,gesture:!!gesture,externalPending:write.externalPending||
       (!saving&&persisting)||!getCalculationState().current};
  }
  function markEdited(){

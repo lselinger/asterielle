@@ -46,7 +46,7 @@ def reassess(magic, run):
         for row in state[3]:
             if not row.get('problem') and not row.get('project'):
                 row['remaining'] = max(0,row['remaining'] - credit.get(row['id'], 0))
-                if row['remaining'] < 60:
+                if row['remaining'] < ((row['seconds'] or 10) if physical else 60):
                     row['problem'] = 'goal_complete'
         assessed = wish.now()
         observed = state[-2] or assessed

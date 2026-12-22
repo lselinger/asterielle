@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {acquisitionCadence,acquisitionCapacity} from '/acquisition-budget.js';
 import {newBrowserId} from '/browser-id.js';
 // Plan intent, storage and reviewed UI handoff. Catalogue/geometry requests only; no device adapters or execution methods.
 export const STORAGE_KEY = 'openseestar.planner';
@@ -68,7 +69,9 @@ export function observingObjectives(plan) {
    if(!groups.has(id))groups.set(id,{id,targetId:visit.target_id,visits:[],requested:0,allocated:0});
    const objective=groups.get(id),block=blocks.get(visit.id);
    objective.visits.push(visit);
-   objective.requested+=visit.duration_minutes*60;
+   objective.requested+=visit.wall_budget ?
+     acquisitionCapacity(visit.duration_minutes*60000,acquisitionCadence('live',visit.capture?.seconds))/1000 :
+     visit.duration_minutes*60;
    if(block)objective.allocated+=(Date.parse(block.end_utc)-Date.parse(block.start_utc))/1000;
  }
  return [...groups.values()];
@@ -200,6 +203,7 @@ export function validateState(state, catalogue) {
       if (Object.hasOwn(item,'catalogue_centre'))itemFields.push('catalogue_centre');
       if (Object.hasOwn(item,'capture'))itemFields.push('capture');
       if (Object.hasOwn(item,'visit_revision'))itemFields.push('visit_revision');
+      if (item.wall_budget===true)itemFields.push('wall_budget');
       if (!exact(item,itemFields) || (Object.hasOwn(item,'catalogue_centre')&&
           (!catalogue.previousCentreIds?.has(item.target_id)||!['previous','current'].includes(item.catalogue_centre))) ||
           (Object.hasOwn(item,'visit_revision')&&!uuid(item.visit_revision)) ||

@@ -196,6 +196,7 @@ class Stack:
         self.accepted = 0
         self.integration = 0.
         self.requested_integration = 0.
+        self.nominal_samples = {}
         self.first_command = None
         self.reference_time = None
         self.registrations = [] if refine_final else None
@@ -259,6 +260,14 @@ class Stack:
             pattern = bayer_pattern(header)
             if 'IMAGETYP' in header and str(header['IMAGETYP']).strip().lower() not in ('light', 'light frame'):
                 raise UnusableFrame('This FITS is not a light exposure.')
+            raster = None
+            if (self.live_camera and exposure.requested_seconds is not None
+                    and header.get('ORIGSRC') == 'ALPACA' and header.get('CAMNUM', 0) == 0):
+                from .camera_evidence import camera_raster
+                try:
+                    raster = camera_raster(hdu)
+                except ValueError:
+                    pass  # Report no nominal time for an unidentifiable sample.
             raw = _unsigned_image(hdu)
         if identity is not None and self.identity(exposure.path) != identity:
             raise UnusableFrame('The FITS original changed during decoding.')
@@ -348,6 +357,8 @@ class Stack:
             self.integration = None if exposure.seconds is None else self.integration + exposure.seconds
         if exposure.requested_seconds is not None:
             self.requested_integration += exposure.requested_seconds
+        if raster is not None:
+            self.nominal_samples.setdefault(raster, exposure.requested_seconds)
 
     def display_snapshot(self):
         # Downsample sums and coverage separately so uncovered pixels carry no weight.

@@ -364,3 +364,21 @@ class ServerSmartTests(TestCase):
         self.assertEqual(sequence(),['B','A'])
         first['remaining']=0
         self.assertEqual(sequence(),['B'])
+
+    def test_live_worker_and_server_agree_on_complete_frame_budgets(self):
+        from asterielle.acquisition_budget import integration_capacity
+        start,end='2026-12-17T02:00:00Z','2026-12-17T02:04:00Z'
+        row = dict(id='A',name='A',target='A',centre=['A',1,45,'J2000'],problem=None,
+                   priority=3,remaining=600,weather_intervals=[],filter='ircut',clearance='survey',
+                   intervals=[[start,end]])
+        night = dict(window=dict(date='2026-12-16'),start=start,end=end,rows=[row])
+        assessment = dict(observing_at=start,nights=[night],mode='live')
+        for seconds in (10,20,30,60,None):
+            row['seconds'] = seconds
+            visit, = allocate(assessment,[0],dict(setup=1,finish=1,target=0,filter=0))['nights'][0]['visits']
+            self.assertEqual(visit['wall_seconds'],120)
+            if seconds is None:
+                self.assertEqual(visit['cadence']['overhead'],8)
+                self.assertIsNone(visit['integration_ceiling_seconds'])
+            else:
+                self.assertEqual(visit['integration_ceiling_seconds'],integration_capacity(120,seconds))

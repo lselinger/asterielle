@@ -96,6 +96,7 @@ ASSETS = {
     '/magic.js': ('magic.js','text/javascript; charset=utf-8'),
     '/magic.css': ('magic.css','text/css; charset=utf-8'),
     '/pocket-magic.js': ('pocket-magic.js','text/javascript; charset=utf-8'),
+    '/acquisition-budget.js': ('acquisition-budget.js','text/javascript; charset=utf-8'),
     '/night-programme.js': ('night-programme.js','text/javascript; charset=utf-8'),
     '/night-choreographer.js': ('night-choreographer.js','text/javascript; charset=utf-8'),
     '/wish.js': ('wish.js','text/javascript; charset=utf-8'),

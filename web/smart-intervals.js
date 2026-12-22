@@ -7,6 +7,8 @@ const EXACT_LIMIT = 12;
 const BEAM_WIDTH = 128;
 const PROGRAMME_BEAM = 48;
 
+const minimumFor = job => job.minimum ?? MIN_BLOCK;
+
 function firstFit(windows, cursor, duration) {
   for (const [lo, hi] of windows) {
     const start = Math.max(cursor, lo);
@@ -27,7 +29,7 @@ function metrics(blocks) {
     targets.add(job.target);
     const duration = end - start;
     full += Number(duration >= job.goal);
-    credit += Math.min(duration, job.goal);
+    credit += Math.min(job.capacity?.(duration) ?? duration, job.integrationGoal ?? job.goal);
     reserve += Math.min(duration, job.request);
     if (i && blocks[i-1].job.target !== job.target) switches++;
     altitude += Math.round(job.altitude((start+end)/2) * 100) * duration;
@@ -121,15 +123,17 @@ function frontier(jobs, fixedTargets, start, consider, policy) {
         const mask = state.mask | entry;
         const cursor = state.end + (policy ? policy.gap(state.job,job) : 0);
         const occupied = state.usage.get(job.group)??0;
-        const budget = policy ? Math.min(job.goal,job.budget-occupied) : job.goal;
+        const left = job.budget-occupied;
+        const budget = policy ? Math.min(job.goal,policy.wall?.(job,left) ?? left) : job.goal;
+        const minimum = minimumFor(job);
         const durationLimit = policy ? policy.longest(job,cursor,budget) : budget;
-        if (durationLimit<MIN_BLOCK) continue;
-        const durations = durationLimit === MIN_BLOCK ? [MIN_BLOCK] : [durationLimit,MIN_BLOCK];
+        if (durationLimit<minimum) continue;
+        const durations = durationLimit === minimum ? [minimum] : [durationLimit,minimum];
         for (const duration of durations) {
           const a = firstFit(job.windows, cursor, duration);
           if (a === null) continue;
           const end = a + duration, full = state.full + Number(duration === job.goal);
-          const usage = policy ? new Map(state.usage).set(job.group,occupied+duration) : state.usage;
+          const usage = policy ? new Map(state.usage).set(job.group,occupied+(policy.spent?.(job,duration,left) ?? duration)) : state.usage;
           const key = policy ? [mask,job.id,[...usage].sort()].join('|') : (mask << 7n) | BigInt(full);
           const prior = next.get(key);
           const candidate={mask,full,end,targets:state.targets|target,usage,
@@ -186,7 +190,8 @@ function recoverSlack(jobs, fixed, start, score, consider) {
       if (mask & (1<<i)) continue;
       for (const [a,b] of job.windows) {
         const next=Math.max(a,time);
-        for (const duration of job.goal===MIN_BLOCK?[job.goal]:[job.goal,MIN_BLOCK]) {
+        const minimum=minimumFor(job);
+        for (const duration of job.goal===minimum?[job.goal]:[job.goal,minimum]) {
           const count=full+Number(duration===job.goal);
           if (count>fullNeeded || count+needed-path.length-1<fullNeeded || next+duration>b) continue;
           path.push({job,start:next,end:next+duration});
@@ -204,7 +209,7 @@ export function solveIntervals(entries, start, validDraft, policy=null) {
   const prior = entries.filter(j=>j.previous).map(job =>
     ({job,start:job.previous[0],end:job.previous[1]})).sort((a,b)=>a.start-b.start);
   const fixed = prior.filter(b=>b.job.fixed);
-  const jobs = entries.filter(j=>!j.fixed && j.windows.some(([a,b])=>b-a>=MIN_BLOCK));
+  const jobs = entries.filter(j=>!j.fixed && j.windows.some(([a,b])=>b-a>=minimumFor(j)));
   const measure = policy?.score ?? metrics;
   let best = validDraft ? prior : fixed, score = measure(best);
   const done = () => !policy && score[2] === entries.length;
@@ -248,15 +253,17 @@ export function solveIntervals(entries, start, validDraft, policy=null) {
       for (const job of order) {
         const earliest=cursor+(policy?policy.gap(path.at(-1)?.job,job):0);
         const occupied=usage.get(job.group)??0;
-        const budget=policy?Math.min(job.goal,job.budget-occupied):job.goal;
-        let duration=mode==='minimum' ? Math.min(budget,MIN_BLOCK) : budget;
+        const left=job.budget-occupied;
+        const budget=policy?Math.min(job.goal,policy.wall?.(job,left) ?? left):job.goal;
+        const minimum=minimumFor(job);
+        let duration=mode==='minimum' ? Math.min(budget,minimum) : budget;
         if (mode==='longest') duration=policy?policy.longest(job,earliest,budget):
           Math.min(budget,Math.max(0,...job.windows.map(([a,b])=>b-Math.max(a,earliest))));
-        if (duration<MIN_BLOCK) continue;
+        if (duration<minimum) continue;
         const a=firstFit(job.windows,earliest,duration);
         if (a!==null) {
           cursor=a+duration;
-          if (policy) usage.set(job.group,occupied+duration);
+          if (policy) usage.set(job.group,occupied+(policy.spent?.(job,duration,left) ?? duration));
           path.push({job,start:a,end:cursor});
         }
       }

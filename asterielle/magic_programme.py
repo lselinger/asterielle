@@ -124,7 +124,19 @@ def checked_programme(request, exported, state, nights, kind, autofocus, *, allo
                                   and prior['objective']!=row['id'])
                 gap = timedelta(minutes=estimates['target']*target_changed+estimates['filter']*filter_changed)
                 required(start>=instant(prior['end'])+gap, 'The programme lacks its estimated transition time.')
-            used[row['id']] = used.get(row['id'],0)+seconds
+            previous = used.get(row['id'], 0)
+            if kind=='physical':
+                from .acquisition_budget import integration_capacity, wall_budget
+                sub = capture['seconds']
+                deferred = row['seconds'] is None
+                available = ((row['remaining']-previous)//sub)*sub
+                amount = min(available, integration_capacity(seconds, sub, deferred=deferred))
+                required(amount>0 and seconds<=wall_budget(available, sub, deferred=deferred),
+                         'The reviewed physical visit does not fit the remaining objective at the estimated cadence.')
+                identity['integration_budget_seconds'] = amount
+            else:
+                amount = seconds
+            used[row['id']] = previous+amount
             required(used[row['id']]<=row['remaining'], 'The reviewed allocations exceed the authoritative remaining goal.')
             identity.update(id=str(uuid4()), objective=row['id'], name=row['name'], night=key, start=start.isoformat(),
                             end=end.isoformat(), capture=capture, requested_seconds=row['remaining'],

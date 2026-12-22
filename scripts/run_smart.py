@@ -14,7 +14,7 @@ from pathlib import Path
 from threading import Event, Thread
 
 root = Path(__file__).resolve().parent.parent
-files = ['smart-intervals.js', 'smart-optimize.js', 'planner-model.js', 'browser-id.js',
+files = ['acquisition-budget.js', 'smart-intervals.js', 'smart-optimize.js', 'planner-model.js', 'browser-id.js',
          'night-programme.js', 'celestial-trajectory.js', 'night-timeline.js', 'target-pictures.js',
          'picture-studio.js', 'smart-worker.js', 'planner-window.js', 'framing-state.js']
 

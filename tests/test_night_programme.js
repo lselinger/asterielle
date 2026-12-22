@@ -27,6 +27,25 @@ const assessment=(...nights)=>({site:'Fixture',mode:'simulator',timezone:'Americ
 export function testNightProgramme(){
   const passed=[];
   function test(name,fn){fn();passed.push(name);}
+  test('live programmes keep frame overhead distinct from night reserves and accepted evidence',()=>{
+    const visitsFor=(row,options=overhead)=>optimizeProgramme(
+      {...assessment(night('2026-12-16',0,[row])),mode:'live'},[0],options);
+    const row=objective('A',0,[[2,3],[15,17]],{seconds:10,remaining:90});
+    row.nominal=70;row.nominal_remaining=20;
+    const result=visitsFor(row);
+    const a=result.nights[0].visits;
+    assert(a.length===2&&a[0].wall_seconds===60&&a[0].integration_ceiling_seconds===30,'partial one-minute visit');
+    assert(a[1].wall_seconds===120&&a[1].integration_ceiling_seconds===60,'remaining frames use the next window');
+    assert(result.nights[0].finalization_ms===2*M&&a[0].preparation_start_utc===at(0),'reserves separate');
+    assert(a.every(row=>row.expected_integration_seconds===null)&&result.objectives[0].remaining_seconds===90,
+      'nominal values leave the authoritative balance alone');
+    for(const [seconds,ceiling] of [[20,40],[30,30],[60,0],[null,null]]){
+      const next=visitsFor(objective('A',0,[[2,3]],{seconds})).nights[0].visits;
+      if(ceiling===0)assert(next.length===0,'a 60 s sub and its overhead cannot fit in 60 s');
+      else assert(next[0].cadence.source==='planning_default'&&next[0].integration_ceiling_seconds===ceiling,
+        'fallback and deferred recipe for '+seconds);
+    }
+  });
   test('SMART places A then B then A around a disjoint obstruction with target and filter gaps',()=>{
     const a=objective('A',0,[[0,17],[32,50]],{priority:3,remaining:28*60,project:'A project',panel:1,blocked:15*60});
     const b=objective('B',0,[[17,32]],{priority:2,remaining:10*60,filter:'ircut'});
