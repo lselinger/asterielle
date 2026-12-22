@@ -482,18 +482,24 @@ export function continuousIntervals(intervals) {
  return merged;
 }
 
+function scheduleMicroseconds(stamp) {
+ const millis=Date.parse(stamp);
+ const fraction=stamp?.match(/\.(\d{1,6})(?:Z|\+00:00)$/)?.[1]||'';
+ const value=millis*1000+Number(fraction.padEnd(6,'0').slice(3));
+ if(!Number.isSafeInteger(value)||!/(?:Z|\+00:00)$/.test(stamp))fail('invalid_boundary');
+ return value;
+}
+
+// A schedule may start on or after the original instant.
+export function scheduleStart(stamp) {
+ return Math.ceil(scheduleMicroseconds(stamp)/1000);
+}
+
 // The calculator emits microseconds, but schedules can store only milliseconds.
 // Merge touching intervals at full precision before rounding either boundary.
 export function scheduleIntervals(rows) {
  if(!Array.isArray(rows))fail('missing_intervals');
- function micros(stamp){
-  const millis=Date.parse(stamp);
-  const fraction=stamp?.match(/\.(\d{1,6})(?:Z|\+00:00)$/)?.[1]||'';
-  const value=millis*1000+Number(fraction.padEnd(6,'0').slice(3));
-  if(!Number.isSafeInteger(value)||!/(?:Z|\+00:00)$/.test(stamp))fail('invalid_boundary');
-  return value;
- }
- const spans=rows.map(row=>[micros(row.start.utc),micros(row.end.utc)]);
+ const spans=rows.map(row=>[scheduleMicroseconds(row.start.utc),scheduleMicroseconds(row.end.utc)]);
  if(spans.some(([a,b])=>a>b))fail('reversed_interval');
  return continuousIntervals(spans).map(([a,b])=>[Math.ceil(a/1000),Math.floor(b/1000)]).filter(([a,b])=>b>a);
 }

@@ -111,6 +111,38 @@ export function testNightProgramme(){
         'another night still pays setup and finalization');
     }
   });
+  test('programme reserves start on or after fractional observing timestamps',()=>{
+    const date='2026-12-16';
+    const row=objective('B',0,[[5,7]],{remaining:60});
+    const prepared={night:date,target:'A',group:'A',filter:'ircut'};
+    const estimates={setup:2,finish:2,target:1,filter:1};
+    const input={...assessment(night(date,0,[row])),observing_at:at(3).replace('.000Z','.123456Z')};
+    for(const continuation of [prepared,null]){
+      const [visit]=optimizeProgramme(input,[0],estimates,continuation).nights[0].visits;
+      assert(visit.start_utc===at(5).replace('.000Z','.124Z')&&
+        visit.preparation_start_utc===at(3).replace('.000Z','.124Z'),'round the lower bound up');
+    }
+    row.intervals=indices([[5,6]],0);
+    assert(optimizeProgramme(input,[0],estimates,prepared).nights[0].visits.length===0,
+      'an expired fraction of a tight window cannot be recovered by rounding down');
+  });
+  test('resolved MAGIC defaults charge only effective filter changes',()=>{
+    const date='2026-12-16';
+    const first=objective('A',0,[[3,4]],{filter:null,remaining:60});
+    const second=objective('A',0,[[4,5]],{filter:'ircut',remaining:60});
+    second.id='Second objective';
+    const input={...assessment(night(date,0,[first,second])),observing_at:at(3)};
+    const estimates={setup:2,finish:2,target:1,filter:1};
+    const prepared={night:date,target:'A',group:'Previous visit',filter:'ircut'};
+    const visits=optimizeProgramme(input,[0],estimates,prepared,'ircut').nights[0].visits;
+    assert(visits.length===2&&visits.every(v=>v.transition.filter_ms===0),'default and explicit IR/CUT agree');
+    assert(visits[0].filter===null&&visits[0].deferred_settings.includes('filter'),'retain requested filter');
+    const changed=optimizeProgramme(input,[0],estimates,{...prepared,filter:'lp'},'ircut').nights[0].visits;
+    assert(changed.length===1&&changed[0].start_utc===at(4)&&changed[0].transition.filter_ms===M,
+      'a known change from LP still costs time');
+    const unresolved=optimizeProgramme(input,[0],estimates,prepared).nights[0].visits;
+    assert(unresolved.length===1&&unresolved[0].objective===second.id,'manual planning retains unresolved filter reserve');
+  });
   test('optional evenings and fractional balances preserve conservative limits',()=>{
     const a=objective('A',0,[[2,59]],{remaining:50});
     const b=objective('B',1440,[[2,59]],{remaining:300});

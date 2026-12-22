@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {acquisitionCadence,acquisitionCapacity,acquisitionWall} from '/acquisition-budget.js';
 import {MIN_BLOCK,solveIntervals} from '/smart-intervals.js';
-import {continuousIntervals,intersectIntervals,scheduleIntervals} from '/planner-model.js';
+import {continuousIntervals,intersectIntervals,scheduleIntervals,scheduleStart} from '/planner-model.js';
 
 export const PROGRAMME_VERSION=1;
 const MIN=MIN_BLOCK, parse=Date.parse, utc=ms=>new Date(ms).toISOString();
@@ -30,9 +30,8 @@ function transition(prior,next,estimates) {
   return {target_ms:target?estimates.target*MIN:0,filter_ms:filter?estimates.filter*MIN:0};
 }
 
-function build(assessment,selectedNights,estimates,prepared) {
-  const observing= parse(assessment.observing_at);
-  if(!Number.isFinite(observing)||!selectedNights.length||
+function build(assessment,selectedNights,estimates,observing,prepared,defaultFilter) {
+  if(!selectedNights.length||
     !Object.values(estimates).every(time=>Number.isInteger(time)&&time>=0&&time<=20))
     throw Error('Choose at least one evening and overhead estimates from 0 to 20 whole minutes.');
   const nights=assessment.nights.filter((_,i)=>selectedNights.includes(i)).map(night=>{
@@ -68,7 +67,7 @@ function build(assessment,selectedNights,estimates,prepared) {
       for(const {span,weather} of eligible){
         const wall=acquisitionWall(budget,cadence,MIN);
         jobs.push({id:row.id+'@'+night.window.date+':'+span[0],group:row.id,target:row.target,
-          night:night.window.date,filter:row.filter,goal:Math.min(wall,720*MIN,floor(duration(span))),
+          night:night.window.date,filter:row.filter??defaultFilter,goal:Math.min(wall,720*MIN,floor(duration(span))),
           budget,minimum,cadence,request:wall,windows:[span],peak:span[0],altitude:()=>0,
           moon:row.lunar_preference,peak_altitude:row.peak_altitude,clearance:row.clearance,
           priority:row.priority,rank,row,weather});
@@ -141,10 +140,12 @@ function explainGaps(night,jobs,visits) {
   return alternatives;
 }
 
-export function optimizeProgramme(assessment,selectedNights,estimates,prepared=null) {
-  const {nights,groups,jobs}=build(assessment,selectedNights,estimates,prepared);
+export function optimizeProgramme(assessment,selectedNights,estimates,prepared=null,defaultFilter=null) {
+  // MAGIC supplies its capture default. Manual proposals keep deferred filters unresolved.
+  const observing=scheduleStart(assessment.observing_at);
+  const {nights,groups,jobs}=build(assessment,selectedNights,estimates,observing,prepared,defaultFilter);
   const policy=scoring(estimates,prepared);
-  const startFloor=Math.max(nights[0]?.start??0,parse(assessment.observing_at));
+  const startFloor=Math.max(nights[0]?.start??0,observing);
   const result=solveIntervals(jobs,startFloor,false,policy);
   const usage=validate(result.blocks,jobs,policy,startFloor);
   const wallUsage=new Map(), assigned=new Map();

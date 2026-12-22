@@ -9,9 +9,12 @@ from .environment import instant
 from .immediate_observing import ALT_AZ_EXPOSURES
 
 
+DEFAULT_FILTER = 'ircut'
+
+
 def settings(row, autofocus):
     seconds = row['seconds'] if row['seconds'] is not None else 10
-    band = row['filter'] if row['filter'] is not None else 'ircut'
+    band = row['filter'] if row['filter'] is not None else DEFAULT_FILTER
     if (type(seconds) is not int or seconds not in ALT_AZ_EXPOSURES or
             band not in ('lp','ircut') or type(autofocus) is not bool):
         raise ValueError('Review the exposure and filter. This MAGIC mode requires supported Alt/Az capture settings.')
@@ -70,7 +73,8 @@ def programme(handler, source, kind, autofocus, calculate):
     return dict(result, **physical)
 
 
-def checked_programme(request, exported, state, nights, kind, autofocus, *, allow_empty=False, prepared=None):
+def checked_programme(request, exported, state, nights, kind, autofocus, *,
+                      allow_empty=False, observed=None, prepared=None):
     basis = state[-1]
     checked = {n['window']['date']:n for n in nights}
     bands = exported.get('nights')
@@ -91,9 +95,14 @@ def checked_programme(request, exported, state, nights, kind, autofocus, *, allo
             raise ValueError('The programme night does not match the reviewed site and observing window.')
         eligible = {entry['id']:entry for entry in authoritative['rows'] if not entry['problem']}
         required(type(night['visits']) is list and len(night['visits'])<=96, 'Too many visits in the programme.')
-        continuation = prepared if prepared and prepared['night']==key else None
-        floor = (instant(continuation['at']) if continuation else
-                 instant(authoritative['start'])+timedelta(minutes=estimates['setup']))
+        continuation = prepared if observed is not None and prepared and prepared['night']==key else None
+        floor = instant(authoritative['start'])
+        if observed is not None:
+            # SMART rounds lower bounds up to milliseconds. Compare its output
+            # with the full server timestamp here, including any setup reserve.
+            floor = max(floor, observed)
+        if continuation is None:
+            floor += timedelta(minutes=estimates['setup'])
         ceiling = instant(authoritative['end'])-timedelta(minutes=estimates['finish'])
         prior = None
         for value in night['visits']:
@@ -121,14 +130,16 @@ def checked_programme(request, exported, state, nights, kind, autofocus, *, allo
                          'This visit needs a reviewed skyline or confirmed Clear Horizon visibility.')
             if prior:
                 target_changed = prior['target']!=row['target']
-                filter_changed = (prior['capture']['filter']!=capture['filter'] or
-                                  (prior['filter'] is None or row['filter'] is None)
-                                  and prior['objective']!=row['id'])
+                filter_changed = prior['capture']['filter']!=capture['filter']
+                # A reviewed proposal still reserves time for unresolved settings.
+                # MAGIC reassessment already uses the authorized capture defaults.
+                if observed is None and prior['objective']!=row['id']:
+                    filter_changed |= prior['filter'] is None or row['filter'] is None
                 gap = timedelta(minutes=estimates['target']*target_changed+estimates['filter']*filter_changed)
                 required(start>=instant(prior['end'])+gap, 'The programme lacks its estimated transition time.')
             elif continuation:
                 gap = timedelta(minutes=(estimates['target']*(continuation['target']!=row['target'])
-                                         +estimates['filter']*(continuation['filter']!=row['filter'])))
+                                         +estimates['filter']*(continuation['filter']!=capture['filter'])))
                 required(start>=floor+gap, 'The programme lacks its estimated first transition time.')
             previous = used.get(row['id'], 0)
             if kind=='physical':

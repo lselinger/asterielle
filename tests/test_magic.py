@@ -184,9 +184,10 @@ class MagicTests(TestCase):
         action, run = self.magic.advance()
         self.assertEqual(action,'replan')
         self.assertEqual(run['records'][0]['accepted_seconds'],60)
+        observed = NOW+timedelta(seconds=180)
 
         def inputs(*_):
-            return deepcopy([*state[:-2],NOW+timedelta(seconds=180),basis])
+            return deepcopy([*state[:-2],observed,basis])
 
         def assess(_request, supplied, *_):
             next_a, next_b = supplied[3]
@@ -205,6 +206,26 @@ class MagicTests(TestCase):
             # pays a separate setup even after a successful same-night visit.
             self.assertEqual(cold['visits'][0]['start'],at(300))
             self.assertEqual(cold['visits'][-1]['start'],at(86520))
+
+            self.observe.arm = 'deployed'
+            observed += timedelta(microseconds=1)
+            _, narrow = self.magic.revise(self.magic.run, 'Fixture clock update.')
+            self.magic.reassess(narrow)
+            self.assertEqual(self.magic.run['authorization'], 'active')
+            self.assertEqual([v['target'] for v in self.magic.run['programme']['visits']], ['A','A'])
+
+            observed = NOW+timedelta(seconds=180, microseconds=123456)
+            b['intervals'] = [[at(300),at(420)]]
+            a['intervals'] = [[at(120),at(180)],[at(540),at(600)]]
+            _, wider = self.magic.revise(self.magic.run, 'Fixture visibility update.')
+            self.magic.reassess(wider)
+            self.assertEqual(self.magic.run['authorization'], 'active')
+            durable = self.magic.journal.load()['current']
+            first, returning, *_ = durable['programme']['visits']
+            self.assertEqual((first['target'], first['start'], first['end']),
+                             ('B', at(300.124), at(360.124)))
+            self.assertEqual((returning['target'], returning['start']), ('A', at(540)))
+            self.assertEqual(durable['records'], run['records'])
 
     def test_physical_preparation_requires_current_owned_stationary_readbacks(self):
         adapter = SimpleNamespace(key='scope', arm_readback=lambda pose:pose.get('arm'),
@@ -336,18 +357,34 @@ class ProgrammeTests(TestCase):
         dated = dict(window=window,start_utc=at(0),end_utc=at(600))
         visit = dict(objective='B',target='B',centre=row['centre'],filter='lp',seconds=10,
                      start_utc=at(60),end_utc=at(120))
-        prepared = dict(night=date,at=at(60),target='A',filter='ircut',group='A')
+        prepared = dict(night=date,target='A',filter='ircut',group='A')
+        observed = NOW+timedelta(seconds=60, microseconds=1)
         exported = dict(estimates=dict(setup=2,target=1,filter=1,finish=1),
                         assessment_revision='test',nights=[dict(dated,visits=[visit])],prepared=prepared)
         state = [dict(name='Prairie'),dict(mode=dict(MODE),site=None,survey=2,
                                           simulator_revision=7,weather=[None,'unavailable'])]
         with self.assertRaisesRegex(ValueError,'night reserve'):
             checked_programme(configured(),exported,state,sky,'holodeck',False)
-        with self.assertRaisesRegex(ValueError,'first transition'):
-            checked_programme(configured(),exported,state,sky,'holodeck',False,prepared=prepared)
         visit.update(start_utc=at(180),end_utc=at(240))
-        result = checked_programme(configured(),exported,state,sky,'holodeck',False,prepared=prepared)
-        self.assertEqual(result['visits'][0]['start'],at(180))
+        with self.assertRaisesRegex(ValueError,'first transition'):
+            checked_programme(configured(),exported,state,sky,'holodeck',False,
+                              observed=observed,prepared=prepared)
+        with self.assertRaisesRegex(ValueError,'night reserve'):
+            checked_programme(configured(),exported,state,sky,'holodeck',False,observed=observed)
+        visit.update(start_utc=at(180.001),end_utc=at(240.001))
+        result = checked_programme(configured(),exported,state,sky,'holodeck',False,
+                                  observed=observed,prepared=prepared)
+        self.assertEqual(result['visits'][0]['start'],at(180.001))
+
+        row['filter'] = visit['filter'] = None
+        visit.update(start_utc=at(120.001),end_utc=at(180.001))
+        result = checked_programme(configured(),exported,state,sky,'holodeck',False,
+                                  observed=observed,prepared=prepared)
+        self.assertIsNone(result['visits'][0]['filter'])
+        self.assertEqual(result['visits'][0]['capture']['filter'],'ircut')
+        with self.assertRaisesRegex(ValueError,'first transition'):
+            checked_programme(configured(),exported,state,sky,'holodeck',False,
+                              observed=observed,prepared=dict(prepared,filter='lp'))
 
     def test_authoritative_geometry_weather_time_and_capture_apply_again(self):
         request=configured()

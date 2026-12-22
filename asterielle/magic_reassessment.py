@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from . import wish
 from .environment import instant
-from .magic_programme import checked_programme
+from .magic_programme import DEFAULT_FILTER, checked_programme
 from .observing import resolve_window
 from .smart_runner import allocate
 
@@ -57,8 +57,8 @@ def reassess(magic, run):
         prepared = magic.prepared_visit(run)
         if prepared:
             night = next((nights[i] for i in selected if nights[i]['window']['date']==prepared['night']), None)
-            prepared = (dict(prepared, at=observed.isoformat())
-                        if night and instant(night['start'])<=observed<instant(night['end']) else None)
+            if not night or not instant(night['start'])<=observed<instant(night['end']):
+                prepared = None
         unproductive = {(entry.get('night'),entry['objective']) for entry in run['records']
                         if entry['outcome']=='no accepted exposures'}
         for night in nights:
@@ -71,9 +71,9 @@ def reassess(magic, run):
         export = allocate(dict(nights=nights, observing_at=observed.isoformat(), revision=token,
                                site=state[0]['name'], mode=basis['mode']['mode'],timezone=state[0]['timezone'],
                                basis=basis, survey_revision=basis['survey'], forecast_revision=basis['weather'][0],
-                               forecast_state=basis['weather'][1]), selected, old['estimates'], prepared)
+                               forecast_state=basis['weather'][1]), selected, old['estimates'], prepared, DEFAULT_FILTER)
         planned = checked_programme(request,export,state,nights,run['kind'],old['autofocus'],
-                                    allow_empty=True,prepared=prepared)
+                                    allow_empty=True,observed=observed,prepared=prepared)
         if wish.inputs(handler,request)[-1]!=basis:
             raise wish.Changed('Observing inputs changed during SMART reassessment. Review the latest programme.')
         if physical:

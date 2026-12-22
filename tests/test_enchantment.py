@@ -266,6 +266,9 @@ class PhysicalAuthorizationTests(TestCase):
         with patch('asterielle.magic.clock', return_value=now) as clock:
             def admitted():
                 return monitor.physical_visit_allowed(visit, 'approved', now, end, 5)
+            clock.return_value -= timedelta(microseconds=1)
+            self.assertFalse(admitted())
+            clock.return_value = now
             self.assertTrue(admitted())
             clock.return_value += timedelta(microseconds=1)
             self.assertFalse(admitted())
