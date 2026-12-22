@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {visitGoalSeconds} from '/planner-model.js';
 // Versioned view preference only. No endpoint, ownership, credential or online state.
 export const cameraLabel=number=>number===0?'Telephoto':number===1?'Wide Angle':'Camera';
 export const MODE_KEY='openseestar.observatory';
@@ -12,7 +13,7 @@ export function guideState(kind,provider){
  let previous='';const publish=(force=false)=>{let data;try{data={kind,...provider()};}catch{return;}const key=JSON.stringify(data);if(force||key!==previous){previous=key;document.dispatchEvent(new CustomEvent('openseestar:workflow-state',{detail:data}));}};
  document.addEventListener('openseestar:workflow-query',()=>publish(true));return publish;
 }
-export function guidePlan(plan){return plan?{id:plan.id,name:plan.name,items:plan.items.map(i=>({id:i.id,target_id:i.target_id,duration_minutes:i.duration_minutes}))}:null;}
+export function guidePlan(plan){return plan?{id:plan.id,name:plan.name,items:plan.items.map(i=>({id:i.id,target_id:i.target_id,duration_minutes:visitGoalSeconds(i)/60}))}:null;}
 // One destination vocabulary; Workbench instruments remain a separate rail.
 export const DESTINATIONS=[['observatory','Workbench','/','workbench'],['observe','Observe','/observe','home'],['explore','Explore Sky','/planner#explore','targets'],['framing','Picture Perfect','/framing','targets'],['projects','Projects','/framing?view=projects','gallery'],['plan','Mission Control','/planner#plan','plan'],['wish','WISH','/planner?tool=wish#plan','targets'],['magic','MAGIC','/magic','plan'],['equipment','Equipment','/?classic=1#equipment','telescope'],['terrestrial','Terrestrial','/?view=terrestrial&standalone=1','camera'],['storage','Storage','/?tool=equipment#observatory-storage','storage'],['capture','Capture Planning','/imaging#capture','camera'],['control','Remote Control','/?view=remote&standalone=1','alignment'],['images','Sessions & Images','/imaging#images','gallery'],['setup','Setup & Alignment','/?classic=1#setup','alignment'],['pulse','Pulse','/?tool=pulse','pulse'],['settings','Settings','/settings','settings'],['diagnostics','Diagnostics','/?classic=1#diagnostics','connection']];
 export function telescopeStatus(profile,view){

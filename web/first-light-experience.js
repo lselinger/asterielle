@@ -3,7 +3,7 @@
 /* Stage B/C presentation and browser-local intent. No device commands or authority. */
 import {rememberDisclosure} from '/observatory-preferences.js';
 import {guideState,guidePlan} from '/observatory-preferences.js';
-import {formatDuration,acquisitionTargetId,observingObjectives} from '/planner-model.js';
+import {formatDuration,visitGoalSeconds,acquisitionTargetId,observingObjectives} from '/planner-model.js';
 import {installModelArt} from '/model-artwork.js';
 import {createStore,validateLibraryManifest,STORAGE_KEY,newId,withPlanWrite} from '/planner-model.js';
 const $=id=>document.getElementById(id);
@@ -16,6 +16,7 @@ export function savePlanTime(store,{planId,itemId,targetId,minutes,selectPlan=fa
  if(!Number.isInteger(minutes)||minutes<1||minutes>720)throw new Error('Saved plans use 1–720 whole minutes. Choose a whole-minute duration in that range.');
  const next=store.state,plan=next.plans.find(p=>p.id===planId),item=plan?.items.find(i=>i.id===itemId);
  if(!item||item.target_id!==targetId)throw new Error('The selected plan entry does not match this target. Reload before editing.');
+ if(item.wall_budget)throw new Error('Review the programme visit’s goal and wall reservation in Mission Control.');
  item.duration_minutes=minutes;if(selectPlan)next.selected_plan_id=plan.id;return store.save(next);
 }
 
@@ -135,12 +136,12 @@ export function installFirstLight(){
    const plans=store?.state.plans||[],item=currentPlan?.items.find(i=>i.id===entry.value),matches=currentPlan?.items.filter(i=>i.target_id===(target?.canonical_id??target?.id))||[];
    const create=!plans.length,add=!!currentPlan&&!matches.length;
    save.textContent=create?'Create my plan':add?'Add target to my plan':'Save planned time';
-   save.disabled=!target||!store?.writable||!valid||!deep||(!create&&!currentPlan)||(matches.length>0&&!item)||(!!item&&item.duration_minutes===minutes);
-   status.textContent=storeError||(!valid?'Saved plans use 1–720 whole minutes.':!target?'Choose a target and the time you want to give it.':create?`Create “My first night” with ${target.name} for ${minutes} minutes. Planning only.`:!currentPlan?'Choose which plan should receive this target.':add?`Add ${target.name} for ${minutes} minutes to “${currentPlan.name}”. Other targets stay unchanged.`:!item?'This target appears more than once. Choose exactly which entry to update.':minutes===item.duration_minutes?`Saved plan allocation: ${minutes} minutes in “${currentPlan.name}”. No acquisition started.`:`Unsaved time: ${minutes} minutes. Save to update only this entry in “${currentPlan.name}” (currently ${item.duration_minutes} minutes).`);
+   save.disabled=!target||!store?.writable||!valid||!deep||(!create&&!currentPlan)||(matches.length>0&&!item)||Boolean(item&&(item.wall_budget||item.duration_minutes===minutes));
+   status.textContent=storeError||(item?.wall_budget?`${formatDuration(visitGoalSeconds(item))} integration goal · ${formatDuration(item.duration_minutes*60)} reserved wall time. Review programme visits in Mission Control.`:!valid?'Saved plans use 1–720 whole minutes.':!target?'Choose a target and the time you want to give it.':create?`Create “My first night” with ${target.name} for ${minutes} minutes. Planning only.`:!currentPlan?'Choose which plan should receive this target.':add?`Add ${target.name} for ${minutes} minutes to “${currentPlan.name}”. Other targets stay unchanged.`:!item?'This target appears more than once. Choose exactly which entry to update.':minutes===item.duration_minutes?`Saved plan allocation: ${minutes} minutes in “${currentPlan.name}”. No acquisition started.`:`Unsaved time: ${minutes} minutes. Save to update only this entry in “${currentPlan.name}” (currently ${item.duration_minutes} minutes).`);
   }
   function prefillTime(){
    const item=currentPlan?.items.find(i=>i.id===entry.value);
-   if(!timeTouched&&item){prefilling=true;try{$('imaging-total-minutes').value=String(item.duration_minutes);$('imaging-total-minutes').dispatchEvent(new Event('input',{bubbles:true}));}finally{prefilling=false;}}
+   if(!timeTouched&&item){prefilling=true;try{$('imaging-total-minutes').value=String(visitGoalSeconds(item)/60);$('imaging-total-minutes').dispatchEvent(new Event('input',{bubbles:true}));}finally{prefilling=false;}}
   }
   function entries(){
    const state=store?.state,plans=state?.plans||[];
@@ -152,7 +153,7 @@ export function installFirstLight(){
    currentPlan=plans.find(p=>p.id===destinationId);entry.replaceChildren();
    const matches=currentPlan?.items.filter(i=>i.target_id===(target?.canonical_id??target?.id))||[];
    if(matches.length>1)entry.append(new Option('Choose the occurrence to update',''));
-   matches.forEach(item=>entry.append(new Option(`${currentPlan.name} · position ${currentPlan.items.indexOf(item)+1} · ${item.duration_minutes} min${item.notes?' · '+item.notes.slice(0,60):''}`,item.id)));
+   matches.forEach(item=>entry.append(new Option(`${currentPlan.name} · position ${currentPlan.items.indexOf(item)+1} · ${formatDuration(visitGoalSeconds(item))} goal${item.notes?' · '+item.notes.slice(0,60):''}`,item.id)));
    if(originEntry&&matches.some(i=>i.id===originEntry))entry.value=originEntry;
    entryLabel.hidden=matches.length<2;prefillTime();update();publishGuide();
   }
