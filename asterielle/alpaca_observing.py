@@ -454,19 +454,19 @@ class AlpacaCamera:
                 break
             if self.unsafe() or not self.tracked:
                 raise RuntimeError('Equipment state changed before optical correction.')
-            correction = recovery = None
+            correction = None
             if offset <= 20:
                 correction = recenter(wanted, measured, wanted, max_arcmin=20)
                 correction_used = True
                 self.observing.publish(status='Correcting the remaining pointing error')
             elif not sync_used and offset <= 1200:
-                site, lease = context
-                recovery = dict(id=uuid4().hex, site=site, lease=lease, target=dict(target), captured=captured,
-                                path=frame.path, identity=identity, solution=result, receipt=receipt_path)
                 sync_used = True
                 self.observing.publish(status='Synchronizing the measured field and returning to the target')
             else:
                 raise RuntimeError('Optical pointing is outside the supervised correction range. Recheck telescope setup.')
+            site, lease = context
+            recovery = dict(id=uuid4().hex, site=site, lease=lease, target=dict(target), captured=captured,
+                            path=frame.path, identity=identity, solution=result, receipt=receipt_path)
             self._action('session_camera_disconnect', camera_handoff=True)
             session = self.service._session
             if session.error or set(session.owned(self.record)) != {('telescope', 0)}:

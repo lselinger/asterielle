@@ -65,7 +65,7 @@ class Motion:
         self.abort_thread=None;self.abort_receipt=None
         self.pointing_dispatch = Lock()
         self.pointing_receipts=[]
-        if self.marker.exists() or self.marker.is_symlink():
+        if self._marker_may_exist():
             self.state.update(phase='uncertain',error='previous_motion_unreconciled')
 
     def unsafe(self):
@@ -79,6 +79,16 @@ class Motion:
                     pointing_preparation=deepcopy(self.pointing_preparation),pointing_used=self.pointing_used,
                     tracking_used=sorted(self.tracking_used),abort_receipt=deepcopy(self.abort_receipt),
                     pointing_receipts=deepcopy(self.pointing_receipts), **state)
+
+    def _marker_may_exist(self):
+        # A lookup failure cannot establish that there is no outstanding motion.
+        try:
+            self.marker.lstat()
+        except FileNotFoundError:
+            return False
+        except OSError:
+            return True
+        return True
 
     def _mark(self, key, command):
         fd = directory_fd(self.service.directory)
@@ -522,7 +532,7 @@ class Motion:
         transport=None;count=0;mutated=False
         endpoint=AlpacaEndpoint(record['ip'],record['port'])
         def query(member, *, command=False, camera=None):
-            nonlocal count
+            nonlocal count,mutated
             if self.cancel.is_set():raise AlpacaError('operator_stop_no_motor_abort_sent')
             if count>=((17 if s.get('encoder_recovery') else 8 if getattr(self.service,'independent_pointing_proof',False) else 7) if action=='motion_reconcile' else 33 if extended_park else 15) or time.monotonic()>=deadline:raise AlpacaError('operation_deadline')
             count+=1;number=None
@@ -620,7 +630,7 @@ class Motion:
                 s.update(phase='awaiting_observer',error=None,after=dict(tracking=False,slewing=slewing,atpark=parked))
         except Exception as error:
             reason=str(error) if isinstance(error,AlpacaError) else 'timeout' if isinstance(error,TimeoutError) else 'transport_error'
-            s.update(phase='uncertain' if mutated or self.marker.exists() else 'preflight_failed',error=reason)
+            s.update(phase='uncertain' if mutated or self._marker_may_exist() else 'preflight_failed',error=reason)
         finally:
             with self.service.lock:
                 if self.cancel.is_set():s.update(phase='uncertain',error='operator_stop_no_motor_abort_sent')
@@ -644,17 +654,17 @@ class Motion:
                 'motion_pointing_stop':{'action','id'},
                 'motion_pointing_confirm':{'action','id','operation_id','observation'}}
         if action not in fields or set(value)!=fields[action]:raise ValueError('Exact attended pointing fields required')
-        if correction is not None and (not independent_observe or action not in ('motion_pointing_prepare','motion_pointing_execute')):
-            raise PermissionError('Sky correction requires the owning independent pointing worker.')
+        if correction is not None and recovery is None:
+            raise PermissionError('Sky correction requires a bound pointing exposure.')
         if recovery is not None:
             from threading import current_thread
             observe = getattr(service, 'immediate_observing', None)
-            if (not independent_observe or not observing or equatorial or correction is not None
+            if (not independent_observe or not observing or equatorial or owner is None
                     or action not in ('motion_pointing_prepare', 'motion_pointing_execute')
                     or observe is None or observe.adapter is not owner or current_thread() is not observe.worker
                     or owner.optical_recovery is not recovery or value['id'] != owner.key
                     or value['target_id'] != recovery['target']['id']):
-                raise PermissionError('Optical Sync requires the owning Observe attempt.')
+                raise PermissionError('Optical recovery requires the owning Observe attempt.')
         with service.lock:
             if equatorial and not observing:raise PermissionError('EQ pointing requires the verified Observe alignment workflow')
             if not observing and (not getattr(service,'supervised_pointing',False) or not service.experimental_motion):
@@ -779,6 +789,7 @@ class Motion:
         indoor = not observing and independent and getattr(service,'indoor_pointing_proof',False)
         direct = action=='motion_pointing_execute' and (independent_observe or indoor and value['confirmation']=='ONE DIRECT INDOOR GOTO')
         dithering = action == 'motion_pointing_dither'
+        sync_recovery = recovery is not None and correction is None
         stopping_tracking = action == 'motion_pointing_tracking' and value['enabled'] is False
         deadline=time.monotonic()+(260 if action=='motion_pointing_initialize' else 150 if action=='motion_pointing_execute' else 45)
         endpoint=AlpacaEndpoint(record['ip'],record['port'])
@@ -1010,8 +1021,9 @@ class Motion:
                         raise AlpacaError('optical_correction_requires_deployed_tracking_mount')
                 geometry=outdoor_geometry(direction,{k:site[k] for k in ('latitude','longitude','elevation_m','timezone')},now)
                 if recovery is not None:
-                    from .optical_recovery import review_sync
                     owner.check_optical_recovery(recovery, targets[0], site)
+                if sync_recovery:
+                    from .optical_recovery import review_sync
                     if (driver != '1.3.4' or baseline['arm_position'] != 'away' or baseline['atpark']
                             or baseline['tracking'] is not True or request('cansync') is not True):
                         raise AlpacaError('Optical Sync requires a supported, stationary tracking S30 Pro in Alt/Az.')
@@ -1092,7 +1104,7 @@ class Motion:
                 if action == 'motion_pointing_execute':
                     check_window()
                     ready(baseline['tracking'], baseline['atpark'])
-                if recovery is not None:
+                if sync_recovery:
                     from .optical_recovery import distinguishable_sync, SYNC_READBACK_TOLERANCE_DEGREES
 
                     self.pointing_preparation = None
@@ -1136,7 +1148,7 @@ class Motion:
                     publish(phase='uncertain' if retained else 'complete',error='tracking_off_verified_prior_pointing_unreconciled' if retained else None,
                             after=after,logical_complete=True,verification='tracking_readback_only')
                 else:
-                    if recovery is not None:
+                    if sync_recovery:
                         publish(phase='synchronizing')
                         # A paired, durable record precedes the state change. The motion
                         # marker remains until the entire authorized reslew is reconciled.
@@ -1159,7 +1171,7 @@ class Motion:
                         sync_state['state'] = 'verified'
                         publish(optical_sync=sync_state, phase='executing', geometry=geometry)
                         owner.record_optical_sync(recovery, sync_state)
-                    if recovery is not None or baseline['atpark']:
+                    if sync_recovery or baseline['atpark']:
                         check_window()
                         ready(baseline['tracking'], False)
                     coords=geometry['conversion']['selection']
@@ -1193,7 +1205,7 @@ class Motion:
         except Exception as error:
             if isinstance(error, AlpacaError):
                 reason = str(error)
-            elif recovery is not None and self.state['phase'] == 'synchronizing':
+            elif sync_recovery and self.state['phase'] == 'synchronizing':
                 reason = 'Optical Sync outcome could not be verified. Check Equipment before another slew.'
             else:
                 reason = 'pointing_transport_or_local_error'
@@ -1203,7 +1215,7 @@ class Motion:
                         self._clear()
                     except (OSError, ValueError):
                         reason = 'No pointing write was sent. The motion marker could not be reconciled. Check Equipment.'
-                publish(phase='uncertain' if mutated or self.marker.exists() else 'preflight_failed', error=reason)
+                publish(phase='uncertain' if mutated or self._marker_may_exist() else 'preflight_failed', error=reason)
         finally:
             with service.lock:
                 self.state['history']=deepcopy(rows)

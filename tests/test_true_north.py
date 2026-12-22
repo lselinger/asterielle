@@ -1,18 +1,19 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Recorded handoff conditions and pointing receipts, with no hardware writes."""
+import errno
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event, Thread
+from threading import Event, RLock, Thread
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from asterielle.alpaca import AlpacaEndpoint
-from asterielle.alpaca_motion import MotionTransport
+from asterielle.alpaca_motion import Motion, MotionTransport
 from asterielle.alpaca_observing import AlpacaCamera
 from asterielle.observatory_session import ObservatorySession
 from asterielle.recorded_acquisition import Exposure
@@ -117,7 +118,88 @@ class HandoffTests(TestCase):
                     self.connect()
 
 
+class MotionUncertaintyTests(TestCase):
+    def test_restart_requires_reconciliation_if_marker_cannot_be_inspected(self):
+        with TemporaryDirectory() as root:
+            directory = Path(root)
+            self.assertFalse(Motion(SimpleNamespace(directory=directory)).unsafe())
+            with patch.object(Path, 'lstat', side_effect=OSError(errno.EIO, 'marker lookup failed')):
+                self.assertTrue(Motion(SimpleNamespace(directory=directory)).unsafe())
+
+    def test_lost_stage_b_reply_keeps_uncertainty_without_relying_on_marker_lookup(self):
+        for command in ('park', 'unpark'):
+            with self.subTest(command=command), TemporaryDirectory() as root:
+                values = {'connected': True, 'can'+command: True, 'slewing': False,
+                          'tracking': False, 'atpark': command == 'unpark'}
+
+                def get(_endpoint, path, _timeout):
+                    parts = urlsplit(path)
+                    tx = int(parse_qs(parts.query)['ClientTransactionID'][0])
+                    return json.dumps(dict(Value=values[parts.path.split('/')[-1]],
+                                           ClientTransactionID=tx, ServerTransactionID=1,
+                                           ErrorNumber=0, ErrorMessage='')).encode()
+
+                transport = SimpleNamespace(get=get, closed=True, fixture_only=True)
+                service = SimpleNamespace(directory=Path(root), lock=RLock(),
+                                          _live=Mock(), _end_hardware=Mock())
+                motion = Motion(service, transport_factory=lambda: transport)
+                record = dict(id='fixture', ip='192.0.2.16', port=32323)
+
+                def no_reply(_endpoint, member, tx, _timeout):
+                    self.assertEqual((member, tx), (command, 6))
+                    self.assertTrue(motion.marker.is_file())
+                    raise TimeoutError('lost synthetic reply')
+
+                transport.stage_b_command = Mock(side_effect=no_reply)
+
+                def execute():
+                    motion.state.update(command=command, profile_id=record['id'], history=[], job={})
+                    motion._run(record, 'motion_execute')
+
+                # A lost reply keeps the marker and the unsafe state without
+                # needing any marker metadata after the PUT may have been sent.
+                with patch.object(motion, '_marker_may_exist',
+                                  side_effect=AssertionError('mutation outcome must not depend on lookup')):
+                    execute()
+                transport.stage_b_command.assert_called_once()
+                self.assertTrue(motion.marker.exists())
+                self.assertTrue(motion.unsafe())
+                self.assertEqual(motion.state['phase'], 'uncertain')
+
+                # Reconcile only after stationary readbacks and confirmation.
+                values.update(interfaceversion=3, driverversion='1.3.4',
+                              athome=command == 'park', atpark=command == 'park')
+                motion.state.update(history=[], job={}, encoder_recovery=False,
+                                    reconciliation_observation='arm_stowed_stationary' if command == 'park'
+                                    else 'arm_deployed_stationary')
+                motion._run(record, 'motion_reconcile')
+                self.assertEqual(motion.state['phase'], 'reconciled')
+                self.assertFalse(motion.marker.exists())
+                transport.stage_b_command.assert_called_once()
+
+                values['connected'] = False
+                execute()
+                self.assertEqual(motion.state['phase'], 'preflight_failed')
+                self.assertFalse(motion.marker.exists())
+                transport.stage_b_command.assert_called_once()
+
+
 class PointingEvidenceTests(TestCase):
+    def test_small_correction_requires_the_owning_workers_bound_exposure(self):
+        with TemporaryDirectory() as root:
+            service = SimpleNamespace(directory=Path(root))
+            motion = Motion(service)
+            request = dict(action='motion_pointing_prepare', id='fixture', target_id='Iris',
+                           supervised=True, no_other_controller=True, clearance_confirmed=True,
+                           outdoor_setup_confirmed=True)
+            correction = dict(ra_degrees=315., dec_degrees=68., offset_arcmin=13.)
+            with self.assertRaisesRegex(PermissionError, 'bound pointing exposure'):
+                motion._pointing_action(request, observing=True, independent_observe=True,
+                                        correction=correction)
+            with self.assertRaisesRegex(PermissionError, 'owning Observe attempt'):
+                motion._pointing_action(request, observing=True, independent_observe=True,
+                                        correction=correction, recovery={'target': {'id': 'Iris'}})
+
     def test_recovery_expiry_is_measured_after_context_and_file_reads(self):
         from asterielle.alpaca import AlpacaError
         from asterielle.field_astrometry import file_identity
