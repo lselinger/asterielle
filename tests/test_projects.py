@@ -237,12 +237,99 @@ class ProjectTests(TestCase):
         self.assertEqual(self.detail(project)['goals'][0]['physical'], 10)
         self.assertCountEqual([r['status'] for r in self.detail(project)['sessions']], ['final','review'])
 
+    def test_shutter_chronology_across_visits_projects_and_withdrawal(self):
+        self.projects = self.reopen_physical()
+        original = self.create(mode='physical')
+        first, path, _ = self.physical_visit_fixture(original)
+        self.projects.index(first)
+        pixels = path.read_bytes()
+
+        other = self.create(mode='physical')
+        for second, samples in [(0, 2), (2, 3), (11, 4)]:
+            session, _, _ = self.physical_visit_fixture(other, second=second, samples=samples, goal_index=3)
+            self.reopen_physical().index(session)
+        for _ in range(2):
+            restored = self.reopen_physical()
+            restored.recover(other)
+            detail = restored.detail(other)
+            self.assertEqual(detail['goals'][3]['physical'], 10)
+            self.assertEqual([s['status'] for s in detail['sessions']], ['final','review','review'])
+            self.assertIn('shutter overlap', detail['sessions'][1]['review_reason'])
+        self.assertEqual(self.detail(original)['goals'][0]['physical'], 10)
+
+        # Withdrawing credit keeps the old exposure identity and time reserved.
+        journal = path.parent.parent/'frames.jsonl'
+        journal.rename(journal.with_suffix('.retained'))
+        restored.recover(original)
+        self.assertEqual(self.detail(original)['withdrawn_receipts'], 1)
+        conflict, _, _ = self.physical_visit_fixture(other, second=6, samples=5, goal_index=3)
+        restored.index(conflict)
+        self.assertEqual(self.detail(other)['goals'][3]['physical'], 10)
+        self.assertEqual(self.detail(other)['sessions'][0]['status'], 'review')
+        self.assertEqual(path.read_bytes(), pixels)
+
+    def test_overlapping_receipts_cannot_be_credited_concurrently(self):
+        from threading import Barrier
+
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        sessions = [self.physical_visit_fixture(project, second=i*2, samples=i+1)[0] for i in range(2)]
+        ready = Barrier(2, timeout=5)
+
+        def index(session):
+            ledger = self.reopen_physical()
+            ready.wait()
+            ledger.index(session)
+
+        with ThreadPoolExecutor(2) as workers:
+            list(workers.map(index, sessions))
+        restored = self.reopen_physical()
+        restored.recover(project)
+        detail = restored.detail(project)
+        self.assertEqual(detail['goals'][0]['physical'], 10)
+        self.assertCountEqual([r['status'] for r in detail['sessions']], ['final','review'])
+        with restored.db() as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM physical_exposure_claims').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM physical_exposure_times').fetchone()[0], 1)
+
+    def test_raster_only_ledger_recovers_chronology_in_pin_order(self):
+        from hashlib import sha256
+        from asterielle.physical_visit import accepted_exposures
+        from asterielle.projects import digest
+
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        first, _, _ = self.physical_visit_fixture(project)
+        self.projects.index(first)
+        later, path, _ = self.physical_visit_fixture(project, second=2, samples=2)
+        folder = path.parent.parent
+        body = (folder/'session.json').read_bytes()
+        report = json.loads(body)
+        seconds, evidence, exposures = accepted_exposures(folder, report, report['plan_visit'])
+        signature = digest([sha256(body).hexdigest(), evidence])
+        with self.projects.db(True) as db:
+            # Reproduce a previously credited, raster-only ledger.
+            db.execute('DROP TABLE physical_exposure_times')
+            db.execute("UPDATE project_sessions SET status='final',credit=?,digest=?,document='{}' WHERE id=?",
+                       (seconds, signature, later))
+            db.execute('INSERT INTO physical_exposure_claims VALUES (?,?,?)',
+                       (next(iter(exposures)), later, signature))
+        restored = self.reopen_physical()
+        restored.index(later)
+        detail = restored.detail(project)
+        self.assertEqual(detail['goals'][0]['physical'], 10)
+        self.assertEqual(detail['withdrawn_receipts'], 1)
+        self.assertEqual([(row['id'], row['status']) for row in detail['sessions']],
+                         [(later,'review'), (first,'final')])
+        self.assertIn('shutter overlap', detail['sessions'][0]['review_reason'])
+
     def test_preupgrade_physical_credit_is_rechecked_before_new_claim(self):
         self.projects = self.reopen_physical()
         project = self.create(mode='physical')
         first, _, _ = self.physical_visit_fixture(project)
         self.projects.index(first)
         with self.projects.db(True) as db:
+            db.execute('DROP TABLE physical_exposure_times')
             db.execute('DROP TABLE physical_exposure_claims')
         duplicate, _, _ = self.physical_visit_fixture(project, second=20)
         self.reopen_physical().index(duplicate)
@@ -258,15 +345,39 @@ class ProjectTests(TestCase):
         folder = path.parent.parent
         report = json.loads((folder/'session.json').read_text())
         from asterielle.physical_visit import accepted_exposures
-        _, _, rasters = accepted_exposures(folder, report, report['plan_visit'])
+        _, _, exposures = accepted_exposures(folder, report, report['plan_visit'])
         other = uuid4().hex
-        self.assertTrue(self.projects.claim_unlinked_physical(other, 'receipt', rasters))
+        self.assertTrue(self.projects.claim_unlinked_physical(other, 'receipt', exposures))
         restored = self.reopen_physical()
-        self.assertTrue(restored.claim_unlinked_physical(other, 'receipt', rasters))
-        self.assertFalse(restored.claim_unlinked_physical(other, 'changed receipt', rasters))
+        self.assertTrue(restored.claim_unlinked_physical(other, 'receipt', exposures))
+        self.assertFalse(restored.claim_unlinked_physical(other, 'changed receipt', exposures))
         restored.index(session)
         self.assertEqual(self.detail(project)['goals'][0]['physical'], 0)
         self.assertEqual(self.detail(project)['sessions'][0]['status'],'review')
+
+    def test_unlinked_and_project_visits_share_camera_chronology(self):
+        from asterielle.physical_visit import accepted_exposures
+
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        first, _, _ = self.physical_visit_fixture(project)
+        self.projects.index(first)
+
+        def evidence(second, samples):
+            session, path, _ = self.physical_visit_fixture(project, second=second, samples=samples)
+            folder = path.parent.parent
+            report = json.loads((folder/'session.json').read_text())
+            _, _, exposures = accepted_exposures(folder, report, report['plan_visit'])
+            return session, exposures
+
+        _, overlap = evidence(2, 2)
+        self.assertFalse(self.projects.claim_unlinked_physical(uuid4().hex, 'earlier claim', overlap))
+        _, clear = evidence(11, 3)
+        self.assertTrue(self.projects.claim_unlinked_physical(uuid4().hex, 'later claim', clear))
+        conflict, _ = evidence(13, 4)
+        self.reopen_physical().index(conflict)
+        self.assertEqual(self.detail(project)['goals'][0]['physical'], 10)
+        self.assertIn('shutter overlap', self.detail(project)['sessions'][0]['review_reason'])
 
     def test_inert_receipts_mode_isolation_and_invalid_report(self):
         batch, detail = self.prepare(confirm=False)

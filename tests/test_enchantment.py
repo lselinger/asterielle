@@ -114,9 +114,12 @@ class PhysicalEvidenceTests(TestCase):
                             verified_field=dict(state='verified', file=path.name, max_displacement_arcmin=.6,
                                                 original_sha256=sha256(path.read_bytes()).hexdigest()))
 
-            def credit(*rows):
+            def validate(*rows):
                 journal.write_text(''.join(json.dumps(row)+'\n' for row in rows))
-                return accepted_exposures(folder,report,link)[0]
+                return accepted_exposures(folder,report,link)
+
+            def credit(*rows):
+                return validate(*rows)[0]
 
             later = stamp + timedelta(seconds=12)
             first = exposure('2',stamp,1)
@@ -146,6 +149,16 @@ class PhysicalEvidenceTests(TestCase):
                 credit(first, exposure('3', later, 2, command=command,
                                        received=later+timedelta(seconds=10.3)))
             self.assertEqual(credit(first, exposure('3', later, 2, command=command)), 20)
+            received = later+timedelta(seconds=10.95)
+            exact = later+timedelta(microseconds=910000)
+            _, _, coarse_claims = validate(first, exposure('3', later, 2, command=command, received=received))
+            _, _, exact_claims = validate(first, exposure('3', exact, 2, command=command, received=received))
+            coarse = list(coarse_claims.values())[1]
+            measured = list(exact_claims.values())[1]
+            self.assertEqual(coarse[1]-coarse[0], 10_050_000)
+            self.assertEqual(measured[1]-measured[0], 10_000_000)
+            self.assertEqual(measured[0]-coarse[0], 10_000)
+
 
     def test_measured_exposure_required_for_finalized_credit(self):
         from astropy.io import fits
@@ -219,7 +232,7 @@ class PhysicalAuthorizationTests(TestCase):
         return Magic(self.root, self.observe, self.projects, self.settings, None, background=False)
 
     def pause(self, records, basis=None, wishes=()):
-        run = dict(id=self.id, state='pausing', kind='physical', authorization='active', intent='paused',
+        run = dict(id=self.id, state='pausing', kind='physical', authorization='active', intent='paused', cursor=0,
                    current=None, cleanup=None, records=records, approved_basis=basis,
                    programme=dict(visits=[], request=dict(wishes=wishes)))
         self.magic.persist(dict(version=1, current=run, weather={}))
@@ -292,6 +305,12 @@ class PhysicalAuthorizationTests(TestCase):
                 commit.assert_called_once()
 
     def test_project_withdrawal_after_pause_reconciles_on_restart(self):
+        self.check_project_withdrawal(initially_held=False)
+
+    def test_held_snapshot_shows_withdrawn_credit_without_changing_the_journal(self):
+        self.check_project_withdrawal(initially_held=True)
+
+    def check_project_withdrawal(self, *, initially_held):
         project, goal, session, objective = (uuid4().hex for _ in range(4))
         plan = dict(projects={project:[1, 0, 'field-digest', 0, 'physical']}, withdrawn={project:0})
         wishes = [dict(kind='project', id=objective, project=project, goal=goal)]
@@ -301,13 +320,25 @@ class PhysicalAuthorizationTests(TestCase):
                 (session, project, goal, '{}', 'fixture-digest', 10, 'final'))
         self.pause([dict(outcome='stopped', objective=objective, session=session, accepted_seconds=10)], plan, wishes)
         self.assertEqual(self.magic.run['state'], 'paused')
+        if initially_held:
+            self.magic.update(state='held', authorization='revoked', reason='Fixture hold')
+            self.assertEqual(self.magic.snapshot()['run']['records'][0]['accepted_seconds'], 10)
         # A separate Projects connection represents another authenticated client reindexing.
         recovered = Projects(Compositions(self.root), self.root/'virtual', self.root/'recorded')
         with recovered.db(write=True) as db:
             db.execute("UPDATE project_sessions SET status='review',credit=NULL WHERE id=?", (session,))
         reopened = self.reopen()
         self.assertEqual((reopened.run['state'], reopened.run['authorization']), ('held', 'revoked'))
-        record, = reopened.run['records']
+        if initially_held:
+            for magic in (self.magic, reopened):
+                shown = magic.snapshot()['run']
+                self.assertEqual(shown['reason'], 'Fixture hold')
+                self.assertEqual(shown['records'][0]['accepted_seconds'], 0)
+                self.assertEqual(shown['records'][0]['withdrawn_seconds'], 10)
+                self.assertEqual(magic.run['records'][0]['accepted_seconds'], 10)
+        else:
+            self.assertEqual(reopened.run['records'][0]['accepted_seconds'], 0)
+        record, = reopened.snapshot()['run']['records']
         self.assertEqual((record['outcome'], record['accepted_seconds'], record['withdrawn_seconds']), ('stopped', 0, 10))
         with self.assertRaises(wish.Changed):
             reopened.command('resume', self.id)

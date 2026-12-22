@@ -93,6 +93,10 @@ class Magic:
             sharing = [dict(id=site['id'],name=site['name'],
                             enabled=self.state['weather'].get(site['id'])==site_binding(site)) for site in sites]
             if run:
+                if run['kind']=='physical' and run['state']=='held':
+                    # The hold remains authoritative. Present current credit
+                    # without changing the recorded execution outcome.
+                    _, run['records'] = self.physical_evidence_fault(run)
                 rows = run['programme'].get('visits', [])
                 run['next_visit'] = rows[run['cursor']] if run['cursor']<len(rows) else None
                 run['total'] = len(rows) or 1
@@ -435,12 +439,16 @@ class Magic:
                 if physical:
                     from .physical_visit import accepted_exposures
                     try:
-                        credit, evidence, rasters = accepted_exposures(folder, report, expected)
+                        credit, evidence, exposures = accepted_exposures(folder, report, expected)
+                        from .projects import digest
+                        signature = digest([sha256(data).hexdigest(), evidence])
                         if not row['project']:
-                            from .projects import digest
-                            if not self.projects.claim_unlinked_physical(
-                                    active['session'], digest([sha256(data).hexdigest(), evidence]), rasters):
-                                raise ValueError('Physical exposure samples are already claimed or need review.')
+                            if not self.projects.claim_unlinked_physical(active['session'], signature, exposures):
+                                record.update(outcome='unverified physical evidence', accepted=stats['accepted'],
+                                              rejected=stats.get('rejected',0),
+                                              reason='Could not claim physical exposure samples and shutter intervals. Review the retained evidence.')
+                                self.update(records=[*run['records'],record],cursor=run['cursor']+1,current=None)
+                                return
                     except (OSError, ValueError, KeyError, TypeError):
                         record.update(outcome='unverified physical evidence', accepted=stats['accepted'],
                                       rejected=stats.get('rejected',0),
@@ -453,9 +461,10 @@ class Magic:
                 if row['project']:
                     self.projects.index(active['session'])
                     with self.projects.db() as db:
-                        session = db.execute('SELECT status,credit,document FROM project_sessions WHERE id=? AND project=? AND goal=?',
+                        session = db.execute('SELECT status,credit,document,digest FROM project_sessions WHERE id=? AND project=? AND goal=?',
                                              (active['session'],row['project'],row['goal'])).fetchone() if db else None
-                    if not session or session['status']!='final' or session['credit'] != credit:
+                    if (not session or session['status']!='final' or session['credit'] != credit
+                            or physical and session['digest'] != signature):
                         details = json.loads(session['document'] or '{}') if session else {}
                         record.update(outcome='unverified physical evidence' if physical else 'interrupted',
                                       reason=details.get('review_reason', 'Project evidence needs review.'))

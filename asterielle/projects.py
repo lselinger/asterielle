@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Persistent project intent and finalized Holodeck receipts."""
+"""Persistent project intent and finalized acquisition receipts."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import hashlib
@@ -51,6 +51,9 @@ SCHEMA = (
     """CREATE TABLE IF NOT EXISTS physical_exposure_claims (
         raster TEXT PRIMARY KEY, session TEXT NOT NULL, evidence TEXT NOT NULL)""",
     """CREATE INDEX IF NOT EXISTS physical_exposure_claims_session ON physical_exposure_claims(session)""",
+    """CREATE TABLE IF NOT EXISTS physical_exposure_times (
+        raster TEXT PRIMARY KEY, starts INTEGER NOT NULL, ends INTEGER NOT NULL)""",
+    """CREATE INDEX IF NOT EXISTS physical_exposure_times_end ON physical_exposure_times(ends)""",
     """CREATE TABLE IF NOT EXISTS project_import_reviews (
         project TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, document TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS project_coverage_products (
@@ -568,40 +571,58 @@ class Projects:
     def unclaimed_physical_sessions(db, limit):
         if db is None:
             return []
-        has_claims = db.execute(
-            "SELECT 1 FROM sqlite_master WHERE name='physical_exposure_claims'"
+        has_times = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='physical_exposure_times'"
         ).fetchone()
-        claimed = ("AND NOT EXISTS (SELECT 1 FROM physical_exposure_claims c WHERE c.session=s.id)"
-                   if has_claims else "")
+        claimed = ("""AND NOT EXISTS (
+            SELECT 1 FROM physical_exposure_claims c JOIN physical_exposure_times t USING (raster)
+            WHERE c.session=s.id)""" if has_times else "")
         return [row[0] for row in db.execute(f"""
             SELECT s.id FROM project_sessions s
             WHERE s.status='final' AND s.credit>0 AND json_extract(s.binding,'$.mode')='physical'
             {claimed} ORDER BY s.rowid LIMIT ?""", (limit,))]
 
     def recheck_unclaimed_physical(self):
-        # Give pre-upgrade credited receipts priority. Recheck from originals
-        # outside the write transaction, as with ordinary project recovery.
+        # Give pre-upgrade credited receipts priority in pin order. Validation
+        # runs outside the ledger transaction, with order rechecked at commit.
         with self.db() as db:
             sessions = self.unclaimed_physical_sessions(db, 12)
         for session in sessions:
-            self.index(session)
+            self.index(session, backfill=False)
 
     @staticmethod
-    def claim_physical(db, session, evidence, rasters):
-        """Reserve immutable pixel identities under the same write transaction as credit."""
-        current = dict(db.execute(
-            'SELECT raster,evidence FROM physical_exposure_claims WHERE session=?', (session,)
-        ))
+    def claim_physical(db, session, evidence, exposures):
+        """Claim the pixels and time of each accepted Camera 0 shutter together."""
+        current = {raster:(proof, starts, ends) for raster, proof, starts, ends in db.execute(
+            """SELECT c.raster,c.evidence,t.starts,t.ends FROM physical_exposure_claims c
+               LEFT JOIN physical_exposure_times t USING (raster) WHERE c.session=?""", (session,)
+        )}
         if current:
-            return current == dict.fromkeys(rasters, evidence)
-        if any(db.execute('SELECT 1 FROM physical_exposure_claims WHERE raster=?', (raster,)).fetchone()
-               for raster in rasters):
-            return False
-        db.executemany('INSERT INTO physical_exposure_claims VALUES (?,?,?)',
-                       ((raster, session, evidence) for raster in sorted(rasters)))
-        return True
+            if current == {raster:(evidence, *interval) for raster, interval in exposures.items()}:
+                return None
+            if current != dict.fromkeys(exposures, (evidence, None, None)):
+                return 'The authorized exposure claim differs from the retained evidence.'
+        elif any(db.execute('SELECT 1 FROM physical_exposure_claims WHERE raster=?', (raster,)).fetchone()
+                 for raster in exposures):
+            return 'These detector samples already have a physical exposure claim.'
 
-    def claim_unlinked_physical(self, session, evidence, rasters):
+        # The physical ledger serves the single active Observe camera stream
+        # for the profile. Bound the search by the maximum supported shutter
+        # plus the width of a whole-second start reading.
+        max_span = (max(SUBS) + 1) * 1_000_000
+        for starts, ends in exposures.values():
+            if db.execute("""SELECT 1 FROM physical_exposure_times
+                             WHERE ends > ? AND ends < ? AND starts < ? LIMIT 1""",
+                          (starts, ends + max_span, ends)).fetchone():
+                return 'Possible shutter overlap with another physical exposure claim.'
+        if not current:
+            db.executemany('INSERT INTO physical_exposure_claims VALUES (?,?,?)',
+                           ((raster, session, evidence) for raster in exposures))
+        db.executemany('INSERT INTO physical_exposure_times VALUES (?,?,?)',
+                       ((raster, *interval) for raster, interval in exposures.items()))
+        return None
+
+    def claim_unlinked_physical(self, session, evidence, exposures):
         """MAGIC-only progress shares the profile's physical exposure claims."""
         uuid(session)
         self.recheck_unclaimed_physical()
@@ -609,13 +630,13 @@ class Projects:
             if (self.unclaimed_physical_sessions(db, 1)
                     or db.execute('SELECT 1 FROM project_sessions WHERE id=?', (session,)).fetchone()):
                 return False
-            return self.claim_physical(db, session, evidence, rasters)
+            return self.claim_physical(db, session, evidence, exposures) is None
 
-    def index(self, session):
+    def index(self, session, *, backfill=True):
         """Index a pinned server-side session in its own evidence domain, by exact ID."""
         with self.db() as db:
             row = db.execute('SELECT * FROM project_sessions WHERE id=?',(uuid(session),)).fetchone() if db else None
-        if row is None:
+        if row is None or row['status'] == 'review':
             return
         binding = json.loads(row['binding'])
         link = binding['link']
@@ -636,7 +657,7 @@ class Projects:
             captured = integer(stats.get('captured',accepted+rejected),accepted+rejected,10**7)
             if physical:
                 from .physical_visit import accepted_exposures
-                seconds, evidence, rasters = accepted_exposures(root/session, report, link)
+                seconds, evidence, exposures = accepted_exposures(root/session, report, link)
                 signature = digest([signature, evidence])
             else:
                 try:
@@ -668,20 +689,32 @@ class Projects:
             signature, details, seconds, status = None, {}, None, 'review'
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             signature, details, seconds, status = None, {}, None, 'review'
-        if physical and status == 'final' and row['status'] == 'pending':
+        if physical and status == 'final' and backfill:
+            # Backfill bounded batches before letting a new claim take precedence.
             self.recheck_unclaimed_physical()
         with self.db(True) as db:
             current = db.execute('SELECT digest,status FROM project_sessions WHERE id=?',(session,)).fetchone()
             if current is None or current['status']=='review':
                 return
             if current['status']=='final':
-                if (current['digest']==signature and status=='final' and
-                        (not physical or self.claim_physical(db, session, signature, rasters))):
-                    db.execute('UPDATE project_sessions SET checked=? WHERE id=?',(time_ns(),session))
-                    return
+                reason = None
+                if current['digest']==signature and status=='final':
+                    if physical:
+                        if not db.execute("""SELECT 1 FROM physical_exposure_claims c
+                                             JOIN physical_exposure_times t USING (raster)
+                                             WHERE c.session=? LIMIT 1""", (session,)).fetchone():
+                            if self.unclaimed_physical_sessions(db, 1) != [session]:
+                                return
+                        reason = self.claim_physical(db, session, signature, exposures)
+                    if reason is None:
+                        db.execute('UPDATE project_sessions SET checked=? WHERE id=?',(time_ns(),session))
+                        return
                 # Keep the original indexed digest and details for audit.
                 db.execute("UPDATE project_sessions SET credit=NULL,status='review',checked=? WHERE id=?",
                            (time_ns(),session))
+                if reason:
+                    db.execute("UPDATE project_sessions SET document=json_set(document,'$.review_reason',?) WHERE id=?",
+                               (reason,session))
                 db.execute('UPDATE projects SET generation=generation+1 WHERE id=?',(row['project'],))
                 return
             if physical and status == 'final':
@@ -689,9 +722,10 @@ class Projects:
                     # Let regular recovery complete the bounded legacy recheck
                     # before adjudicating a new claim against old receipts.
                     return
-                if not self.claim_physical(db, session, signature, rasters):
+                reason = self.claim_physical(db, session, signature, exposures)
+                if reason:
                     signature, seconds, status = None, None, 'review'
-                    details = {'review_reason': 'These detector samples already have a physical exposure claim.'}
+                    details = {'review_reason': reason}
             db.execute('UPDATE project_sessions SET digest=?,credit=?,document=?,status=?,checked=? WHERE id=?',
                        (signature,seconds,encoded(details),status,time_ns(),session))
             db.execute('UPDATE projects SET generation=generation+1 WHERE id=?',(row['project'],))
@@ -699,11 +733,14 @@ class Projects:
     def recover(self, project):
         with self.db() as db:
             key = uuid(project)
+            mode = db.execute('SELECT mode FROM projects WHERE id=?', (key,)).fetchone() if db else None
             rows = [row for status in ('pending', 'final') for row in (db.execute(
                 'SELECT id FROM project_sessions WHERE status=? AND project=? ORDER BY checked,id LIMIT 12',
                 (status,key)).fetchall() if db else [])]
+        if mode is not None and mode[0] == 'physical':
+            self.recheck_unclaimed_physical()
         for row in rows:
-            self.index(row[0])
+            self.index(row[0], backfill=False)
 
 
 def visit_matches(visit, binding):

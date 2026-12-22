@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Physical visit binding and accepted exposure evidence for supervised execution."""
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from hashlib import file_digest, sha256
 import json
 import os
@@ -15,6 +16,8 @@ from .visit_revisions import visit_key
 
 FIELD_LIMIT_ARCMIN = 3
 EVIDENCE_LIMIT = 8 * 1024 * 1024
+UTC_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+MICROSECOND = timedelta(microseconds=1)
 
 
 def coordinates(target):
@@ -115,7 +118,7 @@ def accepted_exposures(folder, report, link):
     ended = exposure_timestamp(report['ended_at'])
     if opened > ended:
         raise ValueError('Physical visit ended before it started.')
-    seen, files, rasters = set(), set(), set()
+    seen, files, exposures = set(), set(), {}
     previous_receipt = opened
     seconds = 0
     for line in raw.splitlines():
@@ -140,10 +143,12 @@ def accepted_exposures(folder, report, link):
                 header = hdus[0].header
                 if (header.get('ORIGSRC') != 'ALPACA' or header.get('EXPTIME') != row['exposure_seconds']
                         or header.get('REQEXPT') != row['requested_seconds']
+                        or header.get('CAMNUM', 0) != 0
                         or header.get('TIMESYS', 'UTC') != 'UTC'
                         or normalize_band(header.get('FILTER','')) != link['filter']):
                     raise ValueError('A preserved exposure differs from its acquisition receipt.')
-                start = bound_exposure_start(header['DATE-OBS'], header['CMDSTART'],
+                observed = header['DATE-OBS']
+                start = bound_exposure_start(observed, header['CMDSTART'],
                                              header['DATE-REC'], row['exposure_seconds'])
                 commanded = exposure_timestamp(header['CMDSTART'])
                 received = exposure_timestamp(header['DATE-REC'])
@@ -161,12 +166,20 @@ def accepted_exposures(folder, report, link):
                 pixels = sha256(pack('>II', *data.shape))
                 pixels.update(memoryview(data).cast('B'))
                 raster = pixels.hexdigest()
-        if start in seen or raster in rasters:
+        if start in seen or raster in exposures:
             raise ValueError('The same physical exposure cannot receive credit twice in a visit.')
         seen.add(start)
-        rasters.add(raster)
+        # Keep the full possible shutter interval supported by the device
+        # reading. Even a whole-second start must fit the measured shutter
+        # between command and receipt. Fractional starts have no such leeway.
+        duration = timedelta(seconds=row['exposure_seconds'])
+        latest_start = start if '.' in observed else start.replace(microsecond=999999)
+        earliest = max(start, commanded)
+        latest_end = min(latest_start, received - duration) + duration
+        exposures[raster] = ((earliest - UTC_EPOCH) // MICROSECOND,
+                             (latest_end - UTC_EPOCH) // MICROSECOND)
         files.add(name)
         seconds += row['exposure_seconds']
     if len(seen) != stats['accepted'] or seconds != stats['integration_seconds']:
         raise ValueError('Measured physical integration does not match the final receipt.')
-    return int(seconds), sha256(raw).hexdigest(), rasters
+    return int(seconds), sha256(raw).hexdigest(), exposures

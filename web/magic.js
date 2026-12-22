@@ -146,7 +146,8 @@ function paint(data){
   if (run?.records) items(el('results').querySelector('ol'),run.records.map(row=>
     [row.name,row.outcome,row.accepted!=null ? row.accepted+' accepted' : '',
       row.source==='Recorded Sky' ? seconds(row.replay_seconds)+' replayed · 0 project credit' :
-        row.accepted_seconds!=null ? seconds(row.accepted_seconds)+(row.source==='Live Observatory'?' measured physical integration':' simulated integration') : '',row.reason].filter(Boolean).join(' · ')));
+        row.accepted_seconds!=null ? seconds(row.accepted_seconds)+(row.source==='Live Observatory'?' measured physical integration':' simulated integration') : '',
+      row.withdrawn_seconds>0 ? seconds(row.withdrawn_seconds)+' withdrawn' : '',row.reason].filter(Boolean).join(' · ')));
   previewState(observe);
   weather();
   review();
