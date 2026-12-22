@@ -337,7 +337,8 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
     if pulse:
         from .pulse import rejection_event
     pending_publish = None
-    stack = Stack(refine_final=True, reject_trails=reject_trails, reject_clouds=reject_clouds)
+    stack = Stack(refine_final=True, reject_trails=reject_trails, reject_clouds=reject_clouds,
+                  live_camera=provenance == 'alpaca')
     observe.recorded_source = source
     loader = Thread(target=source.produce, name='recorded-fits-delivery', daemon=True)
     rejected = Counter()

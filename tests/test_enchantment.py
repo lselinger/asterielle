@@ -53,10 +53,37 @@ class PhysicalEvidenceTests(TestCase):
                 (start.date().isoformat(),*args[1:]),
                 (args[0],args[1],(received-timedelta(seconds=2)).isoformat(),10),
                 (args[0],(sent+timedelta(seconds=2)).isoformat(),args[2],10),
-                ((start+timedelta(seconds=7)).isoformat(),args[1],
-                 (received+timedelta(seconds=10)).isoformat(),10)):
+                (start.isoformat(timespec='minutes'), *args[1:]),
+                (start.isoformat(timespec='microseconds'), *args[1:]),
+                (args[0], args[1], (received-timedelta(milliseconds=800)).isoformat(), 10),
+                ((start+timedelta(seconds=7)).isoformat(),args[1],args[2],10)):
             with self.subTest(invalid=invalid), self.assertRaises(ValueError):
                 bound_exposure_start(*invalid)
+
+    def test_camera_fits_preserves_whole_seconds_and_fractional_zero(self):
+        from astropy.io import fits
+        from asterielle.alpaca_observing import preserve_camera_fits
+        from asterielle.preview import Pixels
+        from struct import Struct
+
+        with TemporaryDirectory() as directory:
+            pixels = Pixels(2,2,memoryview(bytes(range(8))),Struct('<H'))
+            for stamp in ('2026-12-17T02:00:00', '2026-12-17T02:00:00.000000'):
+                with self.subTest(stamp=stamp):
+                    path = Path(directory)/(str(len(stamp))+'.fits')
+                    preserve_camera_fits(path, pixels, dict(source='native_alpaca',
+                        captured_at=stamp+'+00:00', actual_exposure_seconds=10,
+                        requested_exposure_seconds=10, command_sent_at='2026-12-17T02:00:00.900000+00:00',
+                        received_at='2026-12-17T02:00:11.000000+00:00'))
+                    header = fits.getheader(path)
+                    self.assertEqual(header['DATE-OBS'], stamp)
+                    if '.' in stamp:
+                        with self.assertRaises(ValueError):
+                            bound_exposure_start(header['DATE-OBS'], header['CMDSTART'],
+                                                 header['DATE-REC'], header['EXPTIME'])
+                    else:
+                        bound_exposure_start(header['DATE-OBS'], header['CMDSTART'],
+                                             header['DATE-REC'], header['EXPTIME'])
 
     def test_finalized_visit_rejects_unbound_timing_and_duplicate_raster(self):
         from hashlib import sha256
@@ -68,16 +95,17 @@ class PhysicalEvidenceTests(TestCase):
             originals = folder/'exposures'
             originals.mkdir(parents=True)
             link = dict(session=folder.name, seconds=10, filter='lp')
-            report = dict(id=folder.name, source='alpaca', outcome='stopped', plan_visit=link,
-                          stats=dict(accepted=2, integration_seconds=20), products=['fits'])
-            journal = folder/'frames.jsonl'
             stamp = datetime(2026,12,17,2,tzinfo=timezone.utc)
+            report = dict(id=folder.name, source='alpaca', outcome='stopped', plan_visit=link,
+                          stats=dict(accepted=2, integration_seconds=20), products=['fits'],
+                          started_at=stamp.isoformat(), ended_at=(stamp+timedelta(seconds=30)).isoformat())
+            journal = folder/'frames.jsonl'
 
-            def exposure(name, start, pixel, *, command=None):
+            def exposure(name, start, pixel, *, command=None, received=None):
                 path = originals/(name*32+'.fits')
                 command = command if command is not None else start
-                received = start + timedelta(seconds=11)
-                fits.PrimaryHDU(np.full((4,4), pixel, dtype=np.int16), fits.Header({
+                received = received if received is not None else start + timedelta(seconds=11)
+                fits.PrimaryHDU(np.full((4,4), pixel, dtype=np.uint16), fits.Header({
                     'ORIGSRC':'ALPACA', 'EXPTIME':10, 'REQEXPT':10, 'FILTER':'LP',
                     'DATE-OBS':start.isoformat(), 'DATE-REC':received.isoformat(),
                     'CMDSTART':command.isoformat()})).writeto(path, overwrite=True)
@@ -103,6 +131,21 @@ class PhysicalEvidenceTests(TestCase):
             with self.subTest('different FITS file and timestamps, same sensor raster'):
                 with self.assertRaises(ValueError):
                     credit(first,exposure('3',later,1))
+            second = exposure('3',later,2)
+
+            with self.assertRaisesRegex(ValueError, 'overlap'):
+                credit(first, exposure('5', stamp+timedelta(seconds=2), 2))
+            with self.assertRaisesRegex(ValueError, 'overlap'):
+                credit(second, first)
+            with self.assertRaisesRegex(ValueError, 'outside'):
+                credit(exposure('4', stamp-timedelta(seconds=11), 3), first)
+            with self.assertRaisesRegex(ValueError, 'outside'):
+                credit(first, exposure('3', stamp+timedelta(seconds=22), 2))
+            command = later+timedelta(milliseconds=900)
+            with self.assertRaisesRegex(ValueError, 'does not match'):
+                credit(first, exposure('3', later, 2, command=command,
+                                       received=later+timedelta(seconds=10.3)))
+            self.assertEqual(credit(first, exposure('3', later, 2, command=command)), 20)
 
     def test_measured_exposure_required_for_finalized_credit(self):
         from astropy.io import fits
@@ -118,7 +161,7 @@ class PhysicalEvidenceTests(TestCase):
                        project=None, composition_digest=None)
             visit = PhysicalVisit('plan',row,folder.name,lambda _:True)
             frame = Exposure(original,time,10,'IR',requested_seconds=10,commanded_at=time)
-            fits.PrimaryHDU(np.zeros((4,4),dtype=np.int16),fits.Header(dict(
+            fits.PrimaryHDU(np.zeros((4,4),dtype=np.uint16),fits.Header(dict(
                 ORIGSRC='ALPACA',EXPTIME=10,REQEXPT=10,FILTER='IR',CMDSTART=time,
                 **{'DATE-OBS':time,'DATE-REC':(start+timedelta(seconds=11)).isoformat()}))).writeto(original)
             self.assertIsNone(visit.verify(Exposure(original,requested_seconds=10,filter='IR'),{}).verified_field)
@@ -131,7 +174,8 @@ class PhysicalEvidenceTests(TestCase):
             journal = folder/'frames.jsonl'
             journal.write_text(json.dumps(evidence)+'\n')
             report = dict(id=folder.name,source='alpaca',outcome='stopped',plan_visit=visit.link,
-                          stats=dict(accepted=1,integration_seconds=10),products=['fits'])
+                          stats=dict(accepted=1,integration_seconds=10),products=['fits'],
+                          started_at=time, ended_at=(start+timedelta(seconds=12)).isoformat())
             self.assertEqual(accepted_exposures(folder,report,visit.link)[0],10)
             for false in (dict(report,source='recorded'),dict(report,plan_visit=dict(visit.link,filter='lp'))):
                 with self.assertRaises(ValueError):

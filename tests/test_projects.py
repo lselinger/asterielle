@@ -141,35 +141,34 @@ class ProjectTests(TestCase):
         self.assertEqual(restarted.detail(self.project)['generation'],3)
         self.assertEqual(restarted.detail(self.project)['sessions'][0]['status'],'review')
 
-    def test_partial_physical_credit_withdraws_when_timing_evidence_changes(self):
+    def physical_visit_fixture(self, project, *, second=0, samples=1, goal_index=0, check_centre=False):
         from datetime import datetime, timedelta, timezone
         from hashlib import sha256
         from astropy.io import fits
         import numpy as np
 
-        self.projects = Projects(self.compositions,self.root/'holodeck',self.root/'physical')
-        project = self.create(mode='physical')
-        batch,_ = self.prepare(project=project)
+        self.plan = str(uuid4())
+        batch, _ = self.prepare((goal_index,), project=project)
         visit = batch['visits'][0]
         [field] = self.compositions.fields([visit['target_id']])
         target = as_target(field)
-        key = visit_revisions.visit_key(self.plan,visit['id'],visit.get('visit_revision'))
-        link = dict(plan=self.plan,entry=visit['id'],revision=visit.get('visit_revision'),
+        key = visit_revisions.visit_key(self.plan, visit['id'], visit.get('visit_revision'))
+        link = dict(plan=self.plan, entry=visit['id'], revision=visit.get('visit_revision'),
                     field=[target[k] for k in ('id','ra_hours','dec_degrees','frame')],
-                    mode='physical',session=uuid4().hex,**visit['capture'])
-        with self.assertRaises(ValueError):
-            self.projects.pin_session(key,dict(link,field=[*link['field'][:1],1,45,'J2000']),
-                                      target,physical=True)
-        self.projects.pin_session(key,link,target,physical=True)
-
+                    mode='physical', session=uuid4().hex, **visit['capture'])
+        if check_centre:
+            with self.assertRaises(ValueError):
+                self.projects.pin_session(key, dict(link, field=[target['id'],1,45,'J2000']),
+                                          target, physical=True)
+        self.projects.pin_session(key, link, target, physical=True)
         folder = self.projects.physical_root/link['session']
         originals = folder/'exposures'
         originals.mkdir(parents=True)
         path = originals/(uuid4().hex+'.fits')
-        start = datetime(2026,12,17,2,tzinfo=timezone.utc)
+        start = datetime(2026,12,17,2,tzinfo=timezone.utc)+timedelta(seconds=second)
         stamp = start.isoformat()
         band = 'LP' if link['filter']=='lp' else 'IR'
-        fits.PrimaryHDU(np.ones((4,4),dtype=np.uint16),fits.Header({
+        fits.PrimaryHDU(np.full((4,4), samples, dtype=np.uint16),fits.Header({
             'ORIGSRC':'ALPACA','EXPTIME':10,'REQEXPT':10,'FILTER':band,
             'DATE-OBS':stamp,'CMDSTART':stamp,
             'DATE-REC':(start+timedelta(seconds=11)).isoformat()})).writeto(path)
@@ -177,22 +176,97 @@ class ProjectTests(TestCase):
                    requested_seconds=10,exposure_seconds=10,filter=band,
                    verified_field=dict(file=path.name,state='verified',max_displacement_arcmin=.8,
                                        original_sha256=sha256(path.read_bytes()).hexdigest()))
-        journal = folder/'frames.jsonl'
-        journal.write_text(json.dumps(row)+'\n')
+        (folder/'frames.jsonl').write_text(json.dumps(row)+'\n')
         report = dict(source='alpaca',id=link['session'],plan_visit=link,outcome='stopped',
-                      products=['fits'],ended_at=(start+timedelta(seconds=15)).isoformat(),
+                      products=['fits'],started_at=stamp,ended_at=(start+timedelta(seconds=15)).isoformat(),
                       stats=dict(accepted=1,rejected=0,integration_seconds=10))
         (folder/'session.json').write_text(json.dumps(report))
+        return link['session'], path, row
+
+    def reopen_physical(self):
+        return Projects(self.compositions, self.root/'holodeck', self.root/'physical')
+
+    def test_partial_physical_credit_withdraws_when_timing_evidence_changes(self):
+        from hashlib import sha256
+
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        _, path, row = self.physical_visit_fixture(project, check_centre=True)
         for _ in range(2):
-            self.projects = Projects(self.compositions,self.root/'holodeck',self.root/'physical')
+            self.projects = self.reopen_physical()
             self.projects.recover(project)
             self.assertEqual(self.detail(project)['goals'][0]['physical'],10)
             self.assertEqual(self.detail(project)['goals'][1]['physical'],0)
+        journal = path.parent.parent/'frames.jsonl'
         journal.write_text(json.dumps(dict(row,commanded_at=None))+'\n')
         self.projects.recover(project)
         self.assertEqual(self.detail(project)['goals'][0]['physical'],0)
         self.assertEqual(self.detail(project)['sessions'][0]['status'],'review')
         self.assertEqual(sha256(path.read_bytes()).hexdigest(),row['verified_field']['original_sha256'])
+
+    def test_physical_sample_claim_survives_visit_project_and_withdrawal(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        first, path, _ = self.physical_visit_fixture(project)
+        self.projects.index(first)
+        before = path.read_bytes()
+        for seconds, samples in [(20, 1), (40, 2)]:
+            session, _, _ = self.physical_visit_fixture(project, second=seconds, samples=samples)
+            self.reopen_physical().index(session)
+        self.assertEqual(self.detail(project)['goals'][0]['physical'], 20)
+        self.assertEqual([r['status'] for r in self.detail(project)['sessions']], ['final','review','final'])
+        self.write('archive', dict(project=project, version=1, archived=True))
+        (path.parent.parent/'frames.jsonl').rename(path.parent.parent/'retained-journal.jsonl')
+        other = self.create(mode='physical')
+        duplicate, _, _ = self.physical_visit_fixture(other, second=60, goal_index=3)
+        restored = self.reopen_physical()
+        restored.recover(project)
+        restored.index(duplicate)
+        self.assertEqual(self.detail(project)['withdrawn_receipts'], 1)
+        self.assertEqual(self.detail(other)['goals'][3]['physical'], 0)
+        self.assertEqual(self.detail(other)['sessions'][0]['status'], 'review')
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_distinct_physical_receipts_cannot_claim_one_raster_concurrently(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        ids = [self.physical_visit_fixture(project, second=second)[0] for second in (0,20)]
+        with ThreadPoolExecutor(2) as workers:
+            list(workers.map(lambda session: self.reopen_physical().index(session), ids))
+        self.reopen_physical().recover(project)
+        self.assertEqual(self.detail(project)['goals'][0]['physical'], 10)
+        self.assertCountEqual([r['status'] for r in self.detail(project)['sessions']], ['final','review'])
+
+    def test_preupgrade_physical_credit_is_rechecked_before_new_claim(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        first, _, _ = self.physical_visit_fixture(project)
+        self.projects.index(first)
+        with self.projects.db(True) as db:
+            db.execute('DROP TABLE physical_exposure_claims')
+        duplicate, _, _ = self.physical_visit_fixture(project, second=20)
+        self.reopen_physical().index(duplicate)
+        self.assertEqual(self.detail(project)['goals'][0]['physical'], 10)
+        self.assertEqual([r['status'] for r in self.detail(project)['sessions']], ['review','final'])
+        with self.projects.db() as db:
+            self.assertEqual([r[0] for r in db.execute('SELECT session FROM physical_exposure_claims')], [first])
+
+    def test_unlinked_physical_claim_shares_identity_with_projects(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        session, path, _ = self.physical_visit_fixture(project)
+        folder = path.parent.parent
+        report = json.loads((folder/'session.json').read_text())
+        from asterielle.physical_visit import accepted_exposures
+        _, _, rasters = accepted_exposures(folder, report, report['plan_visit'])
+        other = uuid4().hex
+        self.assertTrue(self.projects.claim_unlinked_physical(other, 'receipt', rasters))
+        restored = self.reopen_physical()
+        self.assertTrue(restored.claim_unlinked_physical(other, 'receipt', rasters))
+        self.assertFalse(restored.claim_unlinked_physical(other, 'changed receipt', rasters))
+        restored.index(session)
+        self.assertEqual(self.detail(project)['goals'][0]['physical'], 0)
+        self.assertEqual(self.detail(project)['sessions'][0]['status'],'review')
 
     def test_inert_receipts_mode_isolation_and_invalid_report(self):
         batch, detail = self.prepare(confirm=False)

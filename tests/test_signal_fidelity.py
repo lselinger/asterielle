@@ -122,3 +122,47 @@ class SignalFidelity(TestCase):
         np.testing.assert_array_equal(counts, per_frame)
         np.testing.assert_array_equal(accumulator.coverage, coverage - matches)
         np.testing.assert_array_equal(accumulator.total, totals)
+
+
+    def test_live_image_stacks_frames_without_measured_shutter_credit(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        from astropy.io import fits
+        from asterielle.recorded_acquisition import Exposure
+        from asterielle.recorded_stack import Stack, UnusableFrame
+
+        y, x = np.mgrid[:512, :512]
+        signal = np.zeros(x.shape)
+        rng = np.random.default_rng(31)
+        for px, py in rng.uniform(25, 487, (64, 2)):
+            signal += 4000 * np.exp(-((x-px)**2 + (y-py)**2)/5.)
+        pixels = np.uint16(1000 + signal)
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            frames = []
+            for index, duration in enumerate((None, 10, 5, None)):
+                path = folder/f'{index}.fits'
+                header = fits.Header({'BAYERPAT':'RGGB','ORIGSRC':'ALPACA','XBAYROFF':0,'YBAYROFF':0})
+                fits.PrimaryHDU(pixels+index, header).writeto(path)
+                frames.append(Exposure(path, seconds=duration, filter='LP', requested_seconds=10))
+            stack = Stack(live_camera=True)
+            for frame in frames[:2]:
+                stack.add(frame, lambda _: None, {})
+            with self.assertRaisesRegex(UnusableFrame, 'exposure differs'):
+                stack.add(frames[2], lambda _: None, {})
+            stack.add(frames[3], lambda _: None, {})
+            self.assertEqual(stack.accepted, 3)
+            self.assertIsNone(stack.integration)
+            self.assertEqual(stack.requested_integration, 30)
+            self.assertGreaterEqual(stack.coverage.max(), 3)
+            output = folder/'integration.fits'
+            stack.save(output, 'Controlled field', source='alpaca')
+            header = fits.getheader(output)
+            self.assertNotIn('EXPTIME', header)
+            self.assertEqual(header['REQTOTAL'], 30)
+            self.assertEqual(header['NCOMBINE'], 3)
+            replay = Stack()
+            replay.add(frames[0], lambda _: None, {})
+            with self.assertRaisesRegex(UnusableFrame, 'exposure differs'):
+                replay.add(frames[1], lambda _: None, {})

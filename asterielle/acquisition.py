@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import struct
 import time
 from threading import Event, Lock
@@ -82,9 +83,17 @@ class PreviewInterrupted(Exception):
     """Yield a preview between exchanges before opening the shutter."""
 
 
+# ASCOM Camera reports UTC FITS timestamps, with seconds and optional fractional
+# seconds. Require precision representable by the host and the FITS writer.
+EXPOSURE_TIMESTAMP = re.compile(
+    r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}'
+    r'(\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})?'
+)
+
+
 def exposure_timestamp(value):
     """Parse the camera time for identity comparisons in a single time zone."""
-    if type(value) is not str or not 19 <= len(value) <= 40 or value[10] != 'T':
+    if type(value) is not str or not EXPOSURE_TIMESTAMP.fullmatch(value):
         raise ValueError('Invalid camera timestamp.')
     parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
     try:
@@ -98,12 +107,14 @@ def bound_exposure_start(observed, commanded, received, seconds, previous=None):
     if type(seconds) not in (int, float) or not 0 < seconds <= max(FIELD_SECONDS):
         raise ValueError('Measured exposure timing is incomplete.')
     start, sent, arrival = map(exposure_timestamp, (observed, commanded, received))
-    # The driver can expose UTC to whole seconds. Allow that rounding but
-    # require a new start if the preceding device timestamp is known.
+    # A whole-second reading can identify a start within that displayed
+    # second. Fractional readings must be at or after the command. Neither
+    # form can make the shutter start before the host could have opened it.
+    whole_second = '.' not in observed
+    earliest = max(sent, start)
     if ((previous is not None and start <= previous)
-            or not sent.replace(microsecond=0) <= start <= arrival
-            or (start-sent).total_seconds() > 5
-            or (arrival-start).total_seconds() < seconds):
+            or start < (sent.replace(microsecond=0) if whole_second else sent)
+            or (arrival - earliest).total_seconds() < seconds):
         raise ValueError('Measured exposure timing does not match this camera capture.')
     return start
 
@@ -443,7 +454,8 @@ class Acquisition:
 
         def capture_identity(previous):
             try:
-                stamp = exposure_timestamp(completion_read('camera', target.number, 'lastexposurestarttime'))
+                reported = completion_read('camera', target.number, 'lastexposurestarttime')
+                stamp = exposure_timestamp(reported)
                 actual = completion_read('camera', target.number, 'lastexposureduration')
             except (ValueError, OverflowError):
                 raise PreviewError('exposure_identity_unverified_after_lost_reply') from None
@@ -452,7 +464,7 @@ class Acquisition:
             if (stamp <= previous or not sent-timedelta(seconds=1) <= stamp <= upper
                     or not 0 < actual or abs(actual-duration) > min(.1, max(.005, duration*.02))):
                 raise PreviewError('exposure_identity_unverified_after_lost_reply')
-            return stamp, actual
+            return stamp, actual, reported
 
         def peers(read=get):
             result={}
@@ -787,6 +799,8 @@ class Acquisition:
                           gain=values['gain'],command_sent_at=report['command_sent_at'],received_at=received_at,captured_at=None)
             # Persist only settings already verified by this bounded preflight; no new GETs.
             metadata.update(offset=values['offset'],readout_mode=values['readoutmode'],bin_x=values['binx'],bin_y=values['biny'],start_x=values['startx'],start_y=values['starty'])
+            verify_timing = target.field_camera and not target.terrestrial and target.full_frame
+            device_start = None
             if target.full_frame:
                 timing_readback = {}
                 for member in EXPOSURE_METADATA:
@@ -796,25 +810,28 @@ class Acquisition:
                         if member=='lastexposureduration' and 0<value<=(max(FIELD_SECONDS) if target.field_camera else 1):
                             metadata['actual_exposure_seconds']=value
                         if member=='lastexposurestarttime':
+                            if verify_timing:
+                                device_start = value
+                                continue
                             date=datetime.fromisoformat(value.replace('Z','+00:00'))
                             if date.tzinfo is None:date=date.replace(tzinfo=timezone.utc)
                             sent=datetime.fromisoformat(report['command_sent_at'])
                             if abs((date-sent).total_seconds())<=5:
                                 metadata['captured_at']=date.astimezone(timezone.utc).isoformat()
-                    except (PreviewError,ValueError) as failure:
+                    except (ValueError, OverflowError, TimeoutError, ConnectionError) as failure:
                         timing_readback[member] = {'unavailable':getattr(failure,'reason','invalid_value'), 'error_number':getattr(failure,'error_number',None)}
                 publish(exposure_timing_readback=timing_readback)
                 metadata['driver_version'] = values['driverversion']
                 if target.terrestrial or not target.field_camera:
                     metadata['imaging_mode'] = 'terrestrial'
             if measured_identity is not None:
-                captured_at, actual_duration = measured_identity
+                captured_at, actual_duration, device_start = measured_identity
                 metadata.update(actual_exposure_seconds=actual_duration, captured_at=captured_at.isoformat())
-            if target.field_camera and not target.terrestrial and target.full_frame:
+            if verify_timing:
                 try:
                     if previous_start is None and not seen_pending:
                         raise ValueError('The camera did not establish a new exposure.')
-                    start = bound_exposure_start(metadata['captured_at'], metadata['command_sent_at'],
+                    start = bound_exposure_start(device_start, metadata['command_sent_at'],
                                                  received_at, metadata.get('actual_exposure_seconds'),
                                                  previous_start)
                 except (ValueError, OverflowError):
@@ -823,7 +840,7 @@ class Acquisition:
                     metadata.pop('actual_exposure_seconds', None)
                     metadata['captured_at'] = None
                 else:
-                    metadata['captured_at'] = start.isoformat()
+                    metadata['captured_at'] = start.isoformat(timespec='microseconds' if '.' in device_start else 'seconds')
                 publish(exposure_timing_verified=metadata['captured_at'] is not None)
             if target.full_frame:
                 publish(actual_exposure_seconds=metadata.get('actual_exposure_seconds'),
@@ -847,11 +864,12 @@ class Acquisition:
                 same_with_identity = False
                 if survey_identity is not None:
                     try:
-                        stamp, actual = capture_identity(previous_start)
+                        identity = capture_identity(previous_start)
                     except (PreviewError, OverflowError):
                         pass
                     else:
-                        same_with_identity = (survey_identity == (stamp,actual) and
+                        stamp, actual, _ = identity
+                        same_with_identity = (survey_identity == identity and
                                               metadata['captured_at'] == stamp.isoformat() and
                                               metadata['actual_exposure_seconds'] == actual)
                 if not same_with_identity:

@@ -4,6 +4,7 @@
 from copy import deepcopy
 from math import ceil
 from datetime import datetime, timezone, timedelta
+from hashlib import sha256
 import json
 import logging
 import sqlite3
@@ -434,7 +435,12 @@ class Magic:
                 if physical:
                     from .physical_visit import accepted_exposures
                     try:
-                        credit, _ = accepted_exposures(folder, report, expected)
+                        credit, evidence, rasters = accepted_exposures(folder, report, expected)
+                        if not row['project']:
+                            from .projects import digest
+                            if not self.projects.claim_unlinked_physical(
+                                    active['session'], digest([sha256(data).hexdigest(), evidence]), rasters):
+                                raise ValueError('Physical exposure samples are already claimed or need review.')
                     except (OSError, ValueError, KeyError, TypeError):
                         record.update(outcome='unverified physical evidence', accepted=stats['accepted'],
                                       rejected=stats.get('rejected',0),
@@ -447,10 +453,14 @@ class Magic:
                 if row['project']:
                     self.projects.index(active['session'])
                     with self.projects.db() as db:
-                        session = db.execute('SELECT status FROM project_sessions WHERE id=? AND project=? AND goal=?',
+                        session = db.execute('SELECT status,credit,document FROM project_sessions WHERE id=? AND project=? AND goal=?',
                                              (active['session'],row['project'],row['goal'])).fetchone() if db else None
-                    if not session or session['status']!='final':
-                        raise ValueError('Project evidence needs review.')
+                    if not session or session['status']!='final' or session['credit'] != credit:
+                        details = json.loads(session['document'] or '{}') if session else {}
+                        record.update(outcome='unverified physical evidence' if physical else 'interrupted',
+                                      reason=details.get('review_reason', 'Project evidence needs review.'))
+                        self.update(records=[*run['records'],record],cursor=run['cursor']+1,current=None)
+                        return
                 record['accepted_seconds']=credit
             else:
                 if report['source']!='recorded':

@@ -22,10 +22,10 @@ def card(key,value=None,comment=None):
         raise ValueError('Invalid FITS header card')
     return text.ljust(80).encode('ascii')
 
-def timestamp(value):
+def timestamp(value, *, timespec="microseconds"):
     stamp=datetime.fromisoformat(value.replace('Z','+00:00'))
     if stamp.tzinfo is None:raise ValueError('Timestamp needs explicit UTC offset')
-    return stamp.astimezone(timezone.utc).isoformat(timespec='microseconds').replace('+00:00','')
+    return stamp.astimezone(timezone.utc).isoformat(timespec=timespec).replace('+00:00','')
 
 def valid_camera_driver(value):
     # Even with FITS quote escaping, a 32-character value fits one card.
@@ -61,7 +61,11 @@ def header(image,meta):
         if meta.get(field) is not None:cards.append(card(key,meta[field]))
     if meta.get('bin_x') is not None:cards.extend([card('BUNIT','ADU'),card('CFAORIG','STORED','Original Alpaca XY; no axis flip')])
     for field,key in [('captured_at','DATE-OBS'),('received_at','DATE-REC'),('command_sent_at','CMDSTART')]:
-        if meta.get(field):cards.append(card(key,timestamp(meta[field])))
+        if value := meta.get(field):
+            # Retain the distinction between whole-second and fractional device
+            # starts. Host command and receipt times retain their full precision.
+            timespec = 'seconds' if field == 'captured_at' and '.' not in value else 'microseconds'
+            cards.append(card(key, timestamp(value, timespec=timespec)))
     if any(meta.get(k) for k in ('captured_at','received_at','command_sent_at')):cards.append(card('TIMESYS','UTC'))
     if image.channels==1 and meta.get('bayer_pattern') in ('RGGB','BGGR','GRBG','GBRG'):
         cards.append(card('BAYERPAT',meta['bayer_pattern'],'Driver pattern; no debayering applied'))

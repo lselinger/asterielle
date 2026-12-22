@@ -6,6 +6,7 @@ from hashlib import file_digest, sha256
 import json
 import os
 from math import radians, sin, hypot
+from struct import pack
 
 from .acquisition import bound_exposure_start, exposure_timestamp
 from .project_history import normalize_band
@@ -110,7 +111,12 @@ def accepted_exposures(folder, report, link):
     originals = folder / 'exposures'
     if originals.is_symlink():
         raise ValueError('Physical exposure directory must be local.')
+    opened = exposure_timestamp(report['started_at'])
+    ended = exposure_timestamp(report['ended_at'])
+    if opened > ended:
+        raise ValueError('Physical visit ended before it started.')
     seen, files, rasters = set(), set(), set()
+    previous_receipt = opened
     seconds = 0
     for line in raw.splitlines():
         row = json.loads(line)
@@ -134,14 +140,27 @@ def accepted_exposures(folder, report, link):
                 header = hdus[0].header
                 if (header.get('ORIGSRC') != 'ALPACA' or header.get('EXPTIME') != row['exposure_seconds']
                         or header.get('REQEXPT') != row['requested_seconds']
+                        or header.get('TIMESYS', 'UTC') != 'UTC'
                         or normalize_band(header.get('FILTER','')) != link['filter']):
                     raise ValueError('A preserved exposure differs from its acquisition receipt.')
                 start = bound_exposure_start(header['DATE-OBS'], header['CMDSTART'],
                                              header['DATE-REC'], row['exposure_seconds'])
-                if (start != exposure_timestamp(row['observed_at'])
-                        or exposure_timestamp(header['CMDSTART']) != exposure_timestamp(row['commanded_at'])):
+                commanded = exposure_timestamp(header['CMDSTART'])
+                received = exposure_timestamp(header['DATE-REC'])
+                if start != exposure_timestamp(row['observed_at']) or commanded != exposure_timestamp(row['commanded_at']):
                     raise ValueError('A preserved exposure differs from its acquisition receipt.')
-                raster = sha256(memoryview(hdus[0].data).cast('B')).digest()
+                # The Observe worker transfers each Camera 0 raster before
+                # issuing the next command. Accepted rows retain that order.
+                if commanded < previous_receipt or received > ended:
+                    raise ValueError('Accepted exposures overlap or fall outside the finalized visit.')
+                previous_receipt = received
+                data = hdus[0].data
+                if (data is None or data.ndim != 2 or header.get('BITPIX') != 16
+                        or header.get('BZERO') != 32768 or header.get('BSCALE', 1) != 1 or 'BLANK' in header):
+                    raise ValueError('A preserved exposure is not an unsigned 16-bit camera raster.')
+                pixels = sha256(pack('>II', *data.shape))
+                pixels.update(memoryview(data).cast('B'))
+                raster = pixels.hexdigest()
         if start in seen or raster in rasters:
             raise ValueError('The same physical exposure cannot receive credit twice in a visit.')
         seen.add(start)
@@ -150,4 +169,4 @@ def accepted_exposures(folder, report, link):
         seconds += row['exposure_seconds']
     if len(seen) != stats['accepted'] or seconds != stats['integration_seconds']:
         raise ValueError('Measured physical integration does not match the final receipt.')
-    return int(seconds), sha256(raw).hexdigest()
+    return int(seconds), sha256(raw).hexdigest(), rasters

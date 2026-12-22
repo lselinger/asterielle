@@ -48,6 +48,9 @@ SCHEMA = (
         status TEXT NOT NULL DEFAULT 'pending', checked INTEGER NOT NULL DEFAULT 0)""",
     """CREATE INDEX IF NOT EXISTS project_sessions_goal ON project_sessions(project, goal, status)""",
     """CREATE INDEX IF NOT EXISTS project_sessions_recovery ON project_sessions(status, checked)""",
+    """CREATE TABLE IF NOT EXISTS physical_exposure_claims (
+        raster TEXT PRIMARY KEY, session TEXT NOT NULL, evidence TEXT NOT NULL)""",
+    """CREATE INDEX IF NOT EXISTS physical_exposure_claims_session ON physical_exposure_claims(session)""",
     """CREATE TABLE IF NOT EXISTS project_import_reviews (
         project TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, document TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS project_coverage_products (
@@ -561,6 +564,53 @@ class Projects:
             db.execute('INSERT INTO project_sessions(id,project,goal,binding) VALUES (?,?,?,?)',
                        (uuid(link['session']),found['project'],found['goal'],encoded(dict(found,link=link))))
 
+    @staticmethod
+    def unclaimed_physical_sessions(db, limit):
+        if db is None:
+            return []
+        has_claims = db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='physical_exposure_claims'"
+        ).fetchone()
+        claimed = ("AND NOT EXISTS (SELECT 1 FROM physical_exposure_claims c WHERE c.session=s.id)"
+                   if has_claims else "")
+        return [row[0] for row in db.execute(f"""
+            SELECT s.id FROM project_sessions s
+            WHERE s.status='final' AND s.credit>0 AND json_extract(s.binding,'$.mode')='physical'
+            {claimed} ORDER BY s.rowid LIMIT ?""", (limit,))]
+
+    def recheck_unclaimed_physical(self):
+        # Give pre-upgrade credited receipts priority. Recheck from originals
+        # outside the write transaction, as with ordinary project recovery.
+        with self.db() as db:
+            sessions = self.unclaimed_physical_sessions(db, 12)
+        for session in sessions:
+            self.index(session)
+
+    @staticmethod
+    def claim_physical(db, session, evidence, rasters):
+        """Reserve immutable pixel identities under the same write transaction as credit."""
+        current = dict(db.execute(
+            'SELECT raster,evidence FROM physical_exposure_claims WHERE session=?', (session,)
+        ))
+        if current:
+            return current == dict.fromkeys(rasters, evidence)
+        if any(db.execute('SELECT 1 FROM physical_exposure_claims WHERE raster=?', (raster,)).fetchone()
+               for raster in rasters):
+            return False
+        db.executemany('INSERT INTO physical_exposure_claims VALUES (?,?,?)',
+                       ((raster, session, evidence) for raster in sorted(rasters)))
+        return True
+
+    def claim_unlinked_physical(self, session, evidence, rasters):
+        """MAGIC-only progress shares the profile's physical exposure claims."""
+        uuid(session)
+        self.recheck_unclaimed_physical()
+        with self.db(True) as db:
+            if (self.unclaimed_physical_sessions(db, 1)
+                    or db.execute('SELECT 1 FROM project_sessions WHERE id=?', (session,)).fetchone()):
+                return False
+            return self.claim_physical(db, session, evidence, rasters)
+
     def index(self, session):
         """Index a pinned server-side session in its own evidence domain, by exact ID."""
         with self.db() as db:
@@ -586,7 +636,7 @@ class Projects:
             captured = integer(stats.get('captured',accepted+rejected),accepted+rejected,10**7)
             if physical:
                 from .physical_visit import accepted_exposures
-                seconds, evidence = accepted_exposures(root/session, report, link)
+                seconds, evidence, rasters = accepted_exposures(root/session, report, link)
                 signature = digest([signature, evidence])
             else:
                 try:
@@ -618,12 +668,15 @@ class Projects:
             signature, details, seconds, status = None, {}, None, 'review'
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             signature, details, seconds, status = None, {}, None, 'review'
+        if physical and status == 'final' and row['status'] == 'pending':
+            self.recheck_unclaimed_physical()
         with self.db(True) as db:
             current = db.execute('SELECT digest,status FROM project_sessions WHERE id=?',(session,)).fetchone()
             if current is None or current['status']=='review':
                 return
             if current['status']=='final':
-                if current['digest']==signature and status=='final':
+                if (current['digest']==signature and status=='final' and
+                        (not physical or self.claim_physical(db, session, signature, rasters))):
                     db.execute('UPDATE project_sessions SET checked=? WHERE id=?',(time_ns(),session))
                     return
                 # Keep the original indexed digest and details for audit.
@@ -631,6 +684,14 @@ class Projects:
                            (time_ns(),session))
                 db.execute('UPDATE projects SET generation=generation+1 WHERE id=?',(row['project'],))
                 return
+            if physical and status == 'final':
+                if self.unclaimed_physical_sessions(db, 1):
+                    # Let regular recovery complete the bounded legacy recheck
+                    # before adjudicating a new claim against old receipts.
+                    return
+                if not self.claim_physical(db, session, signature, rasters):
+                    signature, seconds, status = None, None, 'review'
+                    details = {'review_reason': 'These detector samples already have a physical exposure claim.'}
             db.execute('UPDATE project_sessions SET digest=?,credit=?,document=?,status=?,checked=? WHERE id=?',
                        (signature,seconds,encoded(details),status,time_ns(),session))
             db.execute('UPDATE projects SET generation=generation+1 WHERE id=?',(row['project'],))

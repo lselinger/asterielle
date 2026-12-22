@@ -181,7 +181,9 @@ def common_display_region(coverage, count):
 
 
 class Stack:
-    def __init__(self, *, refine_final=False, reject_trails=False, reject_clouds=False):
+    def __init__(self, *, refine_final=False, reject_trails=False, reject_clouds=False, live_camera=False):
+        self.live_camera = live_camera
+        self.measured_seconds = None
         self.reject_trails = reject_trails
         self.reject_clouds = reject_clouds
         self.transparency = None
@@ -260,8 +262,15 @@ class Stack:
             raw = _unsigned_image(hdu)
         if identity is not None and self.identity(exposure.path) != identity:
             raise UnusableFrame('The FITS original changed during decoding.')
-        signature = (raw.shape, pattern, exposure.filter, exposure.seconds, exposure.requested_seconds)
-        if self.signature is not None and self.signature != signature:
+        # A live frame can lack verified shutter timing and still contribute.
+        # Keep the camera request fixed and enforce agreement between any
+        # measured durations. Recorded Sky retains its original matching rule.
+        measured = exposure.seconds
+        signature = (raw.shape, pattern, exposure.filter,
+                     None if self.live_camera else measured, exposure.requested_seconds)
+        measured_mismatch = (self.live_camera and measured is not None and self.measured_seconds is not None
+                             and measured != self.measured_seconds)
+        if (self.signature is not None and self.signature != signature) or measured_mismatch:
             raise UnusableFrame('Sensor geometry, Bayer pattern, filter or exposure differs from the reference.')
         height, width = raw.shape
         if reserve is not None:
@@ -333,6 +342,8 @@ class Stack:
         cv2.accumulate(pixels, self.total, mask=valid.view(np.uint8))
         self.coverage += valid
         self.accepted += 1
+        if measured is not None:
+            self.measured_seconds = measured
         if self.integration is not None:
             self.integration = None if exposure.seconds is None else self.integration + exposure.seconds
         if exposure.requested_seconds is not None:
