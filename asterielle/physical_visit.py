@@ -7,7 +7,7 @@ import json
 import os
 from math import radians, sin, hypot
 
-from .environment import instant
+from .acquisition import bound_exposure_start, exposure_timestamp
 from .project_history import normalize_band
 from .recorded_sky import open_registered, original_name
 from .visit_revisions import visit_key
@@ -110,7 +110,7 @@ def accepted_exposures(folder, report, link):
     originals = folder / 'exposures'
     if originals.is_symlink():
         raise ValueError('Physical exposure directory must be local.')
-    seen, files = set(), set()
+    seen, files, rasters = set(), set(), set()
     seconds = 0
     for line in raw.splitlines():
         row = json.loads(line)
@@ -121,7 +121,7 @@ def accepted_exposures(folder, report, link):
         if (geometry['state'] != 'verified' or geometry['file'] != name
                 or not 0 <= geometry['max_displacement_arcmin'] <= FIELD_LIMIT_ARCMIN):
             raise ValueError('Measured geometry is missing from the accepted exposure.')
-        if (not original_name(name) or name in files or row['observed_at'] in seen
+        if (not original_name(name) or name in files
                 or row['exposure_seconds'] != link['seconds'] or row['requested_seconds'] != link['seconds']
                 or normalize_band(row['filter'] or '') != link['filter']):
             raise ValueError('Physical acquisition evidence contains an ineligible exposure.')
@@ -130,14 +130,22 @@ def accepted_exposures(folder, report, link):
                     or file_digest(stream,'sha256').hexdigest() != geometry['original_sha256']):
                 raise ValueError('A preserved camera exposure changed.')
             stream.seek(0)
-            with fits.open(stream,memmap=False) as hdus:
+            with fits.open(stream,memmap=False,do_not_scale_image_data=True) as hdus:
                 header = hdus[0].header
                 if (header.get('ORIGSRC') != 'ALPACA' or header.get('EXPTIME') != row['exposure_seconds']
                         or header.get('REQEXPT') != row['requested_seconds']
-                        or normalize_band(header.get('FILTER','')) != link['filter']
-                        or instant(header['DATE-OBS']) != instant(row['observed_at'])):
+                        or normalize_band(header.get('FILTER','')) != link['filter']):
                     raise ValueError('A preserved exposure differs from its acquisition receipt.')
-        seen.add(row['observed_at'])
+                start = bound_exposure_start(header['DATE-OBS'], header['CMDSTART'],
+                                             header['DATE-REC'], row['exposure_seconds'])
+                if (start != exposure_timestamp(row['observed_at'])
+                        or exposure_timestamp(header['CMDSTART']) != exposure_timestamp(row['commanded_at'])):
+                    raise ValueError('A preserved exposure differs from its acquisition receipt.')
+                raster = sha256(memoryview(hdus[0].data).cast('B')).digest()
+        if start in seen or raster in rasters:
+            raise ValueError('The same physical exposure cannot receive credit twice in a visit.')
+        seen.add(start)
+        rasters.add(raster)
         files.add(name)
         seconds += row['exposure_seconds']
     if len(seen) != stats['accepted'] or seconds != stats['integration_seconds']:

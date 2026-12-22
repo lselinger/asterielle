@@ -84,8 +84,28 @@ class PreviewInterrupted(Exception):
 
 def exposure_timestamp(value):
     """Parse the camera time for identity comparisons in a single time zone."""
+    if type(value) is not str or not 19 <= len(value) <= 40 or value[10] != 'T':
+        raise ValueError('Invalid camera timestamp.')
     parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
-    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    try:
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except OverflowError as error:
+        raise ValueError('Invalid camera timestamp.') from error
+
+
+def bound_exposure_start(observed, commanded, received, seconds, previous=None):
+    """Correlate measured device timing with this command and image transfer."""
+    if type(seconds) not in (int, float) or not 0 < seconds <= max(FIELD_SECONDS):
+        raise ValueError('Measured exposure timing is incomplete.')
+    start, sent, arrival = map(exposure_timestamp, (observed, commanded, received))
+    # The driver can expose UTC to whole seconds. Allow that rounding but
+    # require a new start if the preceding device timestamp is known.
+    if ((previous is not None and start <= previous)
+            or not sent.replace(microsecond=0) <= start <= arrival
+            or (start-sent).total_seconds() > 5
+            or (arrival-start).total_seconds() < seconds):
+        raise ValueError('Measured exposure timing does not match this camera capture.')
+    return start
 
 def allowed(method, path, number=0, *, workbench=False):
     """No arbitrary methods, setters, peer image reads or endpoint variants."""
@@ -787,12 +807,27 @@ class Acquisition:
                 metadata['driver_version'] = values['driverversion']
                 if target.terrestrial or not target.field_camera:
                     metadata['imaging_mode'] = 'terrestrial'
-                publish(actual_exposure_seconds=metadata.get('actual_exposure_seconds'),
-                        captured_at=metadata['captured_at'])
             if measured_identity is not None:
                 captured_at, actual_duration = measured_identity
                 metadata.update(actual_exposure_seconds=actual_duration, captured_at=captured_at.isoformat())
-                publish(actual_exposure_seconds=actual_duration, captured_at=captured_at.isoformat())
+            if target.field_camera and not target.terrestrial and target.full_frame:
+                try:
+                    if previous_start is None and not seen_pending:
+                        raise ValueError('The camera did not establish a new exposure.')
+                    start = bound_exposure_start(metadata['captured_at'], metadata['command_sent_at'],
+                                                 received_at, metadata.get('actual_exposure_seconds'),
+                                                 previous_start)
+                except (ValueError, OverflowError):
+                    # Preserve the raster and request even if its device
+                    # timing does not identify this particular exposure.
+                    metadata.pop('actual_exposure_seconds', None)
+                    metadata['captured_at'] = None
+                else:
+                    metadata['captured_at'] = start.isoformat()
+                publish(exposure_timing_verified=metadata['captured_at'] is not None)
+            if target.full_frame:
+                publish(actual_exposure_seconds=metadata.get('actual_exposure_seconds'),
+                        captured_at=metadata['captured_at'])
             if field_filter:
                 try:
                     after_filter = get('filterwheel',0,'position')

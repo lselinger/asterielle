@@ -10,6 +10,7 @@ from unittest.mock import patch
 import json
 
 from asterielle import wish
+from asterielle.acquisition import bound_exposure_start
 from asterielle.compositions import Compositions
 from asterielle.environment import DEFAULT_LIMITS
 from asterielle.magic import Magic
@@ -37,6 +38,72 @@ class WeatherPreferencesTests(TestCase):
 
 
 class PhysicalEvidenceTests(TestCase):
+    def test_device_start_must_belong_to_current_command(self):
+        start = datetime(2026,12,17,2,tzinfo=timezone.utc)
+        sent = start + timedelta(milliseconds=250)
+        received = start + timedelta(seconds=11)
+        args = start.isoformat(), sent.isoformat(), received.isoformat(), 10
+        self.assertEqual(bound_exposure_start(*args,previous=start-timedelta(seconds=12)),start)
+        with self.assertRaises(ValueError):
+            bound_exposure_start(*args,previous=start)
+        for invalid in (
+                (None,*args[1:]),
+                (*args[:3],None),
+                (*args[:3],float('nan')),
+                (start.date().isoformat(),*args[1:]),
+                (args[0],args[1],(received-timedelta(seconds=2)).isoformat(),10),
+                (args[0],(sent+timedelta(seconds=2)).isoformat(),args[2],10),
+                ((start+timedelta(seconds=7)).isoformat(),args[1],
+                 (received+timedelta(seconds=10)).isoformat(),10)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                bound_exposure_start(*invalid)
+
+    def test_finalized_visit_rejects_unbound_timing_and_duplicate_raster(self):
+        from hashlib import sha256
+        from astropy.io import fits
+        import numpy as np
+
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)/('1'*32)
+            originals = folder/'exposures'
+            originals.mkdir(parents=True)
+            link = dict(session=folder.name, seconds=10, filter='lp')
+            report = dict(id=folder.name, source='alpaca', outcome='stopped', plan_visit=link,
+                          stats=dict(accepted=2, integration_seconds=20), products=['fits'])
+            journal = folder/'frames.jsonl'
+            stamp = datetime(2026,12,17,2,tzinfo=timezone.utc)
+
+            def exposure(name, start, pixel, *, command=None):
+                path = originals/(name*32+'.fits')
+                command = command if command is not None else start
+                received = start + timedelta(seconds=11)
+                fits.PrimaryHDU(np.full((4,4), pixel, dtype=np.int16), fits.Header({
+                    'ORIGSRC':'ALPACA', 'EXPTIME':10, 'REQEXPT':10, 'FILTER':'LP',
+                    'DATE-OBS':start.isoformat(), 'DATE-REC':received.isoformat(),
+                    'CMDSTART':command.isoformat()})).writeto(path, overwrite=True)
+                return dict(file=path.name, observed_at=start.isoformat(), commanded_at=command.isoformat(),
+                            exposure_seconds=10, requested_seconds=10, filter='LP', accepted=True,
+                            verified_field=dict(state='verified', file=path.name, max_displacement_arcmin=.6,
+                                                original_sha256=sha256(path.read_bytes()).hexdigest()))
+
+            def credit(*rows):
+                journal.write_text(''.join(json.dumps(row)+'\n' for row in rows))
+                return accepted_exposures(folder,report,link)[0]
+
+            later = stamp + timedelta(seconds=12)
+            first = exposure('2',stamp,1)
+            second = exposure('3',later,2)
+            self.assertEqual(credit(first,second),20)
+            with self.subTest('journal command does not match original'):
+                with self.assertRaises(ValueError):
+                    credit(first,dict(second,commanded_at=stamp.isoformat()))
+            with self.subTest('exposure metadata precedes this command'):
+                with self.assertRaises(ValueError):
+                    credit(first,exposure('3',later,2,command=later+timedelta(seconds=3)))
+            with self.subTest('different FITS file and timestamps, same sensor raster'):
+                with self.assertRaises(ValueError):
+                    credit(first,exposure('3',later,1))
+
     def test_measured_exposure_required_for_finalized_credit(self):
         from astropy.io import fits
         import numpy as np
@@ -45,20 +112,22 @@ class PhysicalEvidenceTests(TestCase):
             originals = folder/'exposures'
             originals.mkdir(parents=True)
             original = originals/('2'*32+'.fits')
-            time = datetime(2026,12,17,2,tzinfo=timezone.utc).isoformat()
+            start = datetime(2026,12,17,2,tzinfo=timezone.utc)
+            time = start.isoformat()
             row = dict(id='entry', centre=['target',1,45,'J2000'], capture=dict(filter='ircut',seconds=10),
                        project=None, composition_digest=None)
             visit = PhysicalVisit('plan',row,folder.name,lambda _:True)
             frame = Exposure(original,time,10,'IR',requested_seconds=10,commanded_at=time)
             fits.PrimaryHDU(np.zeros((4,4),dtype=np.int16),fits.Header(dict(
-                ORIGSRC='ALPACA',EXPTIME=10,REQEXPT=10,FILTER='IR',**{'DATE-OBS':time}))).writeto(original)
+                ORIGSRC='ALPACA',EXPTIME=10,REQEXPT=10,FILTER='IR',CMDSTART=time,
+                **{'DATE-OBS':time,'DATE-REC':(start+timedelta(seconds=11)).isoformat()}))).writeto(original)
             self.assertIsNone(visit.verify(Exposure(original,requested_seconds=10,filter='IR'),{}).verified_field)
             solution = dict(state='verified',file=original.name,offset_arcmin=.8)
             with patch('asterielle.field_astrometry.verify',return_value=solution):
                 verified = visit.verify(frame,{})
                 self.assertIsNone(visit.verify(frame,{}).verified_field)
             evidence = dict(file=original.name, observed_at=time, exposure_seconds=10, requested_seconds=10,
-                            filter='IR',accepted=True,verified_field=verified.verified_field)
+                            filter='IR',accepted=True,commanded_at=time,verified_field=verified.verified_field)
             journal = folder/'frames.jsonl'
             journal.write_text(json.dumps(evidence)+'\n')
             report = dict(id=folder.name,source='alpaca',outcome='stopped',plan_visit=visit.link,

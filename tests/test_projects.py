@@ -141,6 +141,59 @@ class ProjectTests(TestCase):
         self.assertEqual(restarted.detail(self.project)['generation'],3)
         self.assertEqual(restarted.detail(self.project)['sessions'][0]['status'],'review')
 
+    def test_partial_physical_credit_withdraws_when_timing_evidence_changes(self):
+        from datetime import datetime, timedelta, timezone
+        from hashlib import sha256
+        from astropy.io import fits
+        import numpy as np
+
+        self.projects = Projects(self.compositions,self.root/'holodeck',self.root/'physical')
+        project = self.create(mode='physical')
+        batch,_ = self.prepare(project=project)
+        visit = batch['visits'][0]
+        [field] = self.compositions.fields([visit['target_id']])
+        target = as_target(field)
+        key = visit_revisions.visit_key(self.plan,visit['id'],visit.get('visit_revision'))
+        link = dict(plan=self.plan,entry=visit['id'],revision=visit.get('visit_revision'),
+                    field=[target[k] for k in ('id','ra_hours','dec_degrees','frame')],
+                    mode='physical',session=uuid4().hex,**visit['capture'])
+        with self.assertRaises(ValueError):
+            self.projects.pin_session(key,dict(link,field=[*link['field'][:1],1,45,'J2000']),
+                                      target,physical=True)
+        self.projects.pin_session(key,link,target,physical=True)
+
+        folder = self.projects.physical_root/link['session']
+        originals = folder/'exposures'
+        originals.mkdir(parents=True)
+        path = originals/(uuid4().hex+'.fits')
+        start = datetime(2026,12,17,2,tzinfo=timezone.utc)
+        stamp = start.isoformat()
+        band = 'LP' if link['filter']=='lp' else 'IR'
+        fits.PrimaryHDU(np.ones((4,4),dtype=np.uint16),fits.Header({
+            'ORIGSRC':'ALPACA','EXPTIME':10,'REQEXPT':10,'FILTER':band,
+            'DATE-OBS':stamp,'CMDSTART':stamp,
+            'DATE-REC':(start+timedelta(seconds=11)).isoformat()})).writeto(path)
+        row = dict(file=path.name,accepted=True,observed_at=stamp,commanded_at=stamp,
+                   requested_seconds=10,exposure_seconds=10,filter=band,
+                   verified_field=dict(file=path.name,state='verified',max_displacement_arcmin=.8,
+                                       original_sha256=sha256(path.read_bytes()).hexdigest()))
+        journal = folder/'frames.jsonl'
+        journal.write_text(json.dumps(row)+'\n')
+        report = dict(source='alpaca',id=link['session'],plan_visit=link,outcome='stopped',
+                      products=['fits'],ended_at=(start+timedelta(seconds=15)).isoformat(),
+                      stats=dict(accepted=1,rejected=0,integration_seconds=10))
+        (folder/'session.json').write_text(json.dumps(report))
+        for _ in range(2):
+            self.projects = Projects(self.compositions,self.root/'holodeck',self.root/'physical')
+            self.projects.recover(project)
+            self.assertEqual(self.detail(project)['goals'][0]['physical'],10)
+            self.assertEqual(self.detail(project)['goals'][1]['physical'],0)
+        journal.write_text(json.dumps(dict(row,commanded_at=None))+'\n')
+        self.projects.recover(project)
+        self.assertEqual(self.detail(project)['goals'][0]['physical'],0)
+        self.assertEqual(self.detail(project)['sessions'][0]['status'],'review')
+        self.assertEqual(sha256(path.read_bytes()).hexdigest(),row['verified_field']['original_sha256'])
+
     def test_inert_receipts_mode_isolation_and_invalid_report(self):
         batch, detail = self.prepare(confirm=False)
         lease, target = self.pin(batch['visits'][0])
