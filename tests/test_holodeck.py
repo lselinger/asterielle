@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import sleep
+from time import monotonic, sleep
 from unittest import TestCase
 from unittest.mock import patch
 from uuid import uuid4
@@ -37,8 +37,44 @@ class HolodeckTest(TestCase):
 
     def wait(self, limit=20):
         self.observing.worker.join(limit)
-        self.assertFalse(self.observing.worker.is_alive())
+        with self.observing.lock:
+            details = self.observing.state.get('status') or self.observing.state['phase']
+        self.assertFalse(self.observing.worker.is_alive(), f'Holodeck worker did not finish: {details}')
         self.assertIsNone(self.observing.state.get('error'))
+
+    def wait_for_image(self, *, error=None):
+        # Full-size synthetic pointing, autofocus and integration can outlast
+        # a short join on ARM64. Check for progress and retain an overall bound.
+        worker = self.observing.worker
+        deadline = monotonic() + 90
+        previous = None
+        while worker.is_alive():
+            with self.observing.lock:
+                state = self.observing.state
+                stats = state.get('stats') or {}
+                progress = (state['phase'], state.get('status'),
+                            stats.get('accepted'), stats.get('rejected'))
+            now = monotonic()
+            if progress != previous:
+                last_progress = now
+                previous = progress
+            remaining = min(deadline, last_progress + 20) - now
+            if remaining <= 0:
+                self.fail(f'Holodeck worker timed out at phase/status/accepted/rejected {progress!r}')
+            worker.join(min(.2, remaining))
+        self.assertEqual(self.observing.state.get('error'), error)
+
+    def wait_for_preview(self, ready, description):
+        deadline = monotonic() + 12
+        while True:
+            state = self.service.snapshot()['observe_control']
+            self.assertTrue(state['preview_active'], state.get('error') or state['phase'])
+            if ready(state):
+                return state
+            if monotonic() >= deadline:
+                preview = state.get('camera_preview')
+                self.fail(f'{description} timed out: {preview!r}, encoder {state["encoder"]!r}')
+            sleep(.1)
 
     def test_shared_observation_with_recovery_and_isolated_products(self):
         self.observing.action(dict(action='simulator_environment', scenario='connection',
@@ -56,7 +92,7 @@ class HolodeckTest(TestCase):
             self.assertIsNone(receipt['plan_visit'])
             self.assertTrue(self.observing.visit_started(visit['plan'], visit['entry']))
             self.assertFalse(self.observing.visit_started(visit['plan'], str(uuid4())))
-            self.wait()
+            self.wait_for_image()
         observation = self.observing.snapshot()
         association = {**visit, 'filter':'ircut', 'mode':'simulator', 'seconds':30, 'session':observation['id']}
         self.assertEqual(observation['plan_visit'], association)
@@ -90,16 +126,27 @@ class HolodeckTest(TestCase):
         self.service.action(dict(action='session_open_arm', id='simulator', attended=False))
         self.wait()
         self.observing.action(dict(action='field_preview_start', camera=1, seconds=.05, clear_of_sun=False))
-        sleep(.55)
-        before = self.service.snapshot()['observe_control']
-        self.assertGreater(before['camera_preview']['frame_count'], 0)
-        self.service.action(dict(action='session_steering_start', id='simulator', gesture='test', x=.6,y=-.6))
-        sleep(.5)
-        self.service.action(dict(action='session_steering_stop', id='simulator', gesture='test'))
-        during = self.service.snapshot()['observe_control']
-        self.assertGreater(during['camera_preview']['frame_count'], before['camera_preview']['frame_count'])
-        self.assertGreater(during['encoder']['azimuth'], before['encoder']['azimuth'])
-        self.assertGreater(during['encoder']['altitude'], before['encoder']['altitude'])
+        before = self.wait_for_preview(lambda state: state['camera_preview']['frame_count'] > 0,
+                                       'First preview frame')
+        vector = dict(id='simulator', gesture='test', x=.6, y=-.6)
+        self.service.action(dict(action='session_steering_start', **vector))
+        sequence = 0
+
+        def advanced(state):
+            nonlocal sequence
+            sequence += 1
+            # Keep the test gesture alive as a browser would while a fresh
+            # frame is rendered. The separate expiry test covers lost input.
+            reply = self.service.action(dict(action='session_steering_update', sequence=sequence, **vector))
+            self.assertTrue(reply['active'], f'Gesture expired before a fresh preview: {state!r}')
+            return (state['camera_preview']['frame_count'] > before['camera_preview']['frame_count']
+                    and state['encoder']['azimuth'] > before['encoder']['azimuth']
+                    and state['encoder']['altitude'] > before['encoder']['altitude'])
+
+        try:
+            during = self.wait_for_preview(advanced, 'Steering with live preview')
+        finally:
+            self.service.action(dict(action='session_steering_stop', id='simulator', gesture='test'))
         frame = during['terrestrial_snapshot']
         self.assertEqual(frame['camera'],1)
         saved = self.observing.action(dict(action='field_preview_save',frame_id=frame['capture_id']))
@@ -173,8 +220,7 @@ class HolodeckTest(TestCase):
         with patch('asterielle.recorded_sky.save_integration', side_effect=FinalizationSpaceError(message)):
             self.observing.action(dict(action='image', settings={**SETTINGS, 'focus':False},
                                        setup_confirmed=False))
-            self.observing.worker.join(20)
-        self.assertFalse(self.observing.worker.is_alive())
+            self.wait_for_image(error=message)
         state = self.observing.snapshot()
         self.assertEqual((state['phase'], state['error']), ('failed', message))
         folder = self.observing.product_root() / state['id']
@@ -191,7 +237,7 @@ class HolodeckTest(TestCase):
             self.observing.action(dict(action='target', target_id='NGC7023'))
         self.observing.action(dict(action='image', settings={**SETTINGS, 'focus':False, 'save_subs':False},
                                    setup_confirmed=False))
-        self.wait()
+        self.wait_for_image()
         state = self.observing.snapshot()
         self.assertEqual((state['stats']['accepted'],state['stats']['rejected']),(2,1))
         self.assertFalse((self.observing.product_root()/state['id']/'exposures').exists())
