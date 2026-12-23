@@ -824,8 +824,11 @@ class AlpacaCamera:
                        else 'field_idle' if self.managing_mount else 'field')
             target = service._acquisition.prepare(self.record, selection, True, preserve_existing=True,
                                                   workbench=True, observing=context)
+            visit = self.pointing_visit
             target = replace(target,field_stop=interrupt if interrupt is not None else self.observing.stop,field_abort=self.abort,
-                             prior_original=self.last_originals.get(camera), survey_frame=survey_frame)
+                             prior_original=self.last_originals.get(camera), survey_frame=survey_frame,
+                             mount_lease=service._live._leases[self.key] if ('telescope', 0) in expected else None,
+                             visit_admission=visit.prepare_pointing if visit else None)
             service._acquisition.report = None
             session._start('session_field_camera', self.key, preview=target, observing=True)
             worker = session.thread

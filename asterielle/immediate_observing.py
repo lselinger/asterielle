@@ -996,7 +996,7 @@ class ImmediateObserving:
             raise ValueError('Choose an available telescope camera.')
         adapter.abort.clear()
         label = 'Wide Angle' if camera == 1 else 'Telephoto'
-        interrupt = Event() if continuous else None
+        interrupt = ObservingStop() if continuous else None
         self.preview_interrupt = interrupt
 
         def preview_state(**updates):

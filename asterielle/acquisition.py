@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One explicitly armed camera First Light attempt; never connects equipment."""
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -12,6 +13,7 @@ import re
 import struct
 import time
 from threading import Event, Lock
+from typing import Callable
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -144,6 +146,8 @@ class ExposureTarget:
     prior_original: str | None = None
     field_stop: Event | None = None
     field_abort: Event | None = None
+    mount_lease: dict | None = None
+    visit_admission: Callable | None = None
 
 def statistics(image, check):
     count=0; total=0; squares=0; nonzero=0; low=None; high=None
@@ -399,7 +403,11 @@ class Acquisition:
             with self.service.lock:
                 if self.service._stopped or not self.service._preview.matches(self.service._first_light.owned_target(record,target.number),target.owner):
                     raise PreviewError('ownership_lost')
-                if (tracked or target.observing) and not self.service._live.owns(record):raise PreviewError('mount_ownership_lost')
+                if tracked or target.observing:
+                    mount = self.service._live
+                    if (not mount.owns(record) or target.mount_lease is not None
+                            and mount._leases.get(record['id']) is not target.mount_lease):
+                        raise PreviewError('mount_ownership_lost')
         def state(value):
             with self.service.lock:
                 report['state']=value
@@ -651,18 +659,69 @@ class Acquisition:
                     publish(state='cancelled_before_start')
                     return
             check();tx+=1;state('starting')
-            # Consume before dispatch: an ambiguous acknowledgement is never retried.
-            dispatched_at = time.monotonic()
-            publish(exposure_started=True, exposure_acknowledged=False,
-                    command_sent_at=datetime.now(timezone.utc).isoformat())
+            dispatched_at = None
+            admit_visit = None
+
+            def mark_dispatched():
+                nonlocal dispatched_at
+                # Once bytes may have left, an ambiguous acknowledgement is never retried.
+                dispatched_at = time.monotonic()
+                publish(exposure_started=True, exposure_acknowledged=False,
+                        command_sent_at=datetime.now(timezone.utc).isoformat())
+
+            def before_send(prepare_write):
+                prepare_write()
+                if admit_visit is None:
+                    mark_dispatched()
+                elif not admit_visit(mark_dispatched):
+                    raise PreviewInterrupted
+
+            @contextmanager
+            def start_guard():
+                nonlocal admit_visit
+                # Read authoritative programme evidence before taking the
+                # equipment and Stop locks. The returned guard commits locally.
+                if target.field_stop.is_set():
+                    raise PreviewInterrupted
+                if target.visit_admission is not None:
+                    admit_visit = target.visit_admission(duration)
+                    if admit_visit is None:
+                        raise PreviewInterrupted
+                # The socket is ready. Hold ownership and Stop through the
+                # bounded request write, with acknowledgement outside these locks.
+                with self.service.lock, target.field_stop.dispatch:
+                    if target.field_stop.is_set():
+                        raise PreviewInterrupted
+                    check()
+                    deadline = min(budget.deadline, target.owner.lease['expires_at'])
+                    if target.mount_lease is not None:
+                        deadline = min(deadline, target.mount_lease['expires_at'])
+                    yield deadline
+
+            dispatch_options = {}
+            if target.field_stop is not None:
+                dispatch_options = dict(write_guard=start_guard, before_send=before_send)
+            else:
+                mark_dispatched()
             body=urlencode(dict(ClientID=41020,ClientTransactionID=tx,Duration=duration,Light='true'))
             start_path=f'/api/v1/camera/{target.number}/startexposure'
             start_unconfirmed = False
+
+            def send_start(timeout):
+                try:
+                    return raw._exchange(endpoint,'PUT',start_path,timeout,body,**dispatch_options)
+                except PreviewInterrupted:
+                    # The transport closed without sending a command.
+                    return None
+
             try:
-                response=ack(transport.call('PUT',endpoint,start_path,5,
-                    lambda t:raw._exchange(endpoint,'PUT',start_path,t,body)),tx)
+                data = transport.call('PUT',endpoint,start_path,5,send_start)
+                if data is None:
+                    raise PreviewInterrupted
+                response = ack(data, tx)
             except (TimeoutError, ConnectionError, AlpacaError) as error:
-                if (not target.field_camera or previous_start is None or transport.closed is not True
+                if (not report['exposure_started'] or not target.field_camera
+                        or previous_start is None or transport.closed is not True
                         or isinstance(error, AlpacaError) and str(error) not in ('invalid_ack', 'truncated_response')):
                     raise
                 start_unconfirmed = True
