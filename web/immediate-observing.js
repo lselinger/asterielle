@@ -339,6 +339,10 @@ function paint() {
   if (!s.source&&s.operating_context?.mode==='simulator') $('connect').textContent='Connect Simulator';
   if (s.source === 'simulator' || s.source === 'alpaca') $('connect').textContent =
     s.motion_stop_check?'Check mount position':s.partial_arm?'Stow & disconnect':retryEquipment(s)?'Retry connection':'Disconnect';
+  if (s.source === 'alpaca') {
+    const armStatus = {deploying:'Opening arm…', stopping_arm:'Checking stopped arm…', stowing:'Stowing arm…'}[s.phase];
+    if (armStatus) $('connect').textContent = armStatus;
+  }
   if (inTerrestrial) {
     $('connect').textContent = 'Return to Observe';
     $('connect').disabled = Boolean(!csrf || pending || s.busy);

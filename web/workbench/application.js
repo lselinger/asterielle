@@ -322,9 +322,10 @@ function liveView(){
    control('session_close_arm',{attended:true});
   }
  });
- const stopArm=button('Stop Arm',()=>control('session_stop_arm'));
+ const interruptArm=button('Request arm stop',()=>control('session_stop_arm'));
+ interruptArm.title='Use if the arm cannot continue safely.';
  const checkStop=button('Check mount position',()=>control('session_check_stop'));
- const armActions=el('div',undefined,'remote-actions');armActions.append(openArm,closeArm,stopArm,checkStop);
+ const armActions=el('div',undefined,'remote-actions');armActions.append(openArm,closeArm,checkStop);
  const armNote=el('p','Keep the arm’s path clear and the telescope away from direct sunlight.','small arm-safety-note');
  const eqNote=el('p','Prepare and polar-align the telescope in its manufacturer app before using its existing EQ setup.','small');
  const accessory=(kind,selection=null)=>control('session_accessory',{kind,selection});
@@ -338,7 +339,7 @@ function liveView(){
  const focus=el('p','','small');
  const independent=el('section',undefined,'remote-native');independent.setAttribute('aria-label','Arm and filter');
  armActions.append(readFilter,filterLabel);
- independent.append(armActions,armNote,eqNote);
+ independent.append(armActions,armNote,interruptArm,eqNote);
 
  const movement=el('section',undefined,'operational-steering');movement.setAttribute('aria-label','Directional movement');
  const pad=el('div',undefined,'operational-steering-pad');
@@ -564,7 +565,7 @@ function liveView(){
   for(const control of [connection,equipmentConnection]){
    control.hidden=!available;
    control.textContent=(current?'Disconnect ':'Connect ')+(virtual?'Simulator':'Telescope');
-   control.disabled=!csrf||connecting||current?.busy||current?.partial_arm||(!current&&Boolean(tel?.observe_control));
+   control.disabled=!csrf||connecting||controlPending||current?.busy||current?.partial_arm||(!current&&Boolean(tel?.observe_control));
   }
   chooseTelescope.hidden=available||p?.source==='simulated';
   status.textContent=failure||current?.error||current?.status||(connecting?'Checking telescope connection…':
@@ -580,15 +581,23 @@ function liveView(){
   independent.hidden=!available;movement.hidden=!available||Boolean(pose&&!altaz);
   if(!remotePanel.isConnected&&gesture)stick.reset();
   armNote.hidden=virtual||Boolean(pose&&!altaz);eqNote.hidden=!pose||altaz;
+  const deploying=current?.phase==='deploying', stoppingArm=current?.phase==='stopping_arm';
+  const stowing=current?.phase==='stowing'||Boolean(current?.preview_stowing);
+  const armTransition=deploying||stoppingArm||stowing;
   const canClosePartial=current?.partial_arm&&!current.busy&&['verified','stale'].includes(current.mount_link);
-  openArm.disabled=!valid||!altaz||pose.athome!==true;
-  closeArm.disabled=!altaz||controlPending||(!valid&&!canClosePartial&&!(previewing&&!current.preview_stowing));
+  armActions.setAttribute('aria-busy',String(armTransition));
+  openArm.textContent=!virtual&&deploying?'Opening arm…':'Open Arm';
+  closeArm.textContent=stowing?'Closing arm…':'Close Arm';
+  openArm.disabled=armTransition||!valid||!altaz||pose.athome!==true;
+  closeArm.disabled=armTransition||!altaz||controlPending||(!valid&&!canClosePartial&&!previewing);
   openArm.hidden=closeArm.hidden=Boolean(pose&&!altaz);
-  stopArm.hidden=!(current?.arm_moving);stopArm.disabled=controlPending;
+  interruptArm.hidden=!current?.arm_moving||stoppingArm;
+  interruptArm.disabled=controlPending;
   checkStop.hidden=tel?.motion_stop_check!==p?.id;checkStop.disabled=controlPending;
-  stick.setEnabled(Boolean(steerable||canSteerPreview||holding&&current?.directional_moving));
-  stopMotion.disabled=!holding&&!current?.directional_moving;
-  if(!holding)showPosition(pose);
+  stick.setEnabled(!armTransition&&Boolean(steerable||canSteerPreview||holding&&current?.directional_moving));
+  stopMotion.hidden=armTransition;
+  stopMotion.disabled=armTransition||(!holding&&!current?.directional_moving);
+  if(!holding)showPosition(armTransition?null:pose);
   const fw=current?.filterwheel, fo=current?.focuser, signature=JSON.stringify(fw||null);
   if(signature!==filterSignature){
    filterSignature=signature;filters.replaceChildren(...(fw?.names||[]).map(name=>new Option(name,name)));
