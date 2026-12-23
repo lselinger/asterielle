@@ -56,9 +56,16 @@ class Magic:
         self.state = self.journal.load()
         run = self.run
         if run and run['state'] in ACTIVE:
-            self.reconcile(run)
-            self.update(state='interrupted', intent=None, cleanup=None,
-                        reason='Previous execution was interrupted. Its visit was reconciled and will not be repeated. Review before resuming.')
+            if run['kind'] == 'attended':
+                if run['intent']:
+                    self.finish_attended_review(run['intent'])
+                else:
+                    self.update(state='interrupted', intent=None, cleanup=None,
+                                reason='Attended review was interrupted. Resume to check the remaining windows.')
+            else:
+                self.reconcile(run)
+                self.update(state='interrupted', intent=None, cleanup=None,
+                            reason='Previous execution was interrupted. Its visit was reconciled and will not be repeated. Review before resuming.')
 
         if self.run and self.run['state'] in ('interrupted', 'paused'):
             self.guard_physical_evidence()
@@ -194,7 +201,9 @@ class Magic:
                 if run['state'] in ('completed','stopped') or run.get('intent')=='held':
                     return
                 try:
-                    if run['state'] in TERMINAL:
+                    if run['kind'] == 'attended':
+                        self.finish_attended_review('stopped')
+                    elif run['state'] in TERMINAL:
                         self.update(state='stopped', authorization='revoked', intent=None,
                                     reason='Programme authorization revoked. Saved acquisition evidence retained.')
                     else:
@@ -615,6 +624,19 @@ class Magic:
                        'held':'Held for observer review.',
                     }[result])
 
+    def finish_attended_review(self, result):
+        # A schedule review has no Observe lease. Its lifecycle must be
+        # independent of any manually owned acquisition.
+        reasons = {
+            'paused': 'Attended review paused. Manual Observe is unaffected.',
+            'stopped': 'Attended review stopped. Manual Observe is unaffected.',
+            'completed': 'All attended review windows elapsed. Check Observe for equipment status.',
+            'held': self.run.get('detail') or 'Attended programme held for observer review.',
+        }
+        self.update(state=result, intent=None, cleanup=None, detail=None,
+                    authorization=self.run['authorization'] if result == 'paused' else 'revoked',
+                    reason=reasons[result])
+
     def attended(self, run):
         self.check_authority(run)
         programme=run['programme']
@@ -667,12 +689,15 @@ class Magic:
         run=self.run
         if not run or run['state'] not in ACTIVE:
             return None
+        if run['kind']=='attended':
+            if run['intent']:
+                self.finish_attended_review(run['intent'])
+                return None
+            return self.attended(run)
         info,busy=self.small_observe()
         if run['intent']:
             self.finish_intent(info,busy)
             return None
-        if run['kind']=='attended':
-            return self.attended(run)
         if run['kind']=='physical':
             binding=run['programme']['site_binding']
             site=next((s for s in self.settings.read()[0]['sites'] if site_binding(s)==binding),None)
