@@ -299,13 +299,13 @@ class HTTPTransport:
                 raise ValueError('Only fixed transaction and bounded read indices allowed')
         return self._exchange(endpoint, 'GET', path, timeout)
 
-    def _exchange(self, endpoint, method, path, timeout, body=None, *, before_send=None, cancel=None):
+    def _exchange(self, endpoint, method, path, timeout, body=None, *, before_send=None, cancel=None, write_guard=None):
         """Shared bounded HTTP framing; callers own their exact command allowlists."""
         return self._request(endpoint, method, path, timeout, body,
                              accept='application/json', consume=self._json_response,
-                             before_send=before_send, cancel=cancel)
+                             before_send=before_send, cancel=cancel, write_guard=write_guard)
 
-    def _request(self, endpoint, method, path, timeout, body, *, accept, consume, cancel=None, before_send=None):
+    def _request(self, endpoint, method, path, timeout, body, *, accept, consume, cancel=None, before_send=None, write_guard=None):
         if type(timeout) not in (int, float) or not isfinite(timeout) or not 0 < timeout <= 5:
             raise ValueError('Timeout must be <=5 seconds')
         self.received = 0
@@ -315,16 +315,16 @@ class HTTPTransport:
             queue = device_queue(endpoint)
             try:
                 with queue.slot(stop=stop, can_start=can_start, timeout=timeout, cancel=cancel) as remaining:
-                    return self._request_wire(endpoint, method, path, remaining, body, accept, consume, cancel, before_send)
+                    return self._request_wire(endpoint, method, path, remaining, body, accept, consume, cancel, before_send, write_guard)
             except RequestCancelled:
                 raise AlpacaError('cancelled') from None
-        return self._request_wire(endpoint, method, path, timeout, body, accept, consume, cancel, before_send)
+        return self._request_wire(endpoint, method, path, timeout, body, accept, consume, cancel, before_send, write_guard)
 
     def _open_socket(self, family, endpoint):
         return socket.socket(family, socket.SOCK_STREAM)
 
     @measured_exchange('Alpaca HTTP')
-    def _request_wire(self, endpoint, method, path, timeout, body, accept, consume, cancel, before_send=None):
+    def _request_wire(self, endpoint, method, path, timeout, body, accept, consume, cancel, before_send=None, write_guard=None):
         self.closed = None
         self._wire_limit = MAX_RESPONSE_BYTES
         self._cancel = cancel
@@ -333,6 +333,21 @@ class HTTPTransport:
         owned = []
 
         class Connection(http.client.HTTPConnection):
+            def endheaders(self, message_body=None, *, encode_chunked=False):
+                if write_guard is None:
+                    return super().endheaders(message_body, encode_chunked=encode_chunked)
+                if self.sock is None:
+                    self.connect()
+                # Cover both header and form body writes. Connecting, queueing
+                # and waiting for the reply are outside the caller's guard.
+                with write_guard() as admission_deadline:
+                    original_deadline = self.sock.deadline
+                    self.sock.deadline = min(original_deadline, admission_deadline)
+                    try:
+                        return super().endheaders(message_body, encode_chunked=encode_chunked)
+                    finally:
+                        self.sock.deadline = original_deadline
+
             def connect(self):
                 transport.check_cancel()
                 family = socket.AF_INET if ipaddress.ip_address(endpoint.host).version == 4 else socket.AF_INET6

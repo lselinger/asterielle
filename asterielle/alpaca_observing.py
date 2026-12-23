@@ -51,6 +51,7 @@ class AlpacaCamera:
         self.optical_recovery = None
         self.verified_tracking_context = None
         self.pointing_visit = None
+        self.manual_focus_readback = None
 
     @property
     def catalogue_pointing(self):
@@ -60,13 +61,15 @@ class AlpacaCamera:
     def record(self):
         return self.service._record(self.key)
 
-    def unsafe(self, *, connecting=False, terrestrial_camera=0):
+    def unsafe(self, *, connecting=False, terrestrial_camera=0, accessory_owner=None):
         service = self.service
         with service.lock:
             camera = service._equipment.owner('camera', 0)
             if service._session.safety or service._equipment.conflict(self.key, observe_core=connecting):
                 return True
             owners = [service._live, *service._equipment.owners.values()]
+            if accessory_owner in owners and accessory_owner.owns(self.record):
+                owners.remove(accessory_owner)
             if self.managing_mount and service._live.owns(self.record):
                 owners.remove(service._live)
             if terrestrial_camera == 1:
@@ -85,6 +88,39 @@ class AlpacaCamera:
                 return True
             return (unresolved(camera) and not camera.owns(self.record)
                     or service._motion.unsafe() or service.retired_operation_pending())
+
+    def core_leases(self, record):
+        """Return the current Camera 0 and optional mount leases under the service lock."""
+        owned = set(self.service._session.owned(record))
+        camera = ('camera', 0)
+        mount = ('telescope', 0)
+        if owned not in ({camera}, {camera, mount}) or self.tracked and mount not in owned:
+            return ()
+        camera_owner = self.service._equipment.owner(*camera)
+        leases = (camera_owner._leases[record['id']],)
+        if mount in owned:
+            leases += (self.service._live._leases[record['id']],)
+        return leases
+
+    def owns_core(self, record, expected):
+        current = self.core_leases(record)
+        return bool(current) and len(current) == len(expected) and all(
+            current_lease is expected_lease for current_lease, expected_lease in zip(current, expected))
+
+    def focus_snapshot(self):
+        """Both panels project the same manual readback for its original equipment state."""
+        if self.manual_focus_readback is None or not self.service.lock.acquire(blocking=False):
+            return None
+        try:
+            if self.manual_focus_readback is None:
+                return None
+            data, leases, tracked = self.manual_focus_readback
+            if self.tracked == tracked and not self.unsafe() and self.owns_core(self.record, leases):
+                return data
+            self.manual_focus_readback = None
+            return None
+        finally:
+            self.service.lock.release()
 
     def link_state(self, *, mount=False, wait_for_lock=False):
         service = self.service
@@ -486,8 +522,12 @@ class AlpacaCamera:
         from .onboard_accessories import Accessory
         from .sky_feedback import stellar_focus
 
+        with self.service.lock:
+            self.manual_focus_readback = None
+        focuser = Accessory(self, 'focuser')
+
         def focus(offset=None):
-            return Accessory(self, 'focuser').run(offset, focus_scan=True)['position']
+            return focuser.run(offset, focus_scan=True)['position']
 
         def measure():
             frame = self.frame(5, folder, display=False)
@@ -498,7 +538,7 @@ class AlpacaCamera:
                 raise RuntimeError('The target moved outside the verified focus field.')
             return result['stellar_fwhm_px']
 
-        limits = Accessory(self, 'focuser').run(focus_scan=True)
+        limits = focuser.run(focus_scan=True)
         home = current = limits['position']
         if not 20 <= home <= limits['max_step']-20 or limits['max_increment'] < 40:
             raise RuntimeError('The existing focus position cannot accommodate a complete bounded stellar sweep.')

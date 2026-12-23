@@ -1,12 +1,14 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Short owned filter/focus operations for the S30 Pro camera."""
+from contextlib import contextmanager
 from time import monotonic, sleep
 from urllib.parse import urlencode
 
 from .alpaca import AlpacaEndpoint, AlpacaError, HTTPTransport, COMMON, PROPERTIES, S30_ALPACA_DRIVERS, _envelope, _property
 from .alpaca_connection import ack
 from .first_light import DRIVER
+from .immediate_observing import ObservingCancelled
 
 
 class Accessory:
@@ -19,10 +21,7 @@ class Accessory:
         record = camera.record
         self.endpoint = AlpacaEndpoint(record['ip'],record['port'])
         self.owner = self.service._equipment.owner(kind,0)
-        self.tx = 0
-        self.deadline = 0
-        self.sent = False
-        self.settled = False
+        self.core_leases = None
 
     def transaction(self):
         self.tx += 1
@@ -106,18 +105,53 @@ class Accessory:
         if requested is not None:
             member, target, _ = self.choose(before, requested, limits=limits)
             self.move(member, target)
-            before = self.read()
+            return self.manual_focus(self.read(), None)
         steps = [step for step in (-10, 10) if self.focus_position(before['position'], step, limits) is not None]
         status = '' if steps else 'No ten-step movement within the reported limits.'
         return {**before, 'manual_steps': steps, 'manual_focus_status': status}
+
+    def check_focus_stop(self):
+        observing = self.camera.observing
+        if observing.closed or observing.stop is not self.stop or self.stop.is_set():
+            raise ObservingCancelled()
+
+    @contextmanager
+    def focus_write_guard(self):
+        # The socket is connected. Serialize the bounded request write with
+        # Stop and lease changes, then verify settlement without those locks.
+        service = self.service
+        observing = self.camera.observing
+        with service.lock:
+            self.check_focus_stop()
+            record = self.camera.record
+            if (observing.adapter is not self.camera or service._hardware_lease is not self.operation_lease
+                    or self.camera.tracked != self.tracked or not self.camera.owns_core(record, self.core_leases)
+                    or not self.owner.owns(record) or self.owner._leases[record['id']] is not self.focus_lease
+                    or self.camera.unsafe(accessory_owner=self.owner)):
+                raise PermissionError('Focus ownership changed before dispatch. Check Equipment.')
+            deadline = min(self.deadline, self.focus_lease['expires_at'],
+                           *(lease['expires_at'] for lease in self.core_leases))
+            with self.stop.dispatch:
+                self.check_focus_stop()
+                if monotonic() >= deadline:
+                    raise PermissionError('Focus command or equipment ownership expired before dispatch.')
+                yield deadline
+
+    def mark_sent(self, prepare_write):
+        prepare_write()
+        self.sent = True
 
     def move(self, member, target):
         tx=self.transaction()
         raw=HTTPTransport()
         path=f'/api/v1/{self.kind}/0/{member}'
         body=urlencode({'ClientID':41021,'ClientTransactionID':tx,'Position':target})
-        self.sent=True
-        reply=ack(raw._exchange(self.endpoint,'PUT',path,3,body),tx)
+        if self.kind == 'focuser':
+            reply = ack(raw._exchange(self.endpoint, 'PUT', path, 3, body,
+                                      before_send=self.mark_sent, write_guard=self.focus_write_guard), tx)
+        else:
+            self.sent=True
+            reply=ack(raw._exchange(self.endpoint,'PUT',path,3,body),tx)
         if reply['ErrorNumber'] or not raw.closed:
             raise RuntimeError('Accessory command result unverified. Inspect Equipment.')
         for _ in range(10):
@@ -154,26 +188,38 @@ class Accessory:
             raise RuntimeError('Telescope identity did not refresh within the operation deadline.')
         if setup.job.get('error') or not setup.management_fresh(service._record(self.camera.key)):
             raise RuntimeError(setup.job.get('guidance') or 'Telescope identity could not be reverified.')
-        if self.camera.observing.stop.is_set():
+        if self.kind != 'focuser' and self.camera.observing.stop.is_set():
             raise RuntimeError('Accessory operation stopped before connecting.')
 
     def run(self, requested=None, *, focus_scan=False):
-        service=self.service
-        owned = set(service._session.owned(self.camera.record))
-        core = {('camera', 0), ('telescope', 0)}
-        mount_connected = ('telescope', 0) in owned
-        tracked = getattr(self.camera, 'tracked', False)
-        if (self.camera.unsafe() or owned not in ({('camera', 0)}, core)
-                or tracked and not mount_connected
-                or focus_scan and (self.kind != 'focuser' or not tracked)):
-            raise PermissionError('Connect the independent camera and resolve equipment ownership first.')
+        service = self.service
+        self.tx = 0
+        self.sent = self.settled = False
+        with service.lock:
+            record = self.camera.record
+            if self.core_leases is None:
+                self.core_leases = self.camera.core_leases(record)
+                self.tracked = self.camera.tracked
+                if self.kind == 'focuser':
+                    self.stop = self.camera.observing.stop
+            if (not self.camera.owns_core(record, self.core_leases) or self.tracked != self.camera.tracked
+                    or self.camera.unsafe() or focus_scan and (self.kind != 'focuser' or not self.tracked)):
+                raise PermissionError('Connect the independent camera and resolve equipment ownership first.')
+            if self.kind == 'focuser':
+                self.check_focus_stop()
         self.refresh_management()
+        if self.kind == 'focuser':
+            self.check_focus_stop()
         self.link('live_connect')
         try:
-            with service.lock:service._begin_hardware()
+            with service.lock:
+                service._begin_hardware()
+                if self.kind == 'focuser':
+                    self.operation_lease = service._hardware_lease
+                    self.focus_lease = self.owner._leases.get(self.camera.key)
             try:
                 self.deadline=monotonic()+35
-                self.stationary(mount_connected)
+                self.stationary(len(self.core_leases) == 2)
                 driver = self.get(self.kind,0,'driverversion')
                 expected = 4 if self.kind == 'focuser' else 3
                 if driver != DRIVER and (driver not in S30_ALPACA_DRIVERS

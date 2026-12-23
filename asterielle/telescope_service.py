@@ -323,7 +323,7 @@ class TelescopeService:
                                  arm_evidence=observing.state.get('arm_evidence'),
                                  status=observing.state.get('status'), encoder=deepcopy(observing.state.get('encoder_report')),
                                  terrestrial_snapshot=deepcopy(observing.state.get('terrestrial_snapshot')),
-                                 stow_evidence=observing.state.get('stow_evidence'), focuser=deepcopy(observing.state.get('focuser')),
+                                 stow_evidence=observing.state.get('stow_evidence'), focuser=adapter.focus_snapshot() if observing.state['source']=='alpaca' else None,
                                  filterwheel=deepcopy(observing.state.get('filterwheel'))) if adapter else None
             context = self.operating_context()
             if context['mode'] == 'simulator' and candidate and observing.state['source'] == 'simulator':

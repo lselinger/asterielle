@@ -8,7 +8,7 @@ import re
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from shutil import disk_usage
-from threading import Event, RLock, Thread
+from threading import Event, Lock, RLock, Thread
 from time import monotonic
 from uuid import uuid4
 
@@ -28,6 +28,16 @@ class ObservingCancelled(Exception):
     pass
 
 
+class ObservingStop(Event):
+    def __init__(self):
+        super().__init__()
+        self.dispatch = Lock()
+
+    def set(self):
+        with self.dispatch:
+            super().set()
+
+
 class ImmediateObserving:
     def __init__(self, telescope, imaging, *, recorded_datasets=None, pulse=None, preservation=None):
         self.telescope = telescope
@@ -40,7 +50,7 @@ class ImmediateObserving:
         self.control = RLock()
         self.magic_owner = None
         self.worker = None
-        self.stop = Event()
+        self.stop = ObservingStop()
         self.closed = False
         self.hardware_reserved = Event()
         self.adapter = None
@@ -75,6 +85,7 @@ class ImmediateObserving:
                                              and state['phase'] == 'stopped' and state['source'] in ('alpaca','recorded'))
             state['recovery_profile'] = None if state['source'] in ('simulator','recorded') else self.residual_mount()
             if state.get('source') == 'alpaca' and self.adapter:
+                state['focuser'] = self.adapter.focus_snapshot()
                 state['camera_link'] = self.adapter.link_state()
                 state['mount_link'] = self.adapter.link_state(mount=True)
                 state['mount_profile_id'] = self.adapter.key
@@ -626,13 +637,25 @@ class ImmediateObserving:
                 def run_accessory():
                     try:
                         data=accessory.run(value['selection'])
+                    except ObservingCancelled:
+                        self.publish(phase=previous, status=None)
                     except (OSError,ValueError,RuntimeError) as error:
                         if self.adapter.unsafe():
                             raise
                         self.publish(phase=previous,error=str(error),status=None,**{kind:None})
                     else:
-                        self.publish(phase=previous, status=None, **{kind:data})
-                self.publish(phase='configuring',status='Checking '+kind,error=None)
+                        if kind == 'focuser':
+                            with self.telescope.lock:
+                                self.adapter.manual_focus_readback = (data, accessory.core_leases, accessory.tracked)
+                            self.publish(phase=previous, status=None)
+                        else:
+                            self.publish(phase=previous, status=None, filterwheel=data)
+                if kind == 'focuser':
+                    with self.telescope.lock:
+                        self.adapter.manual_focus_readback = None
+                moving_focus = kind == 'focuser' and value['selection'] is not None
+                self.publish(phase='focusing' if moving_focus else 'configuring',
+                             status='Adjusting focus' if moving_focus else 'Checking '+kind, error=None)
                 self.start(run_accessory)
                 return self.snapshot()
             if action in ('field_goto','field_image'):
@@ -1304,7 +1327,7 @@ class ImmediateObserving:
         from .finish_http import release_idle_cache
 
         release_idle_cache()
-        self.stop = Event()
+        self.stop = ObservingStop()
         self.worker = Thread(target=self.execute, args=(task, args), daemon=True, name='immediate-observing')
         self.worker.start()
 
