@@ -52,6 +52,22 @@ def attended_review(run, now):
                 timezone=programme_timezone(programme))
 
 
+def attended_status(run, review):
+    if review['current']:
+        reason = 'Review the current visit in attended Observe.'
+    elif review['next']:
+        reason = 'Waiting for the next attended review window.'
+    else:
+        reason = 'All attended review windows elapsed.'
+    revision = run.get('forecast_revision')
+    if revision is not None:
+        if revision != run['programme']['forecasts'][0]:
+            reason += ' Forecast updated. Reassess the programme before acting.'
+        else:
+            reason += ' Forecast checked. Verify physical conditions in Observe.'
+    return reason
+
+
 class EnvironmentChanged(wish.Changed):
     pass
 
@@ -137,7 +153,9 @@ class Magic:
             run['next_visit'] = rows[run['cursor']] if run['cursor']<len(rows) else None
             run['total'] = len(rows) or 1
             run['timezone'] = programme_timezone(run['programme'])
-            run['attended_review'] = attended_review(run, clock())
+            review = run['attended_review'] = attended_review(run, clock())
+            if review and run['state'] == 'waiting' and not run.get('intent'):
+                run['reason'] = attended_status(run, review)
             run.pop('request_key',None)
             run.pop('signature',None)
             run.pop('binding_plan',None)
@@ -666,14 +684,14 @@ class Magic:
     def attended(self, run):
         self.check_authority(run)
         programme=run['programme']
-        current=clock()
-        visits=programme['visits']
-        cursor=next((i for i,v in enumerate(visits) if instant(v['end'])>current),len(visits))
-        if cursor==len(visits):
-            self.update(intent='completed',cursor=cursor,reason='All attended observing windows elapsed.')
+        review = attended_review(run, clock())
+        cursor = review['elapsed']
+        reason = attended_status(run, review)
+        if cursor == len(programme['visits']):
+            self.update(intent='completed', cursor=cursor, reason=reason)
             return None
-        if cursor!=run['cursor']:
-            self.update(cursor=cursor,reason='Review the current visit in attended Observe.')
+        if cursor != run['cursor'] or reason != run['reason']:
+            self.update(cursor=cursor, reason=reason)
         site = next((s for s in self.settings.read()[0]['sites'] if site_binding(s)==programme['site_binding']),None)
         if site and self.state['weather'].get(site['id'])==site_binding(site) and monotonic()>=self.next_forecast:
             self.next_forecast=monotonic()+120
@@ -877,10 +895,7 @@ class Magic:
         with self.lock:
             run=self.run
             if run and run['kind']=='attended' and run['state']=='waiting':
-                self.update(weather_state=forecast['forecast_state'],forecast_revision=forecast['revision'],
-                    reason=('Forecast updated · reassess the programme before acting.'
-                            if forecast['revision']!=run['programme']['forecasts'][0]
-                            else 'Forecast checked. Physical conditions require attended review.'))
+                self.update(weather_state=forecast['forecast_state'],forecast_revision=forecast['revision'])
 
     def loop(self):
         while not self.force_exit:

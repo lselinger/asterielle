@@ -116,7 +116,10 @@ export function installChoreographer({context,csrf,handoff}) {
     const changed=inheritedRevision!==undefined;
     inheritedRevision=revision;
     clearProposal();
-    if(!windowOverride&&current.planWindow?.date)showWindow(current.planWindow);
+    if(!windowOverride&&current.planWindow?.date){
+      showWindow(current.planWindow);
+      if(!changed)for(const option of evenings)option.checked=option.dataset.choreoNight==='0';
+    }
     if(changed)say(windowOverride
       ? 'Mission Control changed. Your chosen availability is retained. Review it before proposing again.'
       : 'Mission Control changed. Availability refreshed. Propose the programme again.');

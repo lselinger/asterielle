@@ -160,6 +160,38 @@ class MagicTests(TestCase):
         self.magic.run['state'] = 'stopped'
         self.assertIsNone(self.magic.snapshot()['run']['attended_review'])
         self.assertIsNone(summary(self.magic)['attended_review'])
+    def test_attended_feedback_matches_advancing_windows_and_forecast(self):
+        self.observe.telescope._context.saved = dict(MODE, mode='live')
+        plan = dict(visits=[visit('A',10,70),visit('B',90,150)],
+                    mode=dict(MODE, mode='live'), survey=2, selection='configured',
+                    site_binding=['site',50.45,-104.62,'America/Regina',0], forecasts=['original','fresh'])
+        self.magic.start(str(uuid4()), 'reviewed', 'attended', plan, False)
+        self.magic.update(forecast_revision='changed')
+        self.observe.busy = True
+        for offset, text in (
+            (9, 'Waiting for the next'), (10, 'Review the current'),
+            (69, 'Review the current'), (70, 'Waiting for the next'),
+            (89, 'Waiting for the next'), (90, 'Review the current'),
+            (150, 'All attended review windows elapsed'),
+        ):
+            instant = NOW + timedelta(seconds=offset)
+            with (patch('asterielle.magic.clock', return_value=instant),
+                  patch('asterielle.magic_http.clock', return_value=instant)):
+                self.assertIn(text, self.magic.snapshot()['run']['reason'])
+                self.assertIn(text, summary(self.magic)['reason'])
+                self.magic.advance()
+                desktop = self.magic.snapshot()['run']
+                pocket = summary(self.magic)
+            self.assertIn(text, desktop['reason'])
+            self.assertEqual(desktop['reason'], pocket['reason'])
+            self.assertIn('Forecast updated', desktop['reason'])
+        self.magic.advance()
+        self.assertEqual(self.magic.run['state'], 'completed')
+        self.assertEqual(self.magic.run['authorization'], 'revoked')
+        self.assertNotIn('released', self.magic.run['reason'])
+        self.assertEqual(self.observe.actions, [])
+        self.assertTrue(self.observe.busy)
+
     def test_attended_review_stop_does_not_stop_manual_observe(self):
         for busy, phase in ((False, 'ready'), (True, 'imaging')):
             with self.subTest(phase=phase):
