@@ -324,7 +324,7 @@ function liveView(){
  const armNote=el('p','Keep the arm’s path clear and the telescope away from direct sunlight.','small arm-safety-note');
  const eqNote=el('p','Prepare and polar-align the telescope in its manufacturer app before using its existing EQ setup.','small');
  const accessory=(kind,selection=null)=>control('session_accessory',{kind,selection});
- const readFocus=button('Read focus position',()=>accessory('focuser'));
+ const readFocus=button('Read focus',()=>accessory('focuser'));
  const focusMinus=button('Focus −',()=>accessory('focuser',-10));
  const focusPlus=button('Focus +',()=>accessory('focuser',10));
  const readFilter=button('Filter…',()=>accessory('filterwheel'));
@@ -588,13 +588,17 @@ function liveView(){
    filterSignature=signature;filters.replaceChildren(...(fw?.names||[]).map(name=>new Option(name,name)));
    if(fw)filters.value=fw.name;
   }
-  const accessoryReady=valid||virtual&&previewing&&!current?.preview_stowing&&!controlPending;
-  readFocus.disabled=readFilter.disabled=focusMinus.disabled=focusPlus.disabled=!accessoryReady;
+  const accessoryReady=virtual
+    ? valid||previewing&&!current?.preview_stowing&&!controlPending
+    : valid&&['verified','stale'].includes(current.camera_link)&&['ready','stopped'].includes(current.phase);
+  readFocus.disabled=readFilter.disabled=!accessoryReady;
+  focusMinus.disabled=!accessoryReady||!virtual&&!fo?.manual_steps?.includes(-10);
+  focusPlus.disabled=!accessoryReady||!virtual&&!fo?.manual_steps?.includes(10);
   readFilter.hidden=Boolean(fw);
   readFilter.title=previewing?'Stop preview to check or change the filter.':'Read the available filters from the telescope.';
   focusMinus.title=previewing&&!virtual?'Stop preview to adjust telephoto focus.':'Move telephoto focus −10 steps';
   focusPlus.title=previewing&&!virtual?'Stop preview to adjust telephoto focus.':'Move telephoto focus +10 steps';
-  focus.textContent=fo?`Focus position ${fo.position}`:'';
+  focus.textContent=fo?[`Focus position ${fo.position}`,fo.manual_focus_status].filter(Boolean).join(' · '):'';
   filterLabel.hidden=!fw;filters.disabled=!accessoryReady;
   filterLabel.title=previewing&&!virtual?'Stop preview to change the filter.':'';
   if(!controlPending&&fw)filters.value=fw.name;
@@ -617,11 +621,11 @@ function liveView(){
  }
  const top=el('div',undefined,'operational-top');top.append(connection,chooseTelescope,position,status);
  const focusControls=el('div',undefined,'wb-manual-focus');focusControls.id='independent-camera-controls';
- focusControls.append(focusMinus,focusPlus);
+ focusControls.append(readFocus,focusMinus,focusPlus);
  const captureControls=el('div',undefined,'wb-manual-capture');
  captureControls.append(savePhoto,stopMotion);
  const steering=el('div',undefined,'wb-manual-controls');steering.append(focusControls,movement,captureControls);
- const detail=el('details',undefined,'wb-manual-details');detail.append(el('summary','Telephoto focus details'),focus,readFocus);
+ const detail=el('details',undefined,'wb-manual-details');detail.append(el('summary','Telephoto focus details'),focus);
  viewfinder.prepend(cameraAction,confirm);
  const controls=el('section',undefined,'wb-remote-operations');
  controls.append(independent,steering,savedLinks,detail);

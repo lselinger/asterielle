@@ -423,8 +423,10 @@ function paint() {
     if(wheel) $('wheel').value=wheel.name;
   }
   $('apply-wheel').disabled=$('wheel').disabled=!accessoryReady||!wheel;
-  $('focus-position').textContent=s.focuser?'Position '+s.focuser.position:'';
-  $('focus-minus').disabled=$('focus-plus').disabled=!accessoryReady||!s.focuser;
+  const focus=s.focuser;
+  $('focus-position').textContent=focus?['Position '+focus.position,focus.manual_focus_status].filter(Boolean).join(' · '):'';
+  $('focus-minus').disabled=!accessoryReady||!focus?.manual_steps?.includes(-10);
+  $('focus-plus').disabled=!accessoryReady||!focus?.manual_steps?.includes(10);
   const fieldPointing=field&&s.independent_pointing_available;
   $('virtual-guide').hidden=source!=='simulator';
   $('virtual-equipment').hidden=source!=='simulator'||Boolean(connected);

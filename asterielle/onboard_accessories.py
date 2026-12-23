@@ -62,21 +62,54 @@ class Accessory:
             raise RuntimeError('A stationary absolute focuser is required.')
         return {'position':self.get(self.kind,0,'position')}
 
-    def choose(self, before, requested, *, focus_scan=False):
+    def focus_limits(self):
+        if self.get(self.kind,0,'tempcompavailable') and self.get(self.kind,0,'tempcomp'):
+            return None
+        return self.get(self.kind,0,'maxstep'), self.get(self.kind,0,'maxincrement')
+
+    @staticmethod
+    def focus_position(position, requested, limits):
+        maximum, increment = limits
+        target = position + requested
+        if 0 <= position <= maximum and abs(requested) <= increment and 0 <= target <= maximum:
+            return target
+        return None
+
+    def choose(self, before, requested, *, focus_scan=False, limits=None):
         if self.kind=='filterwheel':
             if requested not in before['names'] or before['names'].count(requested)!=1:
                 raise ValueError('Select a filter from the current telescope readback.')
             return 'position',before['names'].index(requested),before['index']
         if type(requested) is not int or (abs(requested) > 40 if focus_scan else requested not in (-10,10)):
             raise ValueError('Select a ten-step focus adjustment.')
-        if self.get(self.kind,0,'tempcompavailable') and self.get(self.kind,0,'tempcomp'):
+        if limits is None:
+            limits = self.focus_limits()
+        if limits is None:
             raise RuntimeError('The telescope is already controlling focus.')
-        maximum=self.get(self.kind,0,'maxstep')
-        increment=self.get(self.kind,0,'maxincrement')
-        position=before['position']+requested
-        if abs(requested)>increment or not 0<=position<=maximum:
+        position = self.focus_position(before['position'], requested, limits)
+        if position is None:
             raise ValueError('The requested position exceeds the reported focuser limits.')
         return 'move',position,before['position']
+
+    def manual_focus(self, before, requested):
+        # A position can be readable without usable movement limits.
+        try:
+            limits = self.focus_limits()
+        except AlpacaError:
+            if requested is not None:
+                raise
+            return {**before, 'manual_steps': [], 'manual_focus_status': 'Focus limits unavailable.'}
+        if limits is None:
+            if requested is not None:
+                raise RuntimeError('The telescope is already controlling focus.')
+            return {**before, 'manual_steps': [], 'manual_focus_status': 'The telescope is already controlling focus.'}
+        if requested is not None:
+            member, target, _ = self.choose(before, requested, limits=limits)
+            self.move(member, target)
+            before = self.read()
+        steps = [step for step in (-10, 10) if self.focus_position(before['position'], step, limits) is not None]
+        status = '' if steps else 'No ten-step movement within the reported limits.'
+        return {**before, 'manual_steps': steps, 'manual_focus_status': status}
 
     def move(self, member, target):
         tx=self.transaction()
@@ -147,11 +180,13 @@ class Accessory:
                         or self.get(self.kind,0,'interfaceversion') != expected):
                     raise RuntimeError('The accessory driver is outside the qualified version.')
                 before=self.read()
+                if self.kind == 'focuser' and not focus_scan:
+                    return self.manual_focus(before, requested)
                 if focus_scan and requested is None:
                     before.update(max_step=self.get('focuser',0,'maxstep'),
                                   max_increment=self.get('focuser',0,'maxincrement'))
                 if requested is not None:
-                    member,target,current=self.choose(before,requested,focus_scan=True) if focus_scan else self.choose(before,requested)
+                    member,target,current=self.choose(before,requested,focus_scan=focus_scan)
                     if target!=current:
                         self.move(member,target)
                     result=self.read()
