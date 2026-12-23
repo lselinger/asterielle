@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from time import monotonic, sleep
 from unittest import TestCase
 from unittest.mock import patch
@@ -21,6 +22,85 @@ TARGET = dict(id='NGC7023', name='Iris Nebula', frame='J2000', ra_hours=21.023,
 SETTINGS = dict(seconds=30, minutes=1, filter='ircut', focus=True, save_subs=True)
 
 
+def observing_progress(observing):
+    if not observing.lock.acquire(blocking=False):
+        return None
+    try:
+        state = observing.state
+        stats = state.get('stats') or {}
+        return (state['phase'], state.get('status'),
+                stats.get('accepted'), stats.get('rejected'))
+    finally:
+        observing.lock.release()
+
+
+class HolodeckDeadlineTest(TestCase):
+    def fixture(self, *, lock_available=True, completion=None, error=None):
+        self.now = 0
+        probe = HolodeckTest()
+        def join(seconds):
+            self.now += seconds
+        state = dict(phase='imaging', error=error, stats=dict(accepted=0))
+        probe.observing = SimpleNamespace(
+            lock=SimpleNamespace(acquire=lambda **_: lock_available, release=lambda: None),
+            state=state, worker=SimpleNamespace(join=join,
+                is_alive=lambda: completion is None or self.now < completion))
+        self.enterContext(patch(__name__ + '.monotonic', lambda: self.now))
+        return probe
+
+    def test_join_deadline_survives_contested_diagnostics(self):
+        probe = self.fixture(lock_available=False, completion=.3)
+        with self.assertRaisesRegex(AssertionError, 'observing lock unavailable'):
+            probe.wait(.02)
+        self.assertEqual(self.now, .02)
+
+    def test_unavailable_progress_uses_inactivity_budget(self):
+        probe = self.fixture(lock_available=False, completion=21.5)
+        with self.assertRaisesRegex(AssertionError, 'observing lock unavailable'):
+            probe.wait_for_image()
+        self.assertAlmostEqual(self.now, 20)
+
+    def test_late_progress_does_not_reset_expired_deadline(self):
+        probe = self.fixture()
+        def overdue_sample(_):
+            self.now = 21.5
+            return ('imaging', 'late status', 1, 0)
+        with patch(__name__ + '.observing_progress', overdue_sample):
+            with self.assertRaisesRegex(AssertionError, 'timed out'):
+                probe.wait_for_image()
+
+    def test_progress_never_extends_overall_deadline(self):
+        probe = self.fixture()
+        join = probe.observing.worker.join
+        def advancing(seconds):
+            join(seconds)
+            probe.observing.state['stats']['accepted'] += 1
+        probe.observing.worker.join = advancing
+        with self.assertRaisesRegex(AssertionError, 'timed out'):
+            probe.wait_for_image()
+        self.assertAlmostEqual(self.now, 90)
+
+    def test_short_lock_hold_allows_worker_exit(self):
+        probe = self.fixture(completion=.4)
+        probe.observing.lock.acquire = lambda **_: self.now >= .2
+        probe.wait_for_image()
+
+    def test_worker_error_still_fails(self):
+        probe = self.fixture(completion=.4, error='worker error')
+        with self.assertRaisesRegex(AssertionError, 'worker error'):
+            probe.wait_for_image()
+
+    def test_late_ready_preview_is_a_timeout(self):
+        probe = self.fixture()
+        probe.service = SimpleNamespace(snapshot=lambda: {'observe_control': dict(
+            preview_active=True, phase='preview', camera_preview={'frame_count': 1}, encoder={})})
+        def ready(_):
+            self.now = 13
+            return True
+        with self.assertRaisesRegex(AssertionError, 'preview timed out'):
+            probe.wait_for_preview(ready, 'preview')
+
+
 class HolodeckTest(TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
@@ -36,32 +116,39 @@ class HolodeckTest(TestCase):
         self.wait()
 
     def wait(self, limit=20):
-        self.observing.worker.join(limit)
-        with self.observing.lock:
-            details = self.observing.state.get('status') or self.observing.state['phase']
-        self.assertFalse(self.observing.worker.is_alive(), f'Holodeck worker did not finish: {details}')
+        worker = self.observing.worker
+        deadline = monotonic() + limit
+        worker.join(limit)
+        if monotonic() >= deadline or worker.is_alive():
+            progress = observing_progress(self.observing)
+            diagnostic = 'observing lock unavailable' if progress is None else repr(progress)
+            self.fail(f'Holodeck worker did not finish within {limit}s: {diagnostic}')
         self.assertIsNone(self.observing.state.get('error'))
 
     def wait_for_image(self, *, error=None):
-        # Full-size synthetic pointing, autofocus and integration can outlast
-        # a short join on ARM64. Check for progress and retain an overall bound.
+        # A contested diagnostic lock consumes the same budget as unchanged
+        # progress. A sample or worker exit observed after a deadline cannot
+        # turn an expired wait back into a pass.
         worker = self.observing.worker
-        deadline = monotonic() + 90
+        start = monotonic()
+        idle_limit = 20
+        deadline, idle = start + 90, start + idle_limit
         previous = None
-        while worker.is_alive():
-            with self.observing.lock:
-                state = self.observing.state
-                stats = state.get('stats') or {}
-                progress = (state['phase'], state.get('status'),
-                            stats.get('accepted'), stats.get('rejected'))
+        while True:
+            progress = observing_progress(self.observing)
+            alive = worker.is_alive()
             now = monotonic()
-            if progress != previous:
-                last_progress = now
+            if now >= min(deadline, idle):
+                state = f'last progress {previous!r}'
+                if progress is None:
+                    state += ', observing lock unavailable'
+                self.fail(f'Holodeck worker timed out: {state}')
+            if not alive:
+                break
+            if progress is not None and progress != previous:
                 previous = progress
-            remaining = min(deadline, last_progress + 20) - now
-            if remaining <= 0:
-                self.fail(f'Holodeck worker timed out at phase/status/accepted/rejected {progress!r}')
-            worker.join(min(.2, remaining))
+                idle = now + idle_limit
+            worker.join(min(.2, min(deadline, idle) - now))
         self.assertEqual(self.observing.state.get('error'), error)
 
     def wait_for_preview(self, ready, description):
@@ -69,11 +156,12 @@ class HolodeckTest(TestCase):
         while True:
             state = self.service.snapshot()['observe_control']
             self.assertTrue(state['preview_active'], state.get('error') or state['phase'])
-            if ready(state):
-                return state
+            is_ready = ready(state)
             if monotonic() >= deadline:
                 preview = state.get('camera_preview')
                 self.fail(f'{description} timed out: {preview!r}, encoder {state["encoder"]!r}')
+            if is_ready:
+                return state
             sleep(.1)
 
     def test_shared_observation_with_recovery_and_isolated_products(self):
