@@ -727,12 +727,15 @@ class AlpacaCamera:
         if initial is None:
             raise PermissionError('The mount did not report a qualified stationary Alt/Az position.')
         if initial == 'home':
+            recovering_partial = self.stopped_arm_altitude is not None
+            if recovering_partial and not self.parked_home():
+                raise RuntimeError('Verify stationary Home and Park before leaving partial-arm recovery.')
             self.stopped_arm_altitude = None
             if not keep_connected:
                 self.disconnect()
             final = self.observe_mount()
-            if self.arm_readback(final) != 'home':
-                raise RuntimeError('Home changed during equipment release. Check the mount.')
+            if self.arm_readback(final) != 'home' or recovering_partial and final.get('atpark') is not True:
+                raise RuntimeError('The verified mount position changed during equipment handoff. Check the mount.')
             if not keep_connected and service._session.owned(self.record):
                 raise RuntimeError('Equipment release could not be verified.')
             return 'Stationary Home and Park verified' if final.get('atpark') is True else 'Stationary Home verified · logical Park unverified'
@@ -748,40 +751,39 @@ class AlpacaCamera:
             self.disconnect()
             self._action('session_connect', mount_only=True)
         mount = service._motion
-        try:
-            if (service._session.owned(self.record) != [('telescope',0)]
-                    or self.stow_pose() != 'away'):
-                raise RuntimeError('Mount ownership or pose changed before Park.')
-            for action, fields in (('motion_prepare',{'command':'park'}),
-                                   ('motion_execute',{'confirmation':'ARM PARK'})):
-                if keep_connected and action == 'motion_execute':
-                    self.observing.publish(status='Closing arm · waiting for the home encoder')
-                mount.action(dict(action=action,id=self.key,**fields),field_stow=self)
-                mount.thread.join()
-                if mount.state.get('error'):
-                    raise RuntimeError('Park failed verification. Inspect Equipment before retrying.')
-            if mount.state.get('phase') != 'awaiting_observer':
-                raise RuntimeError('Park did not complete. Keep clear and check Equipment.')
-            if not self.parked_home():
-                raise RuntimeError('The mount acknowledged Park but its home encoder is unverified.')
-            sleep(.7)
-            if not self.parked_home():
-                raise RuntimeError('The mount did not retain a stationary home reading.')
-            with service.lock:
-                if (mount.state.get('profile_id') != self.key or mount.state.get('command') != 'park'
-                        or mount.state.get('phase') != 'awaiting_observer' or not mount.state.get('logical_complete')):
-                    raise RuntimeError('The Park receipt changed. Check Equipment.')
-                mount._clear()
-                mount.state.update(phase='complete',verification='park_and_two_home_encoder_reads',
-                                   physically_confirmed=False)
-        finally:
-            if not keep_connected and not mount.unsafe() and service._session.owned(self.record) == [('telescope',0)]:
-                self._action('session_disconnect')
+        if (service._session.owned(self.record) != [('telescope',0)]
+                or self.stow_pose() != 'away'):
+            raise RuntimeError('Mount ownership or pose changed before Park.')
+        for action, fields in (('motion_prepare',{'command':'park'}),
+                               ('motion_execute',{'confirmation':'ARM PARK'})):
+            if keep_connected and action == 'motion_execute':
+                self.observing.publish(status='Closing arm · waiting for the home encoder')
+            mount.action(dict(action=action,id=self.key,**fields),field_stow=self)
+            mount.thread.join()
+            if mount.state.get('error'):
+                raise RuntimeError('Park failed verification. Inspect Equipment before retrying.')
+        if mount.state.get('phase') != 'awaiting_observer':
+            raise RuntimeError('Park did not complete. Keep clear and check Equipment.')
+        if not self.parked_home():
+            raise RuntimeError('The mount acknowledged Park but its home encoder is unverified.')
+        sleep(.7)
+        if not self.parked_home():
+            raise RuntimeError('The mount did not retain a stationary home reading.')
+        with service.lock:
+            if (mount.state.get('profile_id') != self.key or mount.state.get('command') != 'park'
+                    or mount.state.get('phase') != 'awaiting_observer' or not mount.state.get('logical_complete')
+                    or service._session.owned(self.record) != [('telescope',0)]):
+                raise RuntimeError('The Park receipt or mount ownership changed. Check Equipment.')
+            mount._clear()
+            mount.state.update(phase='complete',verification='park_and_two_home_encoder_reads',
+                               physically_confirmed=False)
+        # Both stow controls keep the mount session available if Park is
+        # withheld. Only a verified stow reaches the release or camera handoff.
         self.stopped_arm_altitude = None
         if keep_connected:
             self.connect()
-        elif service._session.owned(self.record):
-            raise RuntimeError('Mount release could not be verified.')
+        else:
+            self.disconnect()
         if not self.parked_home():
             raise RuntimeError('Stationary Home and Park did not persist after equipment handoff.')
         return 'Stationary Home and Park verified'

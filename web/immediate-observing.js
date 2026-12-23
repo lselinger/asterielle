@@ -404,7 +404,7 @@ function paint() {
   const enc=s.encoder_report||{};
   const lastRead=Date.parse(enc.read_at);
   const encoderFields=[({0:'Alt/Az',1:'Equatorial',2:'German equatorial'})[enc.alignmentmode],
-    enc.athome===true?'At home':enc.athome===false?'Away from home':null,
+    enc.athome===true?(s.partial_arm?'Home switch on':'At home'):enc.athome===false?'Away from home':null,
     Number.isFinite(enc.altitude)?'altitude encoder '+enc.altitude.toFixed(2)+'°':null,
     enc.tracking===false?'tracking off':enc.tracking===true?'tracking on':null].filter(Boolean);
   $('encoder').hidden=!encoderFields.length||s.source!=='alpaca';
