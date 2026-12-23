@@ -60,6 +60,13 @@ class HolodeckDeadlineTest(TestCase):
             probe.wait_for_image()
         self.assertAlmostEqual(self.now, 20)
 
+    def test_first_read_after_lock_hold_only_establishes_baseline(self):
+        probe = self.fixture(completion=20.5)
+        probe.observing.lock.acquire = lambda **_: self.now >= 19.6
+        with self.assertRaisesRegex(AssertionError, 'timed out'):
+            probe.wait_for_image()
+        self.assertAlmostEqual(self.now, 20)
+
     def test_late_progress_does_not_reset_expired_deadline(self):
         probe = self.fixture()
         def overdue_sample(_):
@@ -145,9 +152,10 @@ class HolodeckTest(TestCase):
                 self.fail(f'Holodeck worker timed out: {state}')
             if not alive:
                 break
-            if progress is not None and progress != previous:
+            if progress is not None:
+                if previous is not None and progress != previous:
+                    idle = now + idle_limit
                 previous = progress
-                idle = now + idle_limit
             worker.join(min(.2, min(deadline, idle) - now))
         self.assertEqual(self.observing.state.get('error'), error)
 
