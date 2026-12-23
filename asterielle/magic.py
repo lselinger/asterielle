@@ -93,10 +93,12 @@ class Magic:
             sharing = [dict(id=site['id'],name=site['name'],
                             enabled=self.state['weather'].get(site['id'])==site_binding(site)) for site in sites]
             if run:
-                if run['kind']=='physical' and run['state']=='held':
-                    # The hold remains authoritative. Present current credit
-                    # without changing the recorded execution outcome.
-                    _, run['records'] = self.physical_evidence_fault(run)
+                if run['kind']=='physical' and run['state'] in ('paused','held'):
+                    # Render current credit without changing the journal or
+                    # the authorization check on Resume.
+                    warning, run['records'] = self.physical_evidence_fault(run, for_display=True)
+                    if warning and warning != run['reason']:
+                        run['credit_warning'] = warning
                 rows = run['programme'].get('visits', [])
                 run['next_visit'] = rows[run['cursor']] if run['cursor']<len(rows) else None
                 run['total'] = len(rows) or 1
@@ -332,7 +334,7 @@ class Magic:
                 if environmental and [weather['revision'], weather['forecast_state']] != programme['forecasts']:
                     raise EnvironmentChanged('The site forecast changed or is no longer fresh. Reassess the programme.')
 
-    def physical_evidence_fault(self, run):
+    def physical_evidence_fault(self, run, *, for_display=False):
         records = run['records']
         if run['kind']!='physical':
             return None, records
@@ -349,6 +351,9 @@ class Magic:
             try:
                 withdrawn, receipts = self.projects.physical_evidence(projects, credited)
             except (OSError, ValueError, sqlite3.Error):
+                if for_display:
+                    records = [dict(row, accepted_seconds=None) if row.get('session') in credited else row
+                               for row in records]
                 return 'Physical project evidence could not be read. Review it before authorizing another programme.', records
             invalid = {session for session, identity in credited.items() if receipts.get(session)!=identity}
             if invalid:
@@ -456,7 +461,7 @@ class Magic:
         physical = run['kind']=='physical'
         record = dict(session=active['session'], objective=row['objective'] if row else None,
                       name=row['name'] if row else run['programme']['dataset'],
-                      outcome='interrupted', accepted=0, accepted_seconds=0, replay_seconds=0,
+                      outcome='interrupted', accepted=None, rejected=None, accepted_seconds=0, replay_seconds=0,
                       source='Live Observatory' if physical else 'Holodeck' if row else 'Recorded Sky',
                       visit=row['id'] if row else None, night=row.get('night') if row else None)
         try:
@@ -476,15 +481,26 @@ class Magic:
                     or not physical and (type(stats['integration_seconds']) not in (int,float)
                                          or not 0<=stats['integration_seconds']<=86400)):
                 raise ValueError('Unverified finalized receipt.')
+            rejected = stats.get('rejected')
+            counts = dict(accepted=stats['accepted'],
+                          rejected=rejected if type(rejected) is int and rejected>=0 else None)
             if row:
                 expected = dict(plan=run['binding_plan'], entry=row['id'], field=row['centre'],revision=None,
                                 session=active['session'], mode='physical' if physical else 'simulator', filter=row['capture']['filter'],
                                 seconds=row['capture']['seconds'])
                 credit = stats['integration_seconds']
-                if physical and stats['accepted']==0 and report['source']=='alpaca' and report.get('plan_visit')==expected:
-                    self.update(records=[*run['records'], dict(record, outcome='no accepted exposures')],cursor=run['cursor']+1,current=None)
-                    return
                 if physical:
+                    if report.get('source')=='alpaca' and report.get('plan_visit')==expected:
+                        # The finalized image has its own frame counts and
+                        # nominal exposure time, independent of project credit.
+                        record.update(counts)
+                        nominal = stats.get('nominal_integration_seconds')
+                        if type(nominal) in (int,float) and 0<=nominal<=stats['accepted']*expected['seconds']:
+                            record['nominal_image_seconds'] = nominal
+                        if stats['accepted']==0:
+                            self.update(records=[*run['records'],dict(record,outcome='no accepted exposures')],
+                                        cursor=run['cursor']+1,current=None)
+                            return
                     from .physical_visit import accepted_exposures
                     try:
                         if row['project'] and report.get('plan_visit')==expected:
@@ -497,20 +513,20 @@ class Magic:
                         signature = digest([sha256(data).hexdigest(), evidence])
                         if not row['project']:
                             if not self.projects.claim_unlinked_physical(active['session'], signature, exposures):
-                                record.update(outcome='unverified physical evidence', accepted=stats['accepted'],
-                                              rejected=stats.get('rejected',0),
+                                record.update(outcome='unverified physical evidence',
                                               reason='Could not claim physical exposure samples and shutter intervals. Review the retained evidence.')
                                 self.update(records=[*run['records'],record],cursor=run['cursor']+1,current=None)
                                 return
                     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
-                        record.update(outcome='unverified physical evidence', accepted=stats['accepted'],
-                                      rejected=stats.get('rejected',0),
+                        record.update(outcome='unverified physical evidence',
                                       reason='Originals retained. Verified device timing, filter and field evidence are required for credit.')
                         self.update(records=[*run['records'],record],cursor=run['cursor']+1,current=None)
                         return
                 elif (report['source']!='synthetic_fixture' or report.get('plan_visit')!=expected or
                         credit!=stats['accepted']*row['capture']['seconds']):
                     raise ValueError('Mismatched synthetic visit evidence.')
+                else:
+                    record.update(counts)
                 if row['project']:
                     if not physical:
                         self.projects.index(active['session'])
@@ -529,7 +545,8 @@ class Magic:
                 if report['source']!='recorded':
                     raise ValueError('Replay provenance mismatch.')
                 record['replay_seconds']=stats['integration_seconds']
-            record.update(outcome=report['outcome'],accepted=stats['accepted'],rejected=stats.get('rejected',0))
+                record.update(counts)
+            record['outcome'] = report['outcome']
         except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
             pass  # Unknown or failed products earn zero goal credit; originals belong to Observe.
         self.update(records=[*run['records'],record],cursor=run['cursor']+1,current=None)

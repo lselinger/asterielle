@@ -20,6 +20,18 @@ const time = value => new Intl.DateTimeFormat(undefined,{dateStyle:'medium',time
 const visitLabel = row => row.name+(row.panel ? ' · panel '+row.panel : '');
 const interval = (start,end) => time(start)+' → '+time(end);
 const seconds = value => Number.isFinite(value) ? Math.floor(value/60)+' m '+Math.floor(value%60)+' s' : 'Unavailable';
+const integrationLabel = (value, label) => Number.isFinite(value) ? seconds(value)+' '+label : label+' unavailable';
+
+function visitResult(row) {
+  // Older credit-conflict records could retain an initial zero with no receipt counts.
+  const legacyZero = row.outcome==='unverified physical evidence' && row.accepted===0 && row.rejected==null;
+  return [row.name,row.outcome,row.accepted!=null && !legacyZero ? row.accepted+' accepted' : 'Accepted frames unavailable',
+    row.rejected!=null ? row.rejected+' rejected' : '',
+    Number.isFinite(row.nominal_image_seconds) ? seconds(row.nominal_image_seconds)+' nominal image integration' : '',
+    row.source==='Recorded Sky' ? seconds(row.replay_seconds)+' replayed · 0 project credit' :
+      integrationLabel(row.accepted_seconds,row.source==='Live Observatory'?'verified physical integration':'simulated integration'),
+    row.withdrawn_seconds>0 ? seconds(row.withdrawn_seconds)+' credit withdrawn' : '',row.reason].filter(Boolean).join(' · ');
+}
 
 async function api(path, options = {}) {
   const response = await fetch(path,{...options,cache:'no-store',signal:AbortSignal.timeout(30000)});
@@ -99,8 +111,12 @@ function previewState(observe) {
   const readout = el('exposure');
   readout.hidden = !stats;
   if (stats) {
+    const integration = observe.source==='alpaca'
+      ? [['Nominal image integration',seconds(stats.nominal_integration_seconds)],
+         ['Device-timed image integration',seconds(stats.integration_seconds)]]
+      : [['Accepted integration',seconds(stats.integration_seconds)]];
     readout.replaceChildren(...[['Accepted exposures',stats.accepted],['Rejected exposures',stats.rejected],
-      ['Accepted integration',seconds(stats.integration_seconds)]].flatMap(([label,value])=>{
+      ...integration].flatMap(([label,value])=>{
       const term=document.createElement('dt'), detail=document.createElement('dd');
       term.textContent=label; detail.textContent=value ?? 'Unavailable'; return [term,detail];
     }));
@@ -121,17 +137,18 @@ function paint(data){
   permissions=data.weather_permissions||[];
   show(el('mode'),run && modes[run.kind]);
   el('status').textContent=fault||run?.reason||'No programme running.';
+  if (run?.credit_warning) el('status').textContent+=' '+run.credit_warning;
   if (run && observe.status && data.observing_busy) el('status').textContent+=' '+observe.status;
   show(el('target'),run?.current?.visit && visitLabel(run.current.visit));
   const next=run?.programme?.visits?.[run.cursor+(run.current ? 1 : 0)];
   show(el('next'),next && 'Next · '+visitLabel(next)+' · '+interval(next.start,next.end));
   const visits=run?.programme?.visits||[];
-  const finalized=run?.records?.filter(record=>record.accepted_seconds>0)||[];
   let progress='';
   if (['holodeck','physical'].includes(run?.kind)) {
+    const total=run.records.some(row=>row.accepted_seconds===null)
+      ? null : run.records.reduce((sum,row)=>sum+(row.accepted_seconds??0),0);
     progress=run.records.length+' visit outcomes · '+String(Math.max(0,visits.length-run.cursor))+' scheduled remaining · '+
-      seconds(finalized.reduce((sum,row)=>sum+row.accepted_seconds,0))+
-      (run.kind==='physical'?' finalized physical integration':' finalized simulated integration');
+      integrationLabel(total,run.kind==='physical'?'verified physical integration':'finalized simulated integration');
   }
   show(el('progress'),progress);
   el('controls').hidden=!run || ['completed','held','stopped'].includes(run.state);
@@ -143,11 +160,7 @@ function paint(data){
   el('attended').href=run?.kind==='attended' && next
     ? '/observe?'+new URLSearchParams({target:next.target}) : '/observe';
   el('results').hidden=!run?.records?.length;
-  if (run?.records) items(el('results').querySelector('ol'),run.records.map(row=>
-    [row.name,row.outcome,row.accepted!=null ? row.accepted+' accepted' : '',
-      row.source==='Recorded Sky' ? seconds(row.replay_seconds)+' replayed · 0 project credit' :
-        row.accepted_seconds!=null ? seconds(row.accepted_seconds)+(row.source==='Live Observatory'?' measured physical integration':' simulated integration') : '',
-      row.withdrawn_seconds>0 ? seconds(row.withdrawn_seconds)+' withdrawn' : '',row.reason].filter(Boolean).join(' · ')));
+  if (run?.records) items(el('results').querySelector('ol'),run.records.map(visitResult));
   previewState(observe);
   weather();
   review();

@@ -188,6 +188,131 @@ class ProjectTests(TestCase):
     def reopen_physical(self):
         return Projects(self.compositions, self.root/'holodeck', self.root/'physical')
 
+    def magic_display_fixture(self, project, receipts):
+        from types import SimpleNamespace
+        from asterielle.magic import Magic
+
+        detail = self.detail(project)
+        goal = detail['goals'][0]
+        objective = uuid4().hex
+        active = []
+        plans = {}
+        for path in receipts:
+            link = json.loads((path.parent.parent/'session.json').read_text())['plan_visit']
+            visit = dict(id=link['entry'], objective=objective, project=project, goal=goal['id'],
+                         name='Panel fixture', centre=link['field'], capture=dict(filter=link['filter'],seconds=10))
+            plans[link['session']] = link['plan']
+            active.append(dict(session=link['session'],visit=visit))
+        observe = SimpleNamespace(recorded_root=self.projects.physical_root)
+        settings = SimpleNamespace(read=lambda:({'sites':[]},0))
+        def reopen():
+            return Magic(self.root,observe,self.reopen_physical(),settings,None,background=False)
+
+        magic = reopen()
+        basis = dict(projects={project:[detail['version'],detail['generation'],detail['digest'],False,'physical']},
+                     withdrawn={project:0})
+        programme = dict(visits=[a['visit'] for a in active],
+                         request=dict(wishes=[dict(kind='project',id=objective,project=project,goal=goal['id'])]))
+        run = dict(id=uuid4().hex,state='running',kind='physical',authorization='active',intent=None,
+                   cursor=0,current=None,cleanup=None,records=[],approved_basis=basis,programme=programme)
+        magic.persist(dict(version=1,current=run,weather={}))
+        for visit in active:
+            magic.update(state='pausing',intent='paused',current=visit,binding_plan=plans[visit['session']])
+            magic.finish_intent(dict(phase='disconnected',error=None),False)
+        return magic,reopen
+
+    def test_magic_visit_results_keep_stack_counts_on_linked_shutter_conflict(self):
+        from asterielle import wish
+
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        _, first, _ = self.physical_visit_fixture(project, samples=7)
+        _, second, _ = self.physical_visit_fixture(project, second=2, samples=9)
+        folder = second.parent.parent
+        journal, receipt = folder/'frames.jsonl', folder/'session.json'
+        journal.write_text(journal.read_text()+json.dumps(dict(accepted=False,rejection='fixture'))+'\n')
+        report = json.loads(receipt.read_text())
+        report['stats'].update(rejected=1,nominal_integration_seconds=10)
+        receipt.write_text(json.dumps(report))
+        originals = {p:p.read_bytes() for p in (first,second,journal,receipt)}
+
+        magic,reopen = self.magic_display_fixture(project,[first,second])
+        for coordinator in (magic,reopen()):
+            run = coordinator.snapshot()['run']
+            self.assertEqual((run['state'],run['authorization']),('held','revoked'))
+            credited,conflict = run['records']
+            self.assertEqual(credited['accepted_seconds'],10)
+            self.assertEqual(conflict['accepted_seconds'],0)
+            self.assertIn('shutter overlap',conflict['reason'])
+            self.assertEqual(conflict['accepted'],1)
+            self.assertEqual((conflict['rejected'],conflict['nominal_image_seconds']),(1,10))
+            with self.assertRaises(wish.Changed):
+                coordinator.command('resume',run['id'])
+        g = self.detail(project)['goals'][0]
+        self.assertEqual((g['physical'],g['nominal']),(10,20))
+        self.assertEqual({p:p.read_bytes() for p in originals},originals)
+
+    def test_magic_physical_frame_counts_require_matching_receipt_provenance(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        _, original, _ = self.physical_visit_fixture(project)
+        receipt = original.parent.parent/'session.json'
+        report = json.loads(receipt.read_text())
+        report['source'] = 'recorded'
+        report['stats']['nominal_integration_seconds'] = 10
+        receipt.write_text(json.dumps(report))
+
+        magic,_ = self.magic_display_fixture(project,[original])
+        run = magic.snapshot()['run']
+        record, = run['records']
+        self.assertEqual((run['state'],run['authorization']),('held','revoked'))
+        self.assertEqual((record['accepted'],record['rejected'],record['accepted_seconds']),(None,None,0))
+        self.assertNotIn('nominal_image_seconds',record)
+
+    def test_magic_paused_display_tracks_project_withdrawal_before_resume_and_restart(self):
+        from asterielle import wish
+
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        _, original, _ = self.physical_visit_fixture(project)
+        journal = original.parent.parent/'frames.jsonl'
+        original_bytes = original.read_bytes()
+        magic,reopen = self.magic_display_fixture(project,[original])
+        run = magic.snapshot()['run']
+        self.assertEqual((run['state'],run['authorization'],run['records'][0]['accepted_seconds']),
+                         ('paused','active',10))
+        journal_bytes = (self.root/'magic-run.json').read_bytes()
+        with patch.object(magic.projects,'physical_evidence',side_effect=OSError):
+            unreadable = magic.snapshot()['run']
+            self.assertEqual(unreadable['state'],'paused')
+            self.assertIsNone(unreadable['records'][0]['accepted_seconds'])
+            self.assertEqual(unreadable['records'][0]['accepted'],1)
+            self.assertIn('could not be read',unreadable['credit_warning'])
+        # A separate Projects connection rechecks the retained physical receipt.
+        journal.rename(journal.with_suffix('.retained'))
+        self.reopen_physical().recover(project)
+        goal = self.detail(project)['goals'][0]
+        self.assertEqual((goal['physical'],goal['nominal']),(0,0))
+        shown = magic.snapshot()['run']
+        self.assertEqual(shown['state'],'paused')
+        record = shown['records'][0]
+        self.assertEqual(record['accepted_seconds'],0)
+        self.assertEqual((record['accepted'],record['withdrawn_seconds']),(1,10))
+        self.assertIn('Physical project evidence changed',shown['credit_warning'])
+        self.assertEqual((self.root/'magic-run.json').read_bytes(),journal_bytes)
+        self.assertEqual(magic.run['records'][0]['accepted_seconds'],10)
+
+        # Restart and explicit Resume both perform the existing authorization check.
+        stopped = reopen()
+        with self.assertRaises(wish.Changed):
+            magic.command('resume',run['id'])
+        for coordinator in (magic,stopped,reopen()):
+            run = coordinator.snapshot()['run']
+            self.assertEqual((run['state'],run['authorization']),('held','revoked'))
+            self.assertEqual(run['records'][0]['withdrawn_seconds'],10)
+            self.assertFalse(coordinator.lease)
+        self.assertEqual(original.read_bytes(),original_bytes)
+
     def test_nominal_samples_are_unique_and_do_not_change_verified_balance(self):
         self.projects = self.reopen_physical()
         project, other = self.create(mode='physical'), self.create(mode='physical')
