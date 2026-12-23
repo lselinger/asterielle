@@ -7,7 +7,7 @@ const el = id => document.getElementById('magic-'+id);
 const savedKey = 'asterielle.night-programme.v1';
 const endpoint = '/api/magic/v1';
 let run, permissions = [], pending = false, connected = false, request;
-let refreshNumber = 0, smartReassessment = false;
+let pollController, smartReassessment = false;
 const mode = () => el('kind').value;
 const saved = () => {
   try { return JSON.parse(localStorage.getItem(savedKey)); } catch { return null; }
@@ -37,8 +37,8 @@ function visitResult(row) {
     row.withdrawn_seconds>0 ? seconds(row.withdrawn_seconds)+' credit withdrawn' : '',row.reason].filter(Boolean).join(' · ');
 }
 
-async function api(path, options = {}) {
-  const response = await fetch(path,{...options,cache:'no-store',signal:AbortSignal.timeout(30000)});
+async function api(path, {signal = AbortSignal.timeout(30000), ...options} = {}) {
+  const response = await fetch(path,{...options,cache:'no-store',signal});
   if (response.status === 401) throw Error('Sign in to the observatory.');
   const data = await response.json();
   if (!response.ok) throw Error(data.error||'The observatory could not confirm this request.');
@@ -47,7 +47,9 @@ async function api(path, options = {}) {
 async function disposeControl(body) {
   if (pending) return;
   pending = true;
-  ++refreshNumber;
+  // A command supersedes any snapshot taken before it.
+  pollController?.abort();
+  pollController = undefined;
   review();
   el('feedback').textContent = 'Checking with the observatory…';
   try {
@@ -170,15 +172,19 @@ function paint(data){
   review();
 }
 async function refresh() {
-  const id=++refreshNumber;
+  if (pending || pollController) return;
+  const current = new AbortController();
+  pollController = current;
   try {
-    const result=await api(endpoint);
-    if (id===refreshNumber && !pending) paint(result);
+    const result = await api(endpoint,{signal:AbortSignal.any([current.signal,AbortSignal.timeout(30000)])});
+    if (pollController===current) paint(result);
   } catch (error) {
-    if (id!==refreshNumber || pending) return;
+    if (pollController!==current) return;
     connected=false;
     el('status').textContent=error.message+' Reconnecting…';
     review();
+  } finally {
+    if (pollController===current) pollController = undefined;
   }
 }
 el('preview').querySelector('img').addEventListener('load',()=>{el('preview').hidden=false;});
@@ -222,4 +228,4 @@ void api('/api/telescopes/v1').then(inventory=>{
   review();
 },()=>{});
 void refresh();
-setInterval(()=>{if(!pending)void refresh();},1500);
+setInterval(refresh,1500);
