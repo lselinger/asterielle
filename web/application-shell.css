@@ -142,6 +142,19 @@ body.app-shell[data-task=images] .imaging-grid { grid-template-columns:minmax(0,
 .library-browser details a {display:block;margin-block:.3rem}
 .library-picture {margin-block:.8rem}
 .library-browser .picture-frame {width:min(calc(100% - 10px),calc((100dvh - 12rem)*var(--picture-ratio,.5625)))}
+.library-browser > section {container-type:inline-size}
+@container (min-width:42rem) {
+  .library-browser .library-picture:has(> .picture-menu:not([hidden]) .photographic-finish[open]) {
+    width:min(calc(100% - 17rem - 10px),calc((100dvh - 12rem)*var(--picture-ratio,.5625)));
+    margin-inline-start:0;
+  }
+  .library-picture .picture-menu:has(.photographic-finish[open]) {
+    inset-block-start:0;
+    inset-inline:calc(100% + .6rem) auto;
+    width:16rem;
+    max-height:100%;
+  }
+}
 @media(max-width:800px){.library-browser{grid-template-columns:minmax(0,1fr);gap:.6rem}.library-browser aside>div{grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr))}}
 
 .shell-utilities{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;margin-top:.7rem}

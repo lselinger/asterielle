@@ -42,6 +42,7 @@ export function photographicFinish({parent, changed, originalReady, openMenu}) {
   const content=node('div');
   content.className='photographic-adjustments';
   const hint=node('small','Automatic finish uses the saved stack. Gradient correction applies only when the sky samples support it. Star reduction restores the full stellar contribution at Original.');
+  const previewHint=node('small','Bright stars can look stronger in the preview than in the full-size JPEG.');
   const status=node('output');
   status.setAttribute('role','status');
   const settings={...defaults}, elements=new Map();
@@ -137,7 +138,7 @@ export function photographicFinish({parent, changed, originalReady, openMenu}) {
   });
   const save=button('Export finished JPEG',()=>saveImage());
   actions.append(compare,reset,retry,save);
-  panel.append(hint,content,actions,status);
+  panel.append(actions,status,previewHint,hint,content);
   parent.append(panel);
 
   function readyMessage() {
