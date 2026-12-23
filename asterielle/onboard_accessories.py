@@ -23,6 +23,12 @@ class Accessory:
         self.owner = self.service._equipment.owner(kind,0)
         self.core_leases = None
 
+    def bind_session(self, stop):
+        """Capture the operation's equipment context under the service lock."""
+        self.core_leases = self.camera.core_leases(self.camera.record)
+        self.tracked = self.camera.tracked
+        self.stop = stop
+
     def transaction(self):
         self.tx += 1
         if self.tx>40 or monotonic()>=self.deadline:
@@ -115,18 +121,22 @@ class Accessory:
         if observing.closed or observing.stop is not self.stop or self.stop.is_set():
             raise ObservingCancelled()
 
+    def check_focus_session(self, record):
+        self.check_focus_stop()
+        if (self.camera.observing.adapter is not self.camera or self.camera.tracked != self.tracked
+                or not self.camera.owns_core(record, self.core_leases)):
+            raise PermissionError('Focus equipment ownership changed. Check Equipment before adjusting focus.')
+
     @contextmanager
     def focus_write_guard(self):
         # The socket is connected. Serialize the bounded request write with
         # Stop and lease changes, then verify settlement without those locks.
         service = self.service
-        observing = self.camera.observing
         with service.lock:
-            self.check_focus_stop()
             record = self.camera.record
-            if (observing.adapter is not self.camera or service._hardware_lease is not self.operation_lease
-                    or self.camera.tracked != self.tracked or not self.camera.owns_core(record, self.core_leases)
-                    or not self.owner.owns(record) or self.owner._leases[record['id']] is not self.focus_lease
+            self.check_focus_session(record)
+            if (service._hardware_lease is not self.operation_lease or not self.owner.owns(record)
+                    or self.owner._leases[record['id']] is not self.focus_lease
                     or self.camera.unsafe(accessory_owner=self.owner)):
                 raise PermissionError('Focus ownership changed before dispatch. Check Equipment.')
             deadline = min(self.deadline, self.focus_lease['expires_at'],
@@ -198,18 +208,17 @@ class Accessory:
         with service.lock:
             record = self.camera.record
             if self.core_leases is None:
-                self.core_leases = self.camera.core_leases(record)
-                self.tracked = self.camera.tracked
-                if self.kind == 'focuser':
-                    self.stop = self.camera.observing.stop
-            if (not self.camera.owns_core(record, self.core_leases) or self.tracked != self.camera.tracked
-                    or self.camera.unsafe() or focus_scan and (self.kind != 'focuser' or not self.tracked)):
-                raise PermissionError('Connect the independent camera and resolve equipment ownership first.')
+                self.bind_session(self.camera.observing.stop)
             if self.kind == 'focuser':
-                self.check_focus_stop()
+                self.check_focus_session(record)
+            elif not self.camera.owns_core(record, self.core_leases) or self.tracked != self.camera.tracked:
+                raise PermissionError('Connect the independent camera and resolve equipment ownership first.')
+            if self.camera.unsafe() or focus_scan and (self.kind != 'focuser' or not self.tracked):
+                raise PermissionError('Connect the independent camera and resolve equipment ownership first.')
         self.refresh_management()
         if self.kind == 'focuser':
-            self.check_focus_stop()
+            with service.lock:
+                self.check_focus_session(self.camera.record)
         self.link('live_connect')
         try:
             with service.lock:

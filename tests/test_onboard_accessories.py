@@ -1,15 +1,20 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
 from contextlib import contextmanager
-from threading import Lock, RLock
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Event, Lock, RLock, Thread
 from time import monotonic
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from asterielle.alpaca import AlpacaEndpoint, HTTPTransport, PROPERTIES, _property
-from asterielle.immediate_observing import ObservingCancelled, ObservingStop
+from asterielle.alpaca_observing import AlpacaCamera
+from asterielle.imaging import ImagingWorkspace
+from asterielle.immediate_observing import ImmediateObserving, ObservingCancelled, ObservingStop
 from asterielle.onboard_accessories import Accessory
+from asterielle.telescope_service import TelescopeService
 
 
 class ManualFocusTests(TestCase):
@@ -163,3 +168,105 @@ class ManualFocusTests(TestCase):
             wire._exchange(endpoint, 'PUT', '/api/v1/focuser/0/move', 2, form, write_guard=guard)
         self.assertTrue(b''.join(chunks).endswith(b'\r\n\r\n'+form))
         self.assertTrue(wire.closed)
+
+
+class QueuedFocusTests(TestCase):
+    def test_adjustment_cannot_adopt_ownership_after_waiting_for_poll(self):
+        for route in ('observe', 'workbench'):
+            for change in ('mount disconnect', 'replace mount', 'replace camera', 'connect mount',
+                           'connect camera', 'tracking starts', 'renew', 'stop', 'camera only'):
+                with self.subTest(route=route, change=change):
+                    self.check_poll(route, change)
+
+    def check_poll(self, route, change):
+        with TemporaryDirectory() as directory:
+            service = TelescopeService(Path(directory), session_scheduler=False)
+            observing = ImmediateObserving(service, ImagingWorkspace(Path(directory)))
+            service.immediate_observing = observing
+            key = 'focus-fixture'
+            record = dict(id=key, source='alpaca', model_key='s30-pro', ip='127.0.0.1', port=32323)
+            entered, release = Event(), Event()
+
+            def grant(owner):
+                owner._mark(key)
+                owner.links[key] = owner.empty(intent='local_confirmed', connected=True, phase='connected')
+                owner._grant(record)
+
+            class PendingPoll(Thread):
+                def join(self, timeout=None):
+                    entered.set()
+                    super().join(timeout)
+
+            def poll():
+                if not release.wait(5):
+                    return
+                with service.lock:
+                    if change == 'mount disconnect':
+                        mount._clear(key)
+                        mount.links[key].update(intent='none', phase='idle', connected=False)
+                    elif change in ('replace mount', 'replace camera'):
+                        (mount if change == 'replace mount' else camera)._grant(record)
+                    elif change == 'connect mount':
+                        adapter.managing_mount = True
+                        grant(mount)
+                    elif change == 'connect camera':
+                        grant(camera)
+                    elif change == 'tracking starts':
+                        adapter.tracked = True
+                    elif change == 'renew':
+                        camera._renew(record, camera.links[key])
+                        mount._renew(record, mount.links[key])
+                    service._session.job = None
+
+            with patch.object(service, '_record', return_value=record):
+                adapter = observing.adapter = AlpacaCamera(observing, key)
+                camera, mount = service._equipment.owner('camera', 0), service._live
+                observing.state.update(source='alpaca', profile_id=key, phase='ready')
+                observing.hardware_reserved.set()
+                with service.lock:
+                    if change != 'connect camera':
+                        grant(camera)
+                    adapter.managing_mount = change not in ('connect mount', 'connect camera', 'camera only')
+                    if adapter.managing_mount:
+                        grant(mount)
+                    adapter.manual_focus_readback = (dict(position=35, manual_steps=[-10, 10]),
+                                                     adapter.core_leases(record), False)
+                session = service._session
+                session.job = dict(action='session_observe_poll', record_id=key, state='running')
+                session.thread = PendingPoll(target=poll, daemon=True)
+                session.thread.start()
+                try:
+                    with (patch.object(Accessory, 'refresh_management'),
+                          patch.object(Accessory, 'stationary'),
+                          patch.object(Accessory, 'link') as link,
+                          patch.object(Accessory, 'get', side_effect=['1.3.4', 4]),
+                          patch.object(Accessory, 'read', side_effect=[{'position': 35}, {'position': 45}]),
+                          patch.object(Accessory, 'focus_limits', return_value=(100, 10)),
+                          patch.object(Accessory, 'move') as move):
+                        command = dict(kind='focuser', selection=10)
+                        if route == 'observe':
+                            result = observing.action(dict(command, action='field_accessory'))
+                        else:
+                            result = service.action(dict(command, action='session_accessory', id=key))['observe_control']
+                        self.assertEqual(result['phase'], 'focusing')
+                        self.assertTrue(entered.wait(2))
+                        move.assert_not_called()
+                        if change == 'stop':
+                            self.assertEqual(observing.action(dict(action='stop'))['phase'], 'stopping')
+                        release.set()
+                        observing.worker.join(5)
+                        self.assertFalse(observing.worker.is_alive())
+                        result = observing.snapshot()
+                        if change in ('renew', 'camera only'):
+                            self.assertIsNone(result['error'])
+                            move.assert_called_once_with('move', 45)
+                            self.assertEqual(result['focuser']['position'], 45)
+                        else:
+                            move.assert_not_called()
+                            link.assert_not_called()
+                            self.assertIsNone(result['focuser'])
+                finally:
+                    release.set()
+                    session.thread.join(5)
+                    observing.shutdown()
+                    service.shutdown()

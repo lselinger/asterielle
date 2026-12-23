@@ -632,7 +632,14 @@ class ImmediateObserving:
                         or equipment_profile is not None and self.adapter.key != equipment_profile):
                     raise PermissionError('Connect the independent camera and finish acquisition first.')
                 kind=value['kind']
-                accessory=Accessory(self.adapter,kind)
+                focus_stop = None
+                with self.telescope.lock:
+                    accessory = Accessory(self.adapter, kind)
+                    if kind == 'focuser':
+                        focus_stop = ObservingStop()
+                        # A pending poll may change ownership before run_accessory starts.
+                        accessory.bind_session(focus_stop)
+                        self.adapter.manual_focus_readback = None
                 previous=self.state['phase']
                 def run_accessory():
                     try:
@@ -650,13 +657,10 @@ class ImmediateObserving:
                             self.publish(phase=previous, status=None)
                         else:
                             self.publish(phase=previous, status=None, filterwheel=data)
-                if kind == 'focuser':
-                    with self.telescope.lock:
-                        self.adapter.manual_focus_readback = None
                 moving_focus = kind == 'focuser' and value['selection'] is not None
                 self.publish(phase='focusing' if moving_focus else 'configuring',
                              status='Adjusting focus' if moving_focus else 'Checking '+kind, error=None)
-                self.start(run_accessory)
+                self.start(run_accessory, stop=focus_stop)
                 return self.snapshot()
             if action in ('field_goto','field_image'):
                 from .alpaca_observing import AlpacaCamera
@@ -1323,11 +1327,11 @@ class ImmediateObserving:
                 prefix='field-' if self.state['source']=='alpaca' else 'recorded-'
                 self.pulse.event(prefix+outcome, summary_stats, source=self.state['source'])
 
-    def start(self, task, *args):
+    def start(self, task, *args, stop=None):
         from .finish_http import release_idle_cache
 
         release_idle_cache()
-        self.stop = ObservingStop()
+        self.stop = ObservingStop() if stop is None else stop
         self.worker = Thread(target=self.execute, args=(task, args), daemon=True, name='immediate-observing')
         self.worker.start()
 
