@@ -760,9 +760,8 @@ $('field-stow').onclick = () => {
   const pose=state?.encoder_report;
   const alreadyHome = !state?.partial_arm && pose?.athome===true && pose.tracking===false &&
     pose.slewing===false && pose.altitude>=-90 && pose.altitude<=-89;
-  const confirmed = $('field-clearance').checked;
-  if(alreadyHome||confirmed)send('field_stow',{attended:confirmed});
-  else if(window.confirm('Is the telescope arm clear to fold?'))send('field_stow',{attended:true});
+  const attended = !alreadyHome && window.confirm('Is the telescope arm clear to fold?');
+  if (alreadyHome || attended) send('field_stow',{attended});
 };
 $('field-use-location').onclick = () => send('field_location',{timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'});
 $('field-check').onclick = () => send('field_check');

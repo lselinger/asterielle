@@ -317,7 +317,11 @@ function liveView(){
   finally{controlPending=false;paint();}
  }
  const openArm=button('Open Arm',()=>control('session_open_arm',{attended:true}));
- const closeArm=button('Close Arm',()=>control('session_close_arm',{attended:true}));
+ const closeArm=button('Close Arm',()=>{
+  if (profile()?.source === 'simulated' || window.confirm('Is the telescope arm clear to fold?')) {
+   control('session_close_arm',{attended:true});
+  }
+ });
  const stopArm=button('Stop Arm',()=>control('session_stop_arm'));
  const checkStop=button('Check mount position',()=>control('session_check_stop'));
  const armActions=el('div',undefined,'remote-actions');armActions.append(openArm,closeArm,stopArm,checkStop);
