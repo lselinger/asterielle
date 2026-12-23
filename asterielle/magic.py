@@ -68,6 +68,20 @@ def attended_status(run, review):
     return reason
 
 
+def review_reason(run, review):
+    reason = run['reason']
+    if run['kind'] != 'attended':
+        return reason
+    if review and run['state'] == 'waiting' and not run.get('intent'):
+        return attended_status(run, review)
+    # Before the review lifecycle was separated, these generic terminal
+    # reasons could be journaled for reviews that never held equipment.
+    if reason in ('Reviewed activity finished and equipment released.',
+                  'Stopped. Authorization revoked and equipment released.'):
+        return 'Attended review ended. Check Observe for equipment status.'
+    return reason
+
+
 class EnvironmentChanged(wish.Changed):
     pass
 
@@ -154,8 +168,7 @@ class Magic:
             run['total'] = len(rows) or 1
             run['timezone'] = programme_timezone(run['programme'])
             review = run['attended_review'] = attended_review(run, clock())
-            if review and run['state'] == 'waiting' and not run.get('intent'):
-                run['reason'] = attended_status(run, review)
+            run['reason'] = review_reason(run, review)
             run.pop('request_key',None)
             run.pop('signature',None)
             run.pop('binding_plan',None)

@@ -192,6 +192,18 @@ class MagicTests(TestCase):
         self.assertEqual(self.observe.actions, [])
         self.assertTrue(self.observe.busy)
 
+    def test_legacy_attended_terminal_reason_does_not_claim_equipment_release(self):
+        self.magic.start(str(uuid4()), 'reviewed', 'attended', dict(visits=[]), False)
+        for state, reason in (
+            ('completed', 'Reviewed activity finished and equipment released.'),
+            ('stopped', 'Stopped. Authorization revoked and equipment released.'),
+        ):
+            self.magic.update(state=state, authorization='revoked', reason=reason)
+            self.magic = self.create()
+            self.assertEqual(self.magic.run['reason'], reason)
+            self.assertIn('Check Observe', self.magic.snapshot()['run']['reason'])
+            self.assertIn('Check Observe', summary(self.magic)['reason'])
+
     def test_attended_review_stop_does_not_stop_manual_observe(self):
         for busy, phase in ((False, 'ready'), (True, 'imaging')):
             with self.subTest(phase=phase):
