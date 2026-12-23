@@ -862,7 +862,7 @@ async function start() {
     }
 
     const wishContext=()=>({...visibility.wishInputs(),site:planningSite(),
-      selection:virtualSite?'holodeck':activePlan()?.site_id?'configured':'default'});
+      selection:virtualSite?'holodeck':activePlan()?.site_id?'configured':'default',planId:activePlan()?.id});
     installWish({
       context:wishContext,csrf:()=>visibility.wishCsrf(),
       async transfer({selected,night,assessment,request,verify}){

@@ -28,6 +28,30 @@ def clock():
     return datetime.now(timezone.utc)
 
 
+def programme_timezone(programme):
+    site = programme.get('site_binding') or []
+    return site[3] if len(site) >= 4 and isinstance(site[3], str) else 'UTC'
+
+
+def attended_review(run, now):
+    """Project wall-clock review windows without changing execution state."""
+    if run['kind'] != 'attended' or run['state'] not in ACTIVE | {'paused'}:
+        return None
+    programme = run['programme']
+    visits = programme.get('visits', [])
+    elapsed = next((index for index, row in enumerate(visits) if instant(row['end']) > now), len(visits))
+
+    def window(index):
+        if index >= len(visits):
+            return None
+        return {key: visits[index].get(key) for key in ('name', 'target', 'panel', 'start', 'end')}
+
+    current = elapsed < len(visits) and instant(visits[elapsed]['start']) <= now
+    return dict(current=window(elapsed) if current else None,
+                next=window(elapsed + int(current)), elapsed=elapsed,
+                timezone=programme_timezone(programme))
+
+
 class EnvironmentChanged(wish.Changed):
     pass
 
@@ -105,6 +129,8 @@ class Magic:
             rows = run['programme'].get('visits', [])
             run['next_visit'] = rows[run['cursor']] if run['cursor']<len(rows) else None
             run['total'] = len(rows) or 1
+            run['timezone'] = programme_timezone(run['programme'])
+            run['attended_review'] = attended_review(run, clock())
             run.pop('request_key',None)
             run.pop('signature',None)
             run.pop('binding_plan',None)

@@ -621,7 +621,8 @@ function paint() {
   $('session-identity').textContent = identity;
   $('session-identity').hidden = !identity;
   const stats = s.stats;
-  $('stats').hidden = !stats || (historical && !keepImage) || (!recordedSession && Boolean(connectionError));
+  const pointingOnly = field && s.observing_sequence && !Object.hasOwn(s.observing_sequence,'capture');
+  $('stats').hidden = !stats || pointingOnly || (historical && !keepImage) || (!recordedSession && Boolean(connectionError));
   if (stats) {
     const total = stats.accepted != null && stats.rejected != null ? stats.accepted+stats.rejected : null;
     const prefix=s.source==='simulator'?'':keepImage?'Independent ':s.source==='telescope'?'Native ':'';

@@ -13,6 +13,7 @@ from uuid import uuid4
 
 from asterielle import wish
 from asterielle.magic import Magic
+from asterielle.magic_http import summary
 from asterielle.magic_programme import checked_programme, programme
 from asterielle.magic_state import Journal
 from asterielle.settings import Conflict
@@ -132,6 +133,33 @@ class MagicTests(TestCase):
     def end_visit(self, accepted, **extra):
         self.observe.receipt(self.magic.run['current'],self.magic.run['binding_plan'],accepted,**extra)
         self.magic.advance()
+
+    def test_attended_review_distinguishes_open_future_and_elapsed_windows(self):
+        rows = [visit('A',10,70), visit('B',90,150)]
+        run = dict(id=uuid4().hex, kind='attended', state='waiting', cursor=0, current=None, records=[],
+                   reason='Review only', programme=dict(visits=rows,
+                       site_binding=['site',50.45,-104.62,'America/Regina',0]))
+        self.magic.state['current'] = run
+        expected = deepcopy(run)
+        for offset, current, upcoming, elapsed in (
+            (9,None,'A',0), (10,'A','B',0), (69,'A','B',0), (70,None,'B',1),
+            (90,'B',None,1), (150,None,None,2),
+        ):
+            instant = NOW + timedelta(seconds=offset)
+            with (patch('asterielle.magic.clock',return_value=instant),
+                  patch('asterielle.magic_http.clock',return_value=instant)):
+                desktop = self.magic.snapshot()['run']
+                pocket = summary(self.magic)
+            review = desktop['attended_review']
+            self.assertEqual(review,pocket['attended_review'])
+            self.assertEqual(desktop['timezone'],'America/Regina')
+            self.assertEqual((review['current'] or {}).get('name'),current)
+            self.assertEqual((review['next'] or {}).get('name'),upcoming)
+            self.assertEqual(review['elapsed'],elapsed)
+            self.assertEqual(self.magic.run,expected)
+        self.magic.run['state'] = 'stopped'
+        self.assertIsNone(self.magic.snapshot()['run']['attended_review'])
+        self.assertIsNone(summary(self.magic)['attended_review'])
 
     def test_waits_then_executes_a_b_a_with_partial_evidence_and_verified_stow(self):
         rows = [visit('A',10,70),visit('B',90,150),visit('A',180,240)]

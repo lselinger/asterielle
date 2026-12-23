@@ -376,11 +376,20 @@ export function installChoreographer({context,csrf,handoff}) {
   new MutationObserver(()=>{
     if(!modal.open)return;
     try{
-      const {site,date}=context();
+      const {site,planWindow}=context();
       $('choreo-site').textContent=site?site.name+' · '+site.timezone:'Choose an observing site in Mission Control.';
       const record=saved();
       if(!loaded&&record)loadInputs(record.input);
-      else {paintWishes();if(!$('choreo-date').value&&date)$('choreo-date').value=date;}
+      else {
+        paintWishes();
+        if(!loaded&&planWindow?.date){
+          $('choreo-date').value=planWindow.date;
+          $('choreo-start').value=planWindow.time;
+          $('choreo-end').value=planWindow.end_time;
+          $('choreo-late').checked=planWindow.end_next_day;
+          for(const option of evenings)option.checked=option.dataset.choreoNight==='0';
+        }
+      }
       paintSaved();loaded=true;
     }catch(error){report(error);}
   }).observe(modal,{attributes:true,attributeFilter:['open']});

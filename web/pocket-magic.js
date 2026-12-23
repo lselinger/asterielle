@@ -9,6 +9,30 @@ export const modes = {
   physical:'Supervised physical programme',
 };
 
+const programmeClocks = new Map();
+
+export function programmeTime(value, zone='UTC') {
+  if (!programmeClocks.has(zone)) {
+    if (programmeClocks.size>=16) programmeClocks.clear();
+    try {
+      programmeClocks.set(zone,new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',
+        hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}));
+    } catch {
+      return programmeTime(value,'UTC');
+    }
+  }
+  return programmeClocks.get(zone).format(new Date(value));
+}
+
+export function reviewWindowLabel(window, zone) {
+  const name=window.name+(window.panel ? ' · panel '+window.panel : '');
+  return name+' · '+programmeTime(window.start,zone)+' → '+programmeTime(window.end,zone);
+}
+
+export function reviewElapsedLabel(elapsed) {
+  return elapsed>0 ? elapsed+' review window'+(elapsed===1?'':'s')+' elapsed' : '';
+}
+
 export function installPocketMagic(post, refresh) {
   const panel = document.getElementById('pocket-magic');
   let run, pending = false;
@@ -19,7 +43,13 @@ export function installPocketMagic(post, refresh) {
     run = value;
     panel.hidden = !run;
     if (!run) return;
-    status.textContent = [modes[run.kind], run.target, run.reason].filter(Boolean).join(' · ');
+    const review = run.attended_review;
+    const windows = review ? [
+      review.current && 'Review window now · '+reviewWindowLabel(review.current,review.timezone),
+      review.next && 'Next review window · '+reviewWindowLabel(review.next,review.timezone),
+      reviewElapsedLabel(review.elapsed),
+    ] : run.kind==='attended' ? [] : [run.target];
+    status.textContent = [modes[run.kind], run.reason, ...windows].filter(Boolean).join(' · ');
     for (const control of controls) {
       const action = control.dataset.magic;
       control.hidden = action === 'resume' ? !resumable.has(run.state) || (run.kind==='physical' && run.state==='interrupted')

@@ -6,6 +6,7 @@ import sqlite3
 
 from . import wish
 from .compositions import Conflict
+from .magic import attended_review, clock
 from .device_registry import _unique
 from .projects import digest, uuid
 from .recorded_acquisition import SPEEDS
@@ -93,4 +94,5 @@ def summary(magic):
         visit=row.get('visit') or (rows[run['cursor']] if run['cursor']<len(rows) else {})
         return dict(id=run['id'],kind=run['kind'],state=run['state'],reason=magic.gate_error or run['reason'],
                     target=visit.get('name'),session=row.get('session'),done=run['cursor'],
-                    total=len(run['programme'].get('visits', [])) or 1)
+                    total=len(run['programme'].get('visits', [])) or 1,
+                    attended_review=attended_review(run, clock()))

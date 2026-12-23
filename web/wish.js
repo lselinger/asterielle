@@ -54,7 +54,7 @@ function load() {
 }
 export const readWishes=()=>load().wishes;
 export function wishRequest(context,window,nights,policy,moon,selected) {
-  const {site, selection, date, ...preferences}=context;
+  const {site, selection, date, planId, planWindow, ...preferences}=context;
   if(!site)throw Error('Choose a configured site in Site & skyline before assessing.');
   if(!selected.length)throw Error('Select at least one photographic intention.');
   return {...preferences,site:[site.id,site.latitude,site.longitude,site.timezone,site.elevation_m??0],
@@ -69,7 +69,28 @@ const identity=row=>JSON.stringify(row.kind==='project'?[row.project,row.goal]:[
 export function installWish({context, csrf, transfer}) {
   const modal=$('desk-wish'), results=$('wish-results'), status=$('wish-status');
   const selection=$('wish-choice'), members=$('wish-member'), source=$('wish-source'), search=$('wish-search');
-  let candidates=[], selected=[], generation=0, controller, busy=false, review;
+  let candidates=[], selected=[], generation=0, controller, busy=false, review, windowContext;
+  const windowKey='asterielle.wish-availability.v1';
+  const availability=()=>({date:$('wish-date').value,time:$('wish-start').value,end_time:$('wish-end').value,
+    end_next_day:$('wish-next-day').checked,nights:$('wish-nights').valueAsNumber});
+  function loadAvailability({site,planId,planWindow}){
+    if(!planWindow?.date || !planWindow.time || !planWindow.end_time)return;
+    const identity=JSON.stringify([planId,site?.id,site?.timezone,planWindow]);
+    if(identity===windowContext)return;
+    windowContext=identity;
+    let draft;
+    try{
+      const saved=JSON.parse(sessionStorage.getItem(windowKey));
+      if(saved?.identity===identity)draft=saved.window;
+    }catch{/* The planning window is still available. */}
+    const {date,time,end_time,end_next_day,nights}=draft??planWindow;
+    $('wish-date').value=date;
+    $('wish-start').value=time;
+    $('wish-end').value=end_time;
+    $('wish-next-day').checked=end_next_day===true;
+    $('wish-nights').value=Number.isInteger(nights)&&nights>=1&&nights<=3?nights:1;
+    clearReview();
+  }
   const say=message=>{status.textContent=message;};
   const clearReview=()=>{review=null;results.replaceChildren();};
   function missing(error) {
@@ -185,9 +206,7 @@ export function installWish({context, csrf, transfer}) {
   $('wish-programme').onclick=()=>{
     const form=$('wish-assess');
     if(!form.reportValidity())return;
-    const input={date:$('wish-date').value,time:$('wish-start').value,end_time:$('wish-end').value,
-      end_next_day:$('wish-next-day').checked,nights:$('wish-nights').valueAsNumber,
-      strict:$('wish-strict').checked,moon:$('wish-moon').checked};
+    const input={...availability(),strict:$('wish-strict').checked,moon:$('wish-moon').checked};
     modal.close();
     document.querySelector('[data-desk-tool=desk-choreographer]')?.click();
     requestAnimationFrame(()=>document.dispatchEvent(new CustomEvent('asterielle:wish-programme',{detail:input})));
@@ -195,8 +214,8 @@ export function installWish({context, csrf, transfer}) {
   $('wish-weather').onclick=()=>{modal.close();document.querySelector('[data-desk-tool=desk-weather]')?.click();};
 
   function request() {
-    return wishRequest(context(),{date:$('wish-date').value,time:$('wish-start').value,end_time:$('wish-end').value,
-      end_next_day:$('wish-next-day').checked},$('wish-nights').valueAsNumber,
+    const {nights,...window}=availability();
+    return wishRequest(context(),window,nights,
       $('wish-strict').checked?'strict':'advisory',$('wish-moon').checked,readWishes());
   }
   const api=(body,signal)=>wishApi(csrf(),body,signal);
@@ -322,7 +341,11 @@ export function installWish({context, csrf, transfer}) {
         $('wish-next-day').checked=$('wish-end').value<=$('wish-start').value;
     });
   }
-  $('wish-assess').onchange=()=>{
+  $('wish-assess').onchange=event=>{
+    if(windowContext&&['wish-date','wish-start','wish-end','wish-next-day','wish-nights'].includes(event.target.id)){
+      try{sessionStorage.setItem(windowKey,JSON.stringify({identity:windowContext,window:availability()}));}
+      catch{/* Current entries stay available in the dialog. */}
+    }
     if(review){clearReview();say('Observing preferences changed. Assess the nights again.');}
   };
   window.addEventListener('storage',event=>{
@@ -334,8 +357,8 @@ export function installWish({context, csrf, transfer}) {
   new MutationObserver(()=>{
     if(!modal.open)return;
     try{
-      const {site,date}=context();const first=$('wish-date');
-      if(!first.value&&date)first.value=date;
+      const current=context(), {site}=current;
+      loadAvailability(current);
       $('wish-site').textContent=site?site.name+' · '+site.timezone:'Choose an observing site in Mission Control.';
       currentList();
       if(source.value!=='target'&&!candidates.length)void choices();
