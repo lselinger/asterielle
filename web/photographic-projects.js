@@ -654,6 +654,11 @@ function sameVisit(a,b) {
 
 export async function reviewProjectVisits(projectId, hooks) {
   const ui=dialog('Continue project');
+  ui.modal.classList.add('continue-project-dialog');
+  ui.body.classList.add('continue-project-body');
+  ui.body.tabIndex=0;
+  ui.body.setAttribute('role','region');
+  ui.body.setAttribute('aria-label','Objectives and pending handoffs');
   try{
     const project=await projectWrite('recover',{project:projectId});
     const plan=hooks.plan();

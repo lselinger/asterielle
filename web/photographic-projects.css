@@ -23,6 +23,27 @@ dialog.photographic-project-dialog {
 .photographic-project-dialog .project-list {list-style:none; padding:0;}
 .photographic-project-dialog .project-list small {margin-inline-start:.6rem;}
 .project-status:empty {display:none;}
+dialog.continue-project-dialog[open] {
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+}
+.continue-project-dialog > :is(.project-dialog-heading,.project-status) {flex:none;}
+.continue-project-body {
+  min-height:0;
+  overflow:auto;
+  outline-offset:-2px;
+}
+.continue-project-dialog > .project-status {
+  display:block;
+  margin:0;
+  overflow-wrap:anywhere;
+}
+.continue-project-dialog > .project-status:not(:empty) {
+  margin-top:.6rem;
+  border-top:1px solid var(--border);
+  padding-top:.6rem;
+}
 @media(max-width:540px){
   .photographic-project-dialog table,.photographic-project-dialog tbody {display:block;}
   .photographic-project-dialog thead {
