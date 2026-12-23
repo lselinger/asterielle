@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Persistent project intent and finalized acquisition receipts."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -12,6 +12,7 @@ from time import monotonic, time_ns
 from uuid import uuid4
 
 from .compositions import Compositions, Conflict, FIELD, encoded
+from .evidence_revision import EvidenceRevision
 from .personal_targets import text
 from . import visit_revisions
 
@@ -127,12 +128,14 @@ def digest(value):
 class Projects:
     def __init__(self, compositions, virtual_root, physical_root=None):
         self.compositions = compositions
+        self.evidence_revision = EvidenceRevision.for_path(compositions.folder)
         self.physical_root = physical_root
         self.virtual_root = virtual_root
 
     @contextmanager
     def db(self, write=False):
-        with self.compositions.database(write) as db:
+        publication = self.evidence_revision.changing() if write else nullcontext()
+        with publication, self.compositions.database(write) as db:
             if write:
                 for statement in SCHEMA:
                     db.execute(statement)

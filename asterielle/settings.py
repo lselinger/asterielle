@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 import fcntl
 from .branding import NAME
+from .evidence_revision import EvidenceRevision
 import json
 import math
 import os
@@ -103,6 +104,7 @@ class SettingsStore:
         from .storage import default_config
         self.directory=Path(directory) if directory is not None else default_config()
         self.path=self.directory/'config.json'
+        self.evidence_revision = EvidenceRevision.for_path(self.directory)
         self.csrf=secrets.token_urlsafe(32)
         self.lock=RLock()
 
@@ -256,5 +258,6 @@ class SettingsStore:
             content = (json.dumps(candidate, allow_nan=False, indent=2) + '\n').encode()
             if len(content) > 65536:
                 raise ValueError('Settings exceed the 64 KiB limit')
-            self.publish(fd, 'config.json', content, replace=True)
+            with self.evidence_revision.changing():
+                self.publish(fd, 'config.json', content, replace=True)
             return candidate

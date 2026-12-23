@@ -245,6 +245,20 @@ class Environment:
         with self.lock:
             return self.snapshot(site, self.cache.get(key))
 
+    def admit_forecast(self, binding, approved, commit):
+        """Validate the reviewed site's cached forecast through local command commitment."""
+        with self.lock:
+            entry = self.cache.get(tuple(binding))
+            if entry is None:
+                return False
+            record = entry[1]
+            received = record['received_at']
+            if (approved != [record['revision'], 'available'] or record['provider_unavailable']
+                    or not received or not any(len(row) > 1 for row in record['series'])
+                    or not 0 <= (self.now() - instant(received)).total_seconds() < FRESH_SECONDS):
+                return False
+            return commit()
+
     def outlook(self, site, limits, revision=None):
         limits = planning_limits(limits)
         record = self.cached(site)

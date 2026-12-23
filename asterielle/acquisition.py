@@ -670,10 +670,13 @@ class Acquisition:
                         command_sent_at=datetime.now(timezone.utc).isoformat())
 
             def before_send(prepare_write):
-                prepare_write()
-                if admit_visit is None:
+                def commit():
+                    prepare_write()
                     mark_dispatched()
-                elif not admit_visit(mark_dispatched):
+
+                if admit_visit is None:
+                    commit()
+                elif not admit_visit(commit):
                     raise PreviewInterrupted
 
             @contextmanager

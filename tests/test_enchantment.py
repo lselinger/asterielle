@@ -3,20 +3,24 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import RLock
 from types import SimpleNamespace
 from uuid import uuid4
 from unittest import TestCase, skipUnless
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import json
 
 from asterielle import wish
 from asterielle.acquisition import bound_exposure_start
 from asterielle.compositions import Compositions
-from asterielle.environment import DEFAULT_LIMITS
+from asterielle.environment import DEFAULT_LIMITS, Environment, FRESH_SECONDS, site_binding
+from asterielle.equipment_inspector import _identity
 from asterielle.magic import Magic
-from asterielle.projects import Projects
+from asterielle.projects import Projects, digest
 from asterielle.physical_visit import PhysicalVisit, accepted_exposures
 from asterielle.recorded_acquisition import Exposure
+from asterielle.settings import SettingsStore, defaults
+from asterielle.survey_store import SurveyStore
 from asterielle.smart_runner import allocate, runtime
 from asterielle.weather_preferences import WeatherPreferences
 
@@ -221,15 +225,19 @@ class PhysicalAuthorizationTests(TestCase):
     def setUp(self):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
-        self.settings = SimpleNamespace(read=lambda:({'sites':[]}, 0))
-        self.projects = Projects(Compositions(self.root), self.root/'virtual', self.root/'recorded')
-        self.observe = SimpleNamespace(release_magic=lambda owner:None)
-        self.magic = self.reopen()
+        self.open_profile(Path(temp.name))
         self.id = uuid4().hex
 
+    def open_profile(self, root):
+        self.root = root
+        self.settings = SettingsStore(root)
+        self.projects = Projects(Compositions(root), root/'virtual', root/'recorded')
+        self.observe = SimpleNamespace(release_magic=lambda owner:None)
+        self.environment = None
+        self.magic = self.reopen()
+
     def reopen(self):
-        return Magic(self.root, self.observe, self.projects, self.settings, None, background=False)
+        return Magic(self.root, self.observe, self.projects, self.settings, self.environment, background=False)
 
     def pause(self, records, basis=None, wishes=()):
         run = dict(id=self.id, state='pausing', kind='physical', authorization='active', intent='paused', cursor=0,
@@ -252,16 +260,34 @@ class PhysicalAuthorizationTests(TestCase):
         reopened = self.reopen()
         self.assertEqual((reopened.run['state'], reopened.run['authorization']), ('paused', 'active'))
 
-    def test_physical_visit_gate_uses_current_run_and_expiry_after_reads(self):
-        from unittest.mock import Mock
+    def active_physical_run(self):
+        from test_environment import AT, SITE, fixture
 
+        site = dict(SITE, id=str(uuid4()))
+        config = self.settings.save(dict(defaults(), sites=[site], active_site_id=site['id']))
+        mode = dict(mode='live', simulator_model='s30-pro', simulator_site='prairie')
+        record = dict(ip='127.0.0.1', port=39983, alpaca=dict(api_versions=[1], interfaces=[]))
+        self.observe.telescope = SimpleNamespace(lock=RLock(), _context=SimpleNamespace(saved=mode),
+                                                 _record=lambda profile:record)
+        self.weather_time = AT
+        self.environment = self.magic.environment = Environment(lambda _:fixture(), now=lambda:self.weather_time,
+                                                               clock=lambda:self.weather_time.timestamp())
+        forecast = self.environment.weather(site, True)
         visit = dict(session='current fixture')
         run = dict(kind='physical', state='running', authorization='active', intent=None,
-                   binding_plan='approved', current=visit, records=[])
+                   binding_plan='approved', current=visit, records=[],
+                   programme=dict(profile='instrument', mode=mode.copy(), instrument=digest(_identity(record)),
+                                  request=dict(wishes=[]), site_binding=site_binding(site), selection='default',
+                                  survey=0, forecasts=[forecast['revision'], 'available']))
+        self.magic.state = dict(current=run, weather={})
+        return run, config, record
+
+    def test_physical_visit_gate_uses_current_run_and_expiry_after_reads(self):
+        run, _, _ = self.active_physical_run()
+        visit = run['current']
         monitor = self.magic
-        monitor.state = dict(current=run, weather={})
         monitor.check_authority = Mock()
-        now = datetime(2026, 12, 10, 0, 0, tzinfo=timezone.utc)
+        now = self.weather_time
         end = now + timedelta(seconds=5)
         with patch('asterielle.magic.clock', return_value=now) as clock:
             def admitted():
@@ -306,6 +332,84 @@ class PhysicalAuthorizationTests(TestCase):
                         monitor.persist(dict(current=dict(run, authorization='revoked'), version=1, weather={}))
                     self.assertFalse(permit(commit))
                 commit.assert_called_once()
+
+    def test_survey_publication_during_authoritative_reads_refuses_commit(self):
+        run, _, _ = self.active_physical_run()
+        authority = self.magic.check_authority
+
+        def read_then_publish(active):
+            authority(active)
+            SurveyStore(self.root).save(dict(revision=0, entries={}))
+
+        with patch.object(self.magic, 'check_authority', side_effect=read_then_publish), \
+                patch('asterielle.magic.clock', return_value=self.weather_time):
+            permit = self.magic.physical_visit_admission(run['current'], 'approved', self.weather_time,
+                                                        self.weather_time + timedelta(hours=1), 10)
+            commit = Mock()
+            with self.observe.telescope.lock:
+                self.assertFalse(permit(commit))
+            commit.assert_not_called()
+
+    def test_other_site_forecast_preserves_reviewed_admission(self):
+        from test_environment import OTHER
+
+        run, _, _ = self.active_physical_run()
+        with patch('asterielle.magic.clock', return_value=self.weather_time):
+            permit = self.magic.physical_visit_admission(run['current'], 'approved', self.weather_time,
+                                                        self.weather_time + timedelta(hours=1), 10)
+            self.weather_time += timedelta(minutes=3)
+            self.environment.weather(OTHER, True)
+            commit = Mock()
+            with self.observe.telescope.lock:
+                self.assertTrue(permit(commit))
+            commit.assert_called_once()
+
+    def test_evidence_changes_before_command_commit(self):
+        for evidence in ('survey', 'site', 'instrument', 'mode', 'forecast', 'forecast expiry', 'withdrawal'):
+            with self.subTest(evidence=evidence), TemporaryDirectory() as directory:
+                self.open_profile(Path(directory))
+                run, config, record = self.active_physical_run()
+                site = config['sites'][0]
+                if evidence == 'withdrawal':
+                    project, goal, session, wish_id = (uuid4().hex for _ in range(4))
+                    run['approved_basis'] = dict(projects={project:[1, 0, 'fixture', 0, 'physical']},
+                                                 withdrawn={project:0})
+                    run['programme']['request']['wishes'] = [dict(kind='project', id=wish_id, project=project, goal=goal)]
+                    run['records'] = [dict(outcome='stopped', objective=wish_id, session=session, accepted_seconds=20)]
+                    with self.projects.db(write=True) as db:
+                        db.execute("INSERT INTO project_sessions(id,project,goal,binding,digest,credit,status) "
+                                   "VALUES (?,?,?,?,?,?,?)", (session, project, goal, '{}', 'fixture', 20, 'final'))
+                start = self.weather_time
+                if evidence == 'forecast expiry':
+                    self.weather_time += timedelta(seconds=FRESH_SECONDS-1)
+                with patch('asterielle.magic.clock', return_value=self.weather_time):
+                    permit = self.magic.physical_visit_admission(run['current'], 'approved', start,
+                                                                start + timedelta(hours=2), 10)
+                    self.assertIsNotNone(permit)
+                    commit = Mock()
+                    with self.observe.telescope.lock:
+                        self.assertTrue(permit(commit))
+                    if evidence == 'survey':
+                        SurveyStore(self.root).save(dict(revision=0, entries={}))
+                    elif evidence == 'site':
+                        site['elevation_m'] += 1
+                        SettingsStore(self.root).save(config)
+                    elif evidence == 'instrument':
+                        record['port'] += 1
+                    elif evidence == 'mode':
+                        self.observe.telescope._context.saved = dict(run['programme']['mode'], mode='simulator')
+                    elif evidence == 'forecast':
+                        self.weather_time += timedelta(minutes=30)
+                        self.environment.weather(site, True)
+                    elif evidence == 'forecast expiry':
+                        self.weather_time += timedelta(seconds=1)
+                    elif evidence == 'withdrawal':
+                        other = Projects(Compositions(self.root), self.root/'virtual', self.root/'recorded')
+                        with other.db(write=True) as db:
+                            db.execute("UPDATE project_sessions SET status='review',credit=NULL WHERE id=?", (session,))
+                    with self.observe.telescope.lock:
+                        self.assertFalse(permit(commit))
+                    commit.assert_called_once()
 
     def test_project_withdrawal_after_pause_reconciles_on_restart(self):
         self.check_project_withdrawal(initially_held=False)

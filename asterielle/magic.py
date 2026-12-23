@@ -14,6 +14,7 @@ from uuid import uuid4
 
 from . import wish
 from .environment import instant, site_binding
+from .evidence_revision import EvidenceRevision
 from .magic_state import Journal
 from .recorded_sky import open_registered
 from .survey_store import SurveyStore
@@ -397,16 +398,32 @@ class Magic:
                         and config['active_site_id']!=site['id'])):
                 raise wish.Changed('The configured observing site changed. Reassess the programme.')
             if run['kind']=='physical':
-                from .equipment_inspector import _identity
-                from .projects import digest
                 telescope = self.observe.telescope
                 with telescope.lock:
-                    instrument = telescope._record(programme['profile'])
-                    if digest(_identity(instrument))!=programme['instrument']:
+                    if not self.physical_instrument_matches(programme):
                         raise wish.Changed('The physical telescope profile changed. Review Equipment.')
                 weather = self.environment.cached(site)
                 if environmental and [weather['revision'], weather['forecast_state']] != programme['forecasts']:
                     raise EnvironmentChanged('The site forecast changed or is no longer fresh. Reassess the programme.')
+
+    def physical_instrument_matches(self, programme):
+        """Compare the current in-memory equipment context under telescope.lock."""
+        from .equipment_inspector import _identity
+        from .projects import digest
+
+        telescope = self.observe.telescope
+        context = telescope._context.saved
+        if any(context[key] != value for key, value in programme['mode'].items()):
+            return False
+        try:
+            instrument = telescope._record(programme['profile'])
+        except ValueError:
+            return False
+        return digest(_identity(instrument)) == programme['instrument']
+
+    def physical_projects(self, run):
+        basis = run.get('approved_basis') or {}
+        return [key for key, row in basis.get('projects', {}).items() if row[4]=='physical']
 
     def physical_evidence_fault(self, run, *, for_display=False):
         records = run['records']
@@ -415,7 +432,7 @@ class Magic:
         ambiguous = next((r for r in records if r['outcome'] in
                           ('interrupted', 'unverified physical evidence')), None)
         basis = run.get('approved_basis') or {}
-        projects = [key for key, row in basis.get('projects', {}).items() if row[4]=='physical']
+        projects = self.physical_projects(run)
         reason = None
         if projects:
             wishes = {row['id']:(row['project'], row['goal'])
@@ -452,28 +469,49 @@ class Magic:
                 or active['state'] != 'running' or active['authorization'] != 'active'
                 or active['intent'] or active['current'] != pending or active['binding_plan'] != binding_plan):
             return None
+        sources = [self.settings.evidence_revision]
+        if self.physical_projects(active):
+            sources.append(self.projects.evidence_revision)
+        snapshot = EvidenceRevision.snapshot(sources)
+        if snapshot is None:
+            return None
         try:
             self.check_authority(active)
-        except wish.Changed:
+        except (OSError, ValueError):
             return None
         reason, _ = self.physical_evidence_fault(active)
         if reason or not current():
             return None
 
         def admit(commit):
-            # Run publication shares this short lock. The commit can only inspect
-            # local state and mark the write; it never reads files or calls Observe.
-            with self.pointing_publication:
+            # Callers hold telescope.lock through command commitment. Keep
+            # the ownership, equipment and publication checks local here.
+            if not self.physical_instrument_matches(active['programme']):
+                return False
+
+            def commit_current():
                 if not current():
                     return False
                 commit()
                 return True
 
+            programme = active['programme']
+            # The nested locks order the first possible write against the
+            # run, durable evidence publications and forecast cache. Check
+            # time after acquiring these locks. The acknowledgement remains
+            # outside them.
+            with self.pointing_publication:
+                return EvidenceRevision.admit(snapshot, lambda: self.environment.admit_forecast(
+                    programme['site_binding'], programme['forecasts'], commit_current))
+
         return admit
 
     def physical_visit_allowed(self, pending, binding_plan, start, end, exposure):
         admission = self.physical_visit_admission(pending, binding_plan, start, end, exposure)
-        return admission is not None and admission(lambda: None)
+        if admission is None:
+            return False
+        with self.observe.telescope.lock:
+            return admission(lambda: None)
 
     def guard_physical_evidence(self, error=None):
         if self.run['kind']!='physical':
