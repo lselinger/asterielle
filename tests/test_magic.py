@@ -160,6 +160,47 @@ class MagicTests(TestCase):
         self.magic.run['state'] = 'stopped'
         self.assertIsNone(self.magic.snapshot()['run']['attended_review'])
         self.assertIsNone(summary(self.magic)['attended_review'])
+    def test_attended_review_stop_does_not_stop_manual_observe(self):
+        for busy, phase in ((False, 'ready'), (True, 'imaging')):
+            with self.subTest(phase=phase):
+                plan = dict(visits=[visit('A', 10, 70)])
+                result = self.magic.start(str(uuid4()), 'reviewed', 'attended', plan, False)
+                run_id = result['run']['id']
+                self.observe.busy = busy
+                self.observe.state = dict(phase=phase, id='manual-observation')
+                with patch.object(self.magic, 'small_observe', side_effect=AssertionError('Manual Observe read')):
+                    reply = self.magic.command('stop', run_id)
+                    self.magic.advance()
+                self.assertEqual(reply['run']['state'], 'stopped')
+                self.assertEqual(reply['run']['authorization'], 'revoked')
+                self.assertNotIn('released', reply['run']['reason'])
+                self.assertEqual(self.observe.state, dict(phase=phase, id='manual-observation'))
+                self.assertEqual(self.observe.actions, [])
+                self.assertIsNone(self.observe.owner)
+                self.magic = self.create()
+                self.assertEqual(self.magic.run['state'], 'stopped')
+                with self.assertRaises(wish.Changed):
+                    self.magic.command('resume', run_id)
+                self.observe.busy = False
+
+    def test_attended_review_pause_and_restart_reconcile_without_a_lease(self):
+        plan = dict(visits=[visit('A', 10, 70)])
+        run_id = self.magic.start(str(uuid4()), 'reviewed', 'attended', plan, False)['run']['id']
+        self.observe.busy = True
+        self.observe.state = dict(phase='imaging')
+        self.magic.command('pause', run_id)
+        with patch.object(self.magic, 'small_observe', side_effect=AssertionError('Manual Observe read')):
+            self.magic.advance()
+        self.assertEqual(self.magic.run['state'], 'paused')
+        self.assertEqual(self.magic.command('resume', run_id)['run']['state'], 'waiting')
+        # Old journals can still contain a pending attended Stop.
+        self.magic.update(state='stopping', intent='stopped', authorization='revoked')
+        restored = self.create()
+        self.assertEqual(restored.run['state'], 'stopped')
+        self.assertEqual(restored.run['authorization'], 'revoked')
+        self.assertNotIn('released', restored.run['reason'])
+        self.assertEqual(self.observe.actions, [])
+        self.assertTrue(self.observe.busy)
 
     def test_waits_then_executes_a_b_a_with_partial_evidence_and_verified_stow(self):
         rows = [visit('A',10,70),visit('B',90,150),visit('A',180,240)]
