@@ -30,11 +30,12 @@ def post(handler, calculate, calculations):
             key=uuid(body['id'])
             signature=digest(body)
             with magic.lock:
-                if magic.run and magic.run['request_key']==key:
-                    if magic.run['signature']!=signature:
-                        raise wish.Changed('This authorization already belongs to another request.')
-                    handler.reply(200,magic.snapshot())
-                    return
+                repeated = magic.run and magic.run['request_key']==key
+                if repeated and magic.run['signature']!=signature:
+                    raise wish.Changed('This authorization already belongs to another request.')
+            if repeated:
+                handler.reply(200,magic.snapshot())
+                return
             if (body['acknowledge'] is not True or type(body['adapt']) is not bool or
                     type(body['autofocus']) is not bool or body['kind'] not in ('holodeck','recorded','attended','physical')):
                 raise ValueError('Explicitly authorize the selected MAGIC mode and scope.')

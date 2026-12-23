@@ -92,25 +92,27 @@ class Magic:
             sites = self.settings.read()[0]['sites']
             sharing = [dict(id=site['id'],name=site['name'],
                             enabled=self.state['weather'].get(site['id'])==site_binding(site)) for site in sites]
-            if run:
-                if run['kind']=='physical' and run['state'] in ('paused','held'):
-                    # Render current credit without changing the journal or
-                    # the authorization check on Resume.
-                    warning, run['records'] = self.physical_evidence_fault(run, for_display=True)
-                    if warning and warning != run['reason']:
-                        run['credit_warning'] = warning
-                rows = run['programme'].get('visits', [])
-                run['next_visit'] = rows[run['cursor']] if run['cursor']<len(rows) else None
-                run['total'] = len(rows) or 1
-                run.pop('request_key',None)
-                run.pop('signature',None)
-                run.pop('binding_plan',None)
-                run['programme'] = {k:v for k,v in run['programme'].items()
-                                    if k in ('site','dataset','assessment_revision','visits','estimates','source')}
-            from .smart_runner import runtime
-            return dict(run=run, observe=progress, observing_busy=busy, weather_permissions=sharing,
-                        smart_reassessment=bool(runtime()),fault=self.gate_error,
-                        physical_control=bool(self.lease and run and run['kind']=='physical'))
+            fault = self.gate_error
+            physical_control = bool(self.lease and run and run['kind']=='physical')
+        if run:
+            if run['kind']=='physical' and run['records']:
+                # Project credit can change after any visit. Project the
+                # ledger onto the copy without delaying equipment control or
+                # changing the journal and the Resume authorization check.
+                warning, run['records'] = self.physical_evidence_fault(run, for_display=True)
+                if warning and warning != run['reason']:
+                    run['credit_warning'] = warning
+            rows = run['programme'].get('visits', [])
+            run['next_visit'] = rows[run['cursor']] if run['cursor']<len(rows) else None
+            run['total'] = len(rows) or 1
+            run.pop('request_key',None)
+            run.pop('signature',None)
+            run.pop('binding_plan',None)
+            run['programme'] = {k:v for k,v in run['programme'].items()
+                                if k in ('site','dataset','assessment_revision','visits','estimates','source')}
+        from .smart_runner import runtime
+        return dict(run=run, observe=progress, observing_busy=busy, weather_permissions=sharing,
+                    smart_reassessment=bool(runtime()),fault=fault,physical_control=physical_control)
 
     def permission(self, site_id, enabled):
         with self.lock:
@@ -129,14 +131,18 @@ class Magic:
             self.persist({**self.state,'weather':grants})
             self.next_forecast = 0
             self.signal.set()
-            return self.snapshot()
+        return self.snapshot()
 
     def start(self, key, signature, kind, programme, adapt):
+        self._start(key, signature, kind, programme, adapt)
+        return self.snapshot()
+
+    def _start(self, key, signature, kind, programme, adapt):
         with self.lock:
             if self.run and self.run['request_key']==key:
                 if self.run['signature']!=signature:
                     raise wish.Changed('This authorization has a different recorded request.')
-                return self.snapshot()
+                return
             if self.lease or self.run and self.run['state'] not in {'completed','stopped','held'}:
                 raise wish.Changed('Stop the existing MAGIC run before starting a different one.')
             if self.closing or self.gate_error:
@@ -168,7 +174,6 @@ class Magic:
                 self.release()
                 raise
             self.ensure_worker()
-            return self.snapshot()
 
     def ensure_worker(self):
         self.signal.set()
@@ -177,13 +182,17 @@ class Magic:
             self.thread.start()
 
     def command(self, action, run_id):
+        self._command(action, run_id)
+        return self.snapshot()
+
+    def _command(self, action, run_id):
         with self.lock:
             run = self.run
             if not run or run['id']!=run_id:
                 raise wish.Changed('That MAGIC run is no longer current.')
             if action=='stop':
                 if run['state'] in ('completed','stopped') or run.get('intent')=='held':
-                    return self.snapshot()
+                    return
                 try:
                     if run['state'] in TERMINAL:
                         self.update(state='stopped', authorization='revoked', intent=None,
@@ -196,7 +205,7 @@ class Magic:
                     raise
             elif action=='pause':
                 if run['state']=='paused':
-                    return self.snapshot()
+                    return
                 if run['state'] not in ACTIVE or run['authorization']!='active' or run['intent']:
                     raise wish.Changed('This MAGIC run cannot be paused in its current state.')
                 self.update(state='pausing', intent='paused',reason='Pausing and preserving completed exposures.')
@@ -222,7 +231,6 @@ class Magic:
             else:
                 raise ValueError('Choose Pause, Resume or Stop.')
             self.ensure_worker()
-            return self.snapshot()
 
     def release(self):
         if self.lease:

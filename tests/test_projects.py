@@ -5,6 +5,7 @@ from copy import deepcopy
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Event
 from unittest import TestCase
 from unittest.mock import patch
 from uuid import uuid4
@@ -312,6 +313,90 @@ class ProjectTests(TestCase):
             self.assertEqual(run['records'][0]['withdrawn_seconds'],10)
             self.assertFalse(coordinator.lease)
         self.assertEqual(original.read_bytes(),original_bytes)
+
+    def test_magic_stop_preserves_withdrawal_with_or_without_a_paused_poll(self):
+        from asterielle import wish
+
+        for poll in (False, True):
+            with self.subTest(poll=poll):
+                self.projects = self.reopen_physical()
+                project = self.create(mode='physical')
+                start = 60 if poll else 0
+                _, first, _ = self.physical_visit_fixture(project, second=start, samples=12+poll)
+                _, second, _ = self.physical_visit_fixture(project, second=start+20, samples=33+poll)
+                journal = first.parent.parent/'frames.jsonl'
+                retained = journal.with_suffix('.retained')
+                originals = {path:path.read_bytes() for path in (first, second, journal)}
+                magic,reopen = self.magic_display_fixture(project,[first,second])
+
+                journal.rename(retained)
+                try:
+                    self.reopen_physical().recover(project)
+                finally:
+                    retained.rename(journal)
+                if poll:
+                    paused = magic.snapshot()['run']
+                    self.assertEqual(paused['state'],'paused')
+                    self.assertEqual(paused['records'][0]['withdrawn_seconds'],10)
+
+                def unavailable(*_):
+                    # Stop has already saved revocation when the display
+                    # attempts to consult the ledger.
+                    durable = magic.journal.load()['current']
+                    self.assertEqual((durable['state'],durable['authorization']),('stopped','revoked'))
+                    raise OSError('fixture ledger unavailable')
+
+                run_id = magic.run['id']
+                with patch.object(magic.projects,'physical_evidence',side_effect=unavailable):
+                    stopped = magic.command('stop',run_id)['run']
+                    self.assertEqual([row['accepted_seconds'] for row in stopped['records']],[None,None])
+                    self.assertIn('could not be read',stopped['credit_warning'])
+                durable = (self.root/'magic-run.json').read_bytes()
+                for coordinator in (magic,reopen()):
+                    run = coordinator.snapshot()['run']
+                    self.assertEqual((run['state'],run['authorization']),('stopped','revoked'))
+                    withdrawn, valid = run['records']
+                    self.assertEqual((withdrawn['accepted'],withdrawn['accepted_seconds'],withdrawn['withdrawn_seconds']),
+                                     (1,0,10))
+                    self.assertEqual(valid['accepted_seconds'],10)
+                    self.assertIn('Physical project evidence changed',run['credit_warning'])
+                    self.assertEqual(coordinator.run['records'][0]['accepted_seconds'],10)
+                    with self.assertRaises(wish.Changed):
+                        coordinator.command('resume',run_id)
+                    self.assertFalse(coordinator.lease)
+                self.assertEqual((self.root/'magic-run.json').read_bytes(),durable)
+                goal = self.detail(project)['goals'][0]
+                self.assertEqual((goal['physical'],goal['nominal']),(10,10))
+                self.assertEqual({path:path.read_bytes() for path in originals},originals)
+
+    def test_magic_slow_display_read_leaves_stop_free_to_revoke(self):
+        self.projects = self.reopen_physical()
+        project = self.create(mode='physical')
+        _, original, _ = self.physical_visit_fixture(project)
+        magic,_ = self.magic_display_fixture(project,[original])
+        read = magic.projects.physical_evidence
+        polling, release_poll = Event(), Event()
+
+        def read_evidence(*args):
+            if not polling.is_set():
+                polling.set()
+                if not release_poll.wait(5):
+                    raise AssertionError('display fixture did not release the polling read')
+            return read(*args)
+
+        with patch.object(magic.projects,'physical_evidence',side_effect=read_evidence):
+            with ThreadPoolExecutor(2) as workers:
+                poll = workers.submit(magic.snapshot)
+                try:
+                    self.assertTrue(polling.wait(5))
+                    stop = workers.submit(magic.command,'stop',magic.run['id'])
+                    stopped = stop.result(timeout=2)['run']
+                    self.assertEqual((stopped['state'],stopped['authorization']),('stopped','revoked'))
+                    self.assertFalse(poll.done())
+                finally:
+                    release_poll.set()
+                poll.result(timeout=5)
+        self.assertEqual(magic.journal.load()['current']['authorization'],'revoked')
 
     def test_nominal_samples_are_unique_and_do_not_change_verified_balance(self):
         self.projects = self.reopen_physical()

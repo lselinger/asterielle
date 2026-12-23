@@ -23,10 +23,14 @@ const seconds = value => Number.isFinite(value) ? Math.floor(value/60)+' m '+Mat
 const integrationLabel = (value, label) => Number.isFinite(value) ? seconds(value)+' '+label : label+' unavailable';
 
 function visitResult(row) {
-  // Older credit-conflict records could retain an initial zero with no receipt counts.
-  const legacyZero = row.outcome==='unverified physical evidence' && row.accepted===0 && row.rejected==null;
+  // Older interrupted and conflicting visits could retain the default zero
+  // when no finalized receipt counts were copied into the result.
+  const legacyZero = row.accepted===0 && row.rejected==null &&
+    ['interrupted','unverified physical evidence'].includes(row.outcome);
+  const rejected = row.rejected!=null ? row.rejected+' rejected' :
+    row.outcome==='skipped' ? '' : 'Rejected frames unavailable';
   return [row.name,row.outcome,row.accepted!=null && !legacyZero ? row.accepted+' accepted' : 'Accepted frames unavailable',
-    row.rejected!=null ? row.rejected+' rejected' : '',
+    rejected,
     Number.isFinite(row.nominal_image_seconds) ? seconds(row.nominal_image_seconds)+' nominal image integration' : '',
     row.source==='Recorded Sky' ? seconds(row.replay_seconds)+' replayed · 0 project credit' :
       integrationLabel(row.accepted_seconds,row.source==='Live Observatory'?'verified physical integration':'simulated integration'),
