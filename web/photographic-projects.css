@@ -29,6 +29,11 @@ dialog.continue-project-dialog[open] {
   overflow:hidden;
 }
 .continue-project-dialog > :is(.project-dialog-heading,.project-status) {flex:none;}
+.continue-project-dialog > .project-dialog-heading > h2 {
+  min-inline-size:0;
+  overflow-wrap:anywhere;
+}
+.continue-project-dialog > .project-dialog-heading > button {flex-shrink:0;}
 .continue-project-body {
   min-height:0;
   overflow:auto;
