@@ -86,6 +86,7 @@ class ImmediateObserving:
             state['recovery_profile'] = None if state['source'] in ('simulator','recorded') else self.residual_mount()
             if state.get('source') == 'alpaca' and self.adapter:
                 state['focuser'] = self.adapter.focus_snapshot()
+                state['partial_arm'] = self.adapter.stopped_arm_altitude is not None
                 state['camera_link'] = self.adapter.link_state()
                 state['mount_link'] = self.adapter.link_state(mount=True)
                 state['mount_profile_id'] = self.adapter.key
@@ -512,10 +513,8 @@ class ImmediateObserving:
 
                 def check_stop():
                     pose = self.telescope._motion.check_stop(adapter)
-                    if -89 < pose['altitude'] < 0:
-                        adapter.stopped_arm_altitude = pose['altitude']
                     self.hardware_reserved.set()
-                    adapter.connect()
+                    adapter.finish_mount_stop(pose['altitude'])
                     self.publish(phase='ready', status='Mount stationary', tracking=False,
                                  arm_evidence='Arm stopped · position verified. Use Close Arm if partially open.')
 
@@ -587,7 +586,8 @@ class ImmediateObserving:
                         'stopped': 'Arm stopped · position verified',
                         'interrupted': 'Arm stopped after a connection interruption · position verified. Use Close Arm to fold.',
                     }
-                    self.publish(phase='ready',status=None,arm='open' if result == 'open' else None,
+                    status = 'Arm stopped partway. Close the arm before opening the camera.' if self.adapter.stopped_arm_altitude is not None else None
+                    self.publish(phase='ready',status=status,arm='open' if result == 'open' else None,
                                  tracking=False,arm_evidence=evidence[result])
                 self.publish(phase='deploying',status='Checking the folded arm',error=None,arm_evidence=None,stow_evidence=None)
                 self.start(open_field_arm)
@@ -788,6 +788,8 @@ class ImmediateObserving:
                 self.start(self.connect)
             elif action == 'disconnect':
                 if self.adapter:
+                    if self.state['source'] == 'alpaca' and self.adapter.stopped_arm_altitude is not None:
+                        raise PermissionError('Stow the partially open arm before releasing the telescope.')
                     self.publish(phase='disconnecting', error=None)
                     self.start(self.disconnect)
             else:

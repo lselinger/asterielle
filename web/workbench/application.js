@@ -560,7 +560,7 @@ function liveView(){
   for(const control of [connection,equipmentConnection]){
    control.hidden=!available;
    control.textContent=(current?'Disconnect ':'Connect ')+(virtual?'Simulator':'Telescope');
-   control.disabled=!csrf||connecting||current?.busy||(!current&&Boolean(tel?.observe_control));
+   control.disabled=!csrf||connecting||current?.busy||current?.partial_arm||(!current&&Boolean(tel?.observe_control));
   }
   chooseTelescope.hidden=available||p?.source==='simulated';
   status.textContent=failure||current?.error||current?.status||(connecting?'Checking telescope connection…':
@@ -576,7 +576,9 @@ function liveView(){
   independent.hidden=!available;movement.hidden=!available||Boolean(pose&&!altaz);
   if(!remotePanel.isConnected&&gesture)stick.reset();
   armNote.hidden=virtual||Boolean(pose&&!altaz);eqNote.hidden=!pose||altaz;
-  openArm.disabled=!valid||!altaz||pose.athome!==true;closeArm.disabled=!altaz||controlPending||(!valid&&!(previewing&&!current.preview_stowing));
+  const canClosePartial=current?.partial_arm&&!current.busy&&['verified','stale'].includes(current.mount_link);
+  openArm.disabled=!valid||!altaz||pose.athome!==true;
+  closeArm.disabled=!altaz||controlPending||(!valid&&!canClosePartial&&!(previewing&&!current.preview_stowing));
   openArm.hidden=closeArm.hidden=Boolean(pose&&!altaz);
   stopArm.hidden=!(current?.arm_moving);stopArm.disabled=controlPending;
   checkStop.hidden=tel?.motion_stop_check!==p?.id;checkStop.disabled=controlPending;

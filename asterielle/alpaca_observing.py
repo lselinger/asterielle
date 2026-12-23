@@ -630,11 +630,28 @@ class AlpacaCamera:
         self._action('session_camera_disconnect',camera_handoff=True)
         try:
             result, after = service._motion.deploy_arm(self)
-            self.stopped_arm_altitude = after['altitude'] if result!='open' else None
-        finally:
+        except (OSError, RuntimeError, ValueError):
             if not service._motion.unsafe():
                 self.connect()
+            raise
+        if result == 'open':
+            self.stopped_arm_altitude = None
+            self.connect()
+        else:
+            self.finish_mount_stop(after['altitude'])
         return result
+
+    def finish_mount_stop(self, altitude):
+        if -89 < altitude < 0:
+            # Keep the existing mount owner for stow. Opening the camera would
+            # require a normal handoff, which correctly rejects a partial pose.
+            self.stopped_arm_altitude = altitude
+            if (self.unsafe() or self.service._session.owned(self.record) != [('telescope', 0)]
+                    or self.stow_pose() != 'away'):
+                raise RuntimeError('The stopped arm position or ownership could not be verified. Check Equipment.')
+        else:
+            self.stopped_arm_altitude = None
+            self.connect()
 
     def steer(self, intent, *, preview_camera=None):
         from .mount_recovery import UPDATED_MANUAL_DRIVER

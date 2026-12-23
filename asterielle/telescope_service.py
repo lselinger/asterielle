@@ -311,6 +311,7 @@ class TelescopeService:
                                     and observing.state['source'] == 'alpaca' and self._motion.can_check_stop(candidate))
             adapter=observing.adapter if observing and observing.hardware_reserved.is_set() else None
             worker=observing.worker if adapter else None
+            partial_arm = bool(adapter and observing.state['source']=='alpaca' and adapter.stopped_arm_altitude is not None)
             observe_control=dict(profile_id=adapter.key, source=observing.state['source'],
                                  busy=bool(worker and worker.is_alive()), phase=observing.state.get('phase'), error=observing.state.get('error'),
                                  camera_link=adapter.link_state(), mount_link=adapter.link_state(mount=True),
@@ -319,7 +320,8 @@ class TelescopeService:
                                  preview_active=observing.preview_interrupt is not None,
                                  preview_stowing=observing.preview_stow is not None,
                                  camera_preview=observing.camera_preview(),
-                                 controls_ready=observing.state['phase'] in ('ready','stopped','failed'),
+                                 partial_arm=partial_arm,
+                                 controls_ready=observing.state['phase'] in ('ready','stopped','failed') and not partial_arm,
                                  arm_evidence=observing.state.get('arm_evidence'),
                                  status=observing.state.get('status'), encoder=deepcopy(observing.state.get('encoder_report')),
                                  terrestrial_snapshot=deepcopy(observing.state.get('terrestrial_snapshot')),

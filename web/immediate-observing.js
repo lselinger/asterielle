@@ -338,7 +338,7 @@ function paint() {
   $('connect').disabled = !csrf || Boolean(busy) || (!connected && isPhysical() && !$('device').value);
   if (!s.source&&s.operating_context?.mode==='simulator') $('connect').textContent='Connect Simulator';
   if (s.source === 'simulator' || s.source === 'alpaca') $('connect').textContent =
-    s.motion_stop_check?'Check mount position':retryEquipment(s)?'Retry connection':'Disconnect';
+    s.motion_stop_check?'Check mount position':s.partial_arm?'Stow & disconnect':retryEquipment(s)?'Retry connection':'Disconnect';
   if (inTerrestrial) {
     $('connect').textContent = 'Return to Observe';
     $('connect').disabled = Boolean(!csrf || pending || s.busy);
@@ -398,7 +398,7 @@ function paint() {
       (Number.isFinite(solution.initial_offset_arcmin)?' · Initial error '+solution.initial_offset_arcmin.toFixed(2)+'′':'')
     : solution?.state==='checking'?'Matching catalogue stars…':solution?.reason||'';
   const staleCamera=field && s.source==='alpaca' && s.camera_link!=='verified';
-  const cameraStatus=s.camera_link==='recovery'?'Camera ownership needs review in Equipment':'Waiting for a fresh camera readback';
+  const cameraStatus=s.partial_arm?'Arm stopped partway · use Stow & disconnect':s.camera_link==='recovery'?'Camera ownership needs review in Equipment':'Waiting for a fresh camera readback';
   if(staleCamera && !busy) $('connection').textContent=cameraStatus;
   if(inTerrestrial) $('connection').textContent=s.busy?'Returning to Observe…':'Telescope in Terrestrial';
   const enc=s.encoder_report||{};
@@ -757,7 +757,9 @@ $('read-focus').onclick=()=>accessory('focuser');
 $('focus-minus').onclick=()=>accessory('focuser',-10);
 $('focus-plus').onclick=()=>accessory('focuser',10);
 $('field-stow').onclick = () => {
-  const alreadyHome = state?.encoder_report?.athome===true&&state.encoder_report?.tracking===false;
+  const pose=state?.encoder_report;
+  const alreadyHome = !state?.partial_arm && pose?.athome===true && pose.tracking===false &&
+    pose.slewing===false && pose.altitude>=-90 && pose.altitude<=-89;
   const confirmed = $('field-clearance').checked;
   if(alreadyHome||confirmed)send('field_stow',{attended:confirmed});
   else if(window.confirm('Is the telescope arm clear to fold?'))send('field_stow',{attended:true});
@@ -783,6 +785,7 @@ $('field-abort').onclick = () => send('field_abort');
 $('field-start').onclick = () => send('field_capture',{seconds:Number($('field-seconds').value),count:Number($('field-count').value)});
 $('start-recorded').onclick = () => send('recorded_start',{dataset:$('dataset').value,speed:Number($('speed').value),...exposureChecks()});
 $('connect').onclick = () => state?.phase==='terrestrial' ? send('terrestrial_return') : state?.motion_stop_check ? send('field_check_stop') :
+  state?.partial_arm ? $('field-stow').click() :
   retryEquipment(state)
   ? send('connect',{source:'alpaca',profile_id:$('device').value})
   : state?.source ? send('disconnect') :
