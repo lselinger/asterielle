@@ -15,6 +15,7 @@ from test_holodeck import SETTINGS, TARGET
 class DarkTransitionTest(TestCase):
     setUp = test_holodeck.HolodeckTest.setUp
     wait = test_holodeck.HolodeckTest.wait
+    wait_for_image = test_holodeck.HolodeckTest.wait_for_image
 
     def test_simulator_reconciles_dark_before_pointing_and_autofocus(self):
         observing = self.observing
@@ -38,7 +39,7 @@ class DarkTransitionTest(TestCase):
 
         with patch.object(adapter,'acquire',point), patch.object(adapter,'autofocus',measure):
             observing.action(dict(action='image',settings=SETTINGS,setup_confirmed=False))
-            self.wait()
+            self.wait_for_image()
         state = observing.snapshot()
         self.assertEqual(ordering,[('point','IR Cut'),('focus','IR Cut')])
         self.assertEqual(state['verified_filter'],'IR/CUT')
