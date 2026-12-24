@@ -1,28 +1,42 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {newId} from '/planner-model.js';
-import {active,modes,resumable} from '/pocket-magic.js';
+import {active,modes,resumable,reviewElapsedLabel,reviewWindowLabel} from '/pocket-magic.js';
 
 const el = id => document.getElementById('magic-'+id);
 const savedKey = 'asterielle.night-programme.v1';
 const endpoint = '/api/magic/v1';
 let run, permissions = [], pending = false, connected = false, request;
-let refreshNumber = 0, smartReassessment = false;
+let pollController, smartReassessment = false;
 const mode = () => el('kind').value;
 const saved = () => {
   try { return JSON.parse(localStorage.getItem(savedKey)); } catch { return null; }
 };
-const show = (node, text) => { node.hidden = !text; if (text) node.textContent = text; };
+const show = (node, text) => { node.hidden = !text; node.textContent = text || ''; };
 const items = (node, values) => node.replaceChildren(...values.map(value => {
   const line = document.createElement('li'); line.textContent = value; return line;
 }));
-const time = value => new Intl.DateTimeFormat(undefined,{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(new Date(value))+' UTC';
 const visitLabel = row => row.name+(row.panel ? ' · panel '+row.panel : '');
-const interval = (start,end) => time(start)+' → '+time(end);
 const seconds = value => Number.isFinite(value) ? Math.floor(value/60)+' m '+Math.floor(value%60)+' s' : 'Unavailable';
+const integrationLabel = (value, label) => Number.isFinite(value) ? seconds(value)+' '+label : label+' unavailable';
 
-async function api(path, options = {}) {
-  const response = await fetch(path,{...options,cache:'no-store',signal:AbortSignal.timeout(30000)});
+function visitResult(row) {
+  // Older interrupted and conflicting visits could retain the default zero
+  // when no finalized receipt counts were copied into the result.
+  const legacyZero = row.accepted===0 && row.rejected==null &&
+    ['interrupted','unverified physical evidence'].includes(row.outcome);
+  const rejected = row.rejected!=null ? row.rejected+' rejected' :
+    row.outcome==='skipped' ? '' : 'Rejected frames unavailable';
+  return [row.name,row.outcome,row.accepted!=null && !legacyZero ? row.accepted+' accepted' : 'Accepted frames unavailable',
+    rejected,
+    Number.isFinite(row.nominal_image_seconds) ? seconds(row.nominal_image_seconds)+' nominal image integration' : '',
+    row.source==='Recorded Sky' ? seconds(row.replay_seconds)+' replayed · 0 project credit' :
+      integrationLabel(row.accepted_seconds,row.source==='Live Observatory'?'verified physical integration':'simulated integration'),
+    row.withdrawn_seconds>0 ? seconds(row.withdrawn_seconds)+' credit withdrawn' : '',row.reason].filter(Boolean).join(' · ');
+}
+
+async function api(path, {signal = AbortSignal.timeout(30000), ...options} = {}) {
+  const response = await fetch(path,{...options,cache:'no-store',signal});
   if (response.status === 401) throw Error('Sign in to the observatory.');
   const data = await response.json();
   if (!response.ok) throw Error(data.error||'The observatory could not confirm this request.');
@@ -31,7 +45,9 @@ async function api(path, options = {}) {
 async function disposeControl(body) {
   if (pending) return;
   pending = true;
-  ++refreshNumber;
+  // A command supersedes any snapshot taken before it.
+  pollController?.abort();
+  pollController = undefined;
   review();
   el('feedback').textContent = 'Checking with the observatory…';
   try {
@@ -70,12 +86,16 @@ function review(){
   el('adapt-note').hidden = recorded || attended || smartReassessment;
   el('defaults').hidden = attended;
   const visits = record?.programme?.nights?.flatMap(night=>night.visits)||[];
+  const timezone = record?.programme?.timezone || 'UTC';
   el('saved').textContent = visits.length
-    ? visits.length+' reviewed '+(visits.length === 1 ? 'visit' : 'visits')+' · '+(record.programme.site?.name || record.programme.site || 'reviewed site')+' · UTC'
+    ? visits.length+' reviewed '+(visits.length === 1 ? 'visit' : 'visits')+' · '+(record.programme.site?.name || record.programme.site || 'reviewed site')+' · '+timezone
     : 'In Mission Control, open Night Choreographer, review a proposed programme and choose Save reviewed programme.';
-  items(el('visits'),visits.map(row=>[visitLabel(row),interval(row.start_utc,row.end_utc),
+  items(el('visits'),visits.map(row=>[reviewWindowLabel({...row,start:row.start_utc,end:row.end_utc},timezone),
     !attended && (row.seconds||10)+' s '+(row.filter==='lp'?'LP':'IR/CUT')].filter(Boolean).join(' · ')));
-  const locked = pending || !connected || Boolean(run && (active.has(run.state)||resumable.has(run.state)));
+  const inProgress = Boolean(run && (active.has(run.state)||resumable.has(run.state)));
+  el('start').hidden = inProgress;
+  el('start-held').hidden = !inProgress;
+  const locked = pending || !connected || inProgress;
   el('authorize').disabled = locked || (recorded ? !el('dataset').value : !visits.length) || !el('consent').checked ||
     (physical && (!el('profile').value || !el('outdoors').checked));
   el('kind').disabled = pending;
@@ -99,8 +119,12 @@ function previewState(observe) {
   const readout = el('exposure');
   readout.hidden = !stats;
   if (stats) {
+    const integration = observe.source==='alpaca'
+      ? [['Nominal image integration',seconds(stats.nominal_integration_seconds)],
+         ['Device-timed image integration',seconds(stats.integration_seconds)]]
+      : [['Accepted integration',seconds(stats.integration_seconds)]];
     readout.replaceChildren(...[['Accepted exposures',stats.accepted],['Rejected exposures',stats.rejected],
-      ['Accepted integration',seconds(stats.integration_seconds)]].flatMap(([label,value])=>{
+      ...integration].flatMap(([label,value])=>{
       const term=document.createElement('dt'), detail=document.createElement('dd');
       term.textContent=label; detail.textContent=value ?? 'Unavailable'; return [term,detail];
     }));
@@ -121,17 +145,23 @@ function paint(data){
   permissions=data.weather_permissions||[];
   show(el('mode'),run && modes[run.kind]);
   el('status').textContent=fault||run?.reason||'No programme running.';
+  if (run?.credit_warning) el('status').textContent+=' '+run.credit_warning;
   if (run && observe.status && data.observing_busy) el('status').textContent+=' '+observe.status;
-  show(el('target'),run?.current?.visit && visitLabel(run.current.visit));
-  const next=run?.programme?.visits?.[run.cursor+(run.current ? 1 : 0)];
-  show(el('next'),next && 'Next · '+visitLabel(next)+' · '+interval(next.start,next.end));
+  const attended = run?.kind==='attended';
+  const position = run?.attended_review;
+  const activeRun = run && (active.has(run.state)||resumable.has(run.state));
+  const current = attended ? position?.current : run?.current?.visit;
+  const next = attended ? position?.next : activeRun && run.programme?.visits?.[run.cursor+(current ? 1 : 0)];
+  show(el('target'),current && (attended ? 'Review window now · '+reviewWindowLabel(current,position.timezone) : visitLabel(current)));
+  show(el('next'),next && (attended ? 'Next review window · ' : 'Next · ')+reviewWindowLabel(next,run.timezone));
+  show(el('elapsed'),reviewElapsedLabel(position?.elapsed));
   const visits=run?.programme?.visits||[];
-  const finalized=run?.records?.filter(record=>record.accepted_seconds>0)||[];
   let progress='';
   if (['holodeck','physical'].includes(run?.kind)) {
+    const total=run.records.some(row=>row.accepted_seconds===null)
+      ? null : run.records.reduce((sum,row)=>sum+(row.accepted_seconds??0),0);
     progress=run.records.length+' visit outcomes · '+String(Math.max(0,visits.length-run.cursor))+' scheduled remaining · '+
-      seconds(finalized.reduce((sum,row)=>sum+row.accepted_seconds,0))+
-      (run.kind==='physical'?' finalized physical integration':' finalized simulated integration');
+      integrationLabel(total,run.kind==='physical'?'verified physical integration':'finalized simulated integration');
   }
   show(el('progress'),progress);
   el('controls').hidden=!run || ['completed','held','stopped'].includes(run.state);
@@ -139,28 +169,29 @@ function paint(data){
     button.hidden=button.dataset.command==='resume' ? !resumable.has(run?.state) || (run.kind==='physical' && run.state==='interrupted')
       : button.dataset.command==='pause' && !['waiting','connecting','running','reassessing'].includes(run?.state);
   }
-  el('attended').hidden=run?.kind!=='attended';
-  el('attended').href=run?.kind==='attended' && next
-    ? '/observe?'+new URLSearchParams({target:next.target}) : '/observe';
+  const reviewTarget = attended && (current||next)?.target;
+  el('attended').hidden=!reviewTarget;
+  el('attended').href=reviewTarget ? '/observe?'+new URLSearchParams({target:reviewTarget}) : '/observe';
   el('results').hidden=!run?.records?.length;
-  if (run?.records) items(el('results').querySelector('ol'),run.records.map(row=>
-    [row.name,row.outcome,row.accepted!=null ? row.accepted+' accepted' : '',
-      row.source==='Recorded Sky' ? seconds(row.replay_seconds)+' replayed · 0 project credit' :
-        row.accepted_seconds!=null ? seconds(row.accepted_seconds)+(row.source==='Live Observatory'?' measured physical integration':' simulated integration') : '',row.reason].filter(Boolean).join(' · ')));
+  if (run?.records) items(el('results').querySelector('ol'),run.records.map(visitResult));
   previewState(observe);
   weather();
   review();
 }
 async function refresh() {
-  const id=++refreshNumber;
+  if (pending || pollController) return;
+  const current = new AbortController();
+  pollController = current;
   try {
-    const result=await api(endpoint);
-    if (id===refreshNumber && !pending) paint(result);
+    const result = await api(endpoint,{signal:AbortSignal.any([current.signal,AbortSignal.timeout(30000)])});
+    if (pollController===current) paint(result);
   } catch (error) {
-    if (id!==refreshNumber || pending) return;
+    if (pollController!==current) return;
     connected=false;
     el('status').textContent=error.message+' Reconnecting…';
     review();
+  } finally {
+    if (pollController===current) pollController = undefined;
   }
 }
 el('preview').querySelector('img').addEventListener('load',()=>{el('preview').hidden=false;});
@@ -204,4 +235,4 @@ void api('/api/telescopes/v1').then(inventory=>{
   review();
 },()=>{});
 void refresh();
-setInterval(()=>{if(!pending)void refresh();},1500);
+setInterval(refresh,1500);

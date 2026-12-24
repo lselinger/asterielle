@@ -337,7 +337,8 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
     if pulse:
         from .pulse import rejection_event
     pending_publish = None
-    stack = Stack(refine_final=True, reject_trails=reject_trails, reject_clouds=reject_clouds)
+    stack = Stack(refine_final=True, reject_trails=reject_trails, reject_clouds=reject_clouds,
+                  live_camera=provenance == 'alpaca')
     observe.recorded_source = source
     loader = Thread(target=source.produce, name='recorded-fits-delivery', daemon=True)
     rejected = Counter()
@@ -353,7 +354,10 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
                     rejected=sum(rejected.values()), reasons=dict(rejected),
                     trail_rejected=rejected[exposure_quality.TRAIL_REASON] if reject_trails else None,
                     cloud_rejected=rejected[exposure_quality.CLOUD_REASON] if reject_clouds else None,
-                    integration_seconds=stack.integration, **({'requested_integration_seconds':stack.requested_integration} if stack.requested_integration else {}), elapsed_seconds=round(elapsed, 3),
+                    integration_seconds=stack.integration,
+                    **({'nominal_integration_seconds':sum(stack.nominal_samples.values()),
+                        'nominal_accepted':len(stack.nominal_samples)} if provenance=='alpaca' else {}),
+                    **({'requested_integration_seconds':stack.requested_integration} if stack.requested_integration else {}), elapsed_seconds=round(elapsed, 3),
                     processing_mean_seconds=round(sum(durations)/len(durations), 4) if durations else None,
                     processing_max_seconds=round(max(durations), 4) if durations else None,
                     final_integration=stack.refinement['state'], **{key:value for key,value in

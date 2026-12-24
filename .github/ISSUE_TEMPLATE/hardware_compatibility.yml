@@ -1,0 +1,30 @@
+name: Hardware compatibility
+description: Share a device compatibility question or observation.
+labels: [hardware]
+body:
+  - type: markdown
+    attributes:
+      value: Please omit serial numbers, addresses, precise location, credentials and private logs.
+  - type: input
+    id: device
+    attributes:
+      label: Model, firmware, driver and mount mode
+    validations:
+      required: true
+  - type: input
+    id: software
+    attributes:
+      label: Asterielle version or commit, Linux architecture and connection method
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: What did you test and observe?
+      description: Include the sequence, results and whether the evidence is simulated, indoor or outdoor.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context or sanitized evidence

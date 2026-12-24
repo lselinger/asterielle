@@ -15,3 +15,12 @@ Use `scripts/build_portable.py --help` for the archive builder. Pass the tag, Al
 Apply the [filesystem lifecycle requirements](reference/filesystem-lifecycle.md) to new writers and the extracted release.
 
 The installed worker runs the same SMART JavaScript as Night Choreographer. It loads no OS or network modules and uses no browser, Node.js or host JavaScriptCore. Portable preflight verifies the worker hash and runs a small probe. A source checkout without a built worker can review and execute fixed programmes. For development with automatic reassessment, use a portable build or place a locally built worker at `runtime/bin/asterielle-smart`.
+
+
+## Offline pointing support
+
+For a redistributable archive with the offline engine, add `--pointing-engine` to the usual portable build arguments. Place the matching native wheel in the wheel directory and its corresponding source in the runtime input directory. Use the filenames, sizes and SHA-256 digests in the [pointing support manifest](../data/installation/pointing-support.json). Both engine artifacts are available from [PyPI](https://pypi.org/project/astrometry-net-engine/1.0.0/#files).
+
+The build stages the GPL-3.0-only engine and wheel notices and includes matching source under `data/licenses/portable-pointing/`. The three Tycho-2 FITS indexes come under [separate terms](https://astrometry.net/doc/readme.html#license). Public builds refuse `--pointing-indexes`. Observers obtain the data directly from the [index publisher](https://data.astrometry.net/4100/). See [observer setup](offline-pointing.md) for the index directory and readiness check. Before publication, inspect both native archives for the engine notices and matching source and confirm that the index FITS are absent.
+
+For private local qualification, `--pointing-indexes /absolute/path/to/indexes` stages the exact three verified files in addition to the engine and source. Keep those local archives private unless applicable rights for the data have been established. The package still supports near-target catalogue verification when the offline inputs are absent. Both build modes use local inputs and require no network during the build.

@@ -46,6 +46,8 @@ data/library-manifest.json
 data/catalogue-provenance.json
 data/astronomy/manifest.json
 data/installation/wheels-*.json
+data/installation/pointing-support.json
+docs/offline-pointing.md
 data/licenses/**
 data/sources/manifest.json
 data/sources/astronexus-LICENSE.html

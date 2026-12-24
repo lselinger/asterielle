@@ -3,7 +3,7 @@
 import {altitudeShape as shape,altitudeX,altitudeSolarBands} from '/night-timeline.js';
 import {trajectoryPlot, planTargetStyles, coversOpportunity, obstructionSegments, bounds, sampleAltitude, altitudeProjector, altitudeTicks} from '/celestial-trajectory.js';
 import {createSmartPreview} from '/smart-preview.js';
-import {formatDuration,observingObjectives,SELECTION_KEY,scheduleConflicts,scheduleGaps,reviewAcquisitionWindow,repackSchedule,scheduleIntervals,scheduleContext} from '/planner-model.js';
+import {formatDuration,visitGoalSeconds,visitFrameCapacity,observingObjectives,SELECTION_KEY,scheduleConflicts,scheduleGaps,reviewAcquisitionWindow,repackSchedule,scheduleIntervals,scheduleContext} from '/planner-model.js';
 // Exclusive single-telescope proposed occupancy; astronomy is supplied by visibility.py.
 const node=(tag,text,cls)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;if(cls)n.className=cls;return n;};
 const blockDuration=seconds=>formatDuration(seconds).replaceAll(' min','m').replaceAll(' h','h');
@@ -35,7 +35,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  function optimizationSnapshot({saving=false}={}){
   const write=getPlanWriteState();
   return {...write,...getOptimizationProjection(),plan:getPlan(),draft,context:context(),
-    weather:weather.mode(),draftVersion,gesture:!!gesture,externalPending:write.externalPending||
+    weather:weather.mode(),mode:getSite()?.simulation_site ? 'simulator' : 'live',draftVersion,gesture:!!gesture,externalPending:write.externalPending||
       (!saving&&persisting)||!getCalculationState().current};
  }
  function markEdited(){
@@ -107,8 +107,9 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
    return {message:primary?describe(primary)+' '+reason:reason};
   }
   if(!primary)return {valid:true};
-  const goal=item.duration_minutes*60000,proposal=review.correction;
-  const impact=proposal?.duration<goal?' Leaves '+formatDuration((goal-proposal.duration)/1000)+' of the integration goal unallocated before overhead.':'';
+  const goal=visitGoalSeconds(item),proposal=review.correction;
+  const missing=proposal ? goal-(item.wall_budget?visitFrameCapacity(item,proposal.duration/1000):proposal.duration/1000) : 0;
+  const impact=missing>0?' Leaves '+formatDuration(missing)+' of the integration goal unallocated.':'';
   return {message:describe(primary),details:review.issues.slice(1).map(describe),proposal,impact,
    change:proposal&&(proposal.duration<b-a?'Shorten by '+formatDuration((b-a-proposal.duration)/1000)+'.':'Keep '+formatDuration((b-a)/1000)+'.'),
    noCorrection:!proposal&&(row.opportunity.intervals.length?'No free usable interval of at least one minute remains.':'No time meets darkness, elevation, directions and known skyline limits this night.'),
@@ -229,10 +230,14 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
  function reorder(id,delta){const i=order.indexOf(id),j=i+delta;if(j<0||j>=order.length)return;[order[i],order[j]]=[order[j],order[i]];if(draft?.blocks.length)draft=repackSchedule(draft,order);mutate('Order changed: staged allocations repacked from the first start, preserving block durations and integration goals. Review before saving.');}
  function inspect(id){selectEntry(id);if(!matches()){rejectAllocation(context()?'Context review required before allocating time: review the existing schedule against the current site, date, window and limits. Existing allocations have not been shifted or discarded.':'Observing context unavailable: select a site and resolve the observing window before allocating time.');host.scrollIntoView({block:'start'});host.querySelector('[data-schedule-context]')?.focus({preventScroll:true});return;}const item=getPlan().items.find(i=>i.id===id),target=getTarget(item?.target_id),allocation=block(id),originalPlan=getPlan().id;if(!target){message='Wait for target metadata.';render();return;}
   const mode={initial:allocation?[ms(allocation.start_utc),ms(allocation.end_utc)]:null,showReview:(host,a,b,apply)=>scheduleFeedback(host,windowReview(id,a,b),apply),onApply:(a,b)=>getPlan()?.id===originalPlan?setBlock(id,a,b,{editor:true}):rejectAllocation('Allocation not applied: return to the original plan; a different plan is now selected.'),error:()=>message,onReturn:()=>{host.scrollIntoView({block:'start'});(host.querySelector(view==='schedule'?`[data-column-entry="${id}"]`:`[data-curve-legend="${id}"]`)||host.querySelector(`[data-inspect-entry="${id}"]`))?.focus({preventScroll:true});}};
-  openTarget(target,item.duration_minutes,()=>getPlan()?.items.find(i=>i.id===id)?.duration_minutes,mode);
+  openTarget(target,visitGoalSeconds(item)/60,()=>{
+    const visit=getPlan()?.items.find(i=>i.id===id);
+    return visit?visitGoalSeconds(visit)/60:null;
+  },mode);
  }
  function warnings(item,b){if(!b){const r=getGeometry()?.get(item.target_id);return r?.status==='calculated'?`Unscheduled · retained in plan. ${formatDuration(r.visibility_seconds)} calculated visibility; longest ${formatDuration(r.longest_interval_seconds)}. Visibility is not allocated time; physical clearance depends on the entered environmental measurements.`:'Unscheduled · retained in plan. Visibility uncalculated/unavailable; clearance unknown.';}const a=ms(b.start_utc),z=ms(b.end_utc),duration=(z-a)/1000,r=getGeometry()?.get(item.target_id),solar=solarForWindow();const out=[];
-  if(item.duration_minutes*60>duration)out.push('Integration goal exceeds allocated wall time; goal unchanged');
+  if(visitGoalSeconds(item)>(item.wall_budget?visitFrameCapacity(item,duration):duration))
+    out.push('Integration goal exceeds estimated capacity in this block; goal unchanged');
   if(!matches())out.push('Site/date/availability/limits changed: review context before saving');
   if(r?.status!=='calculated')out.push('Visibility uncalculated/unavailable');
   else{const usable=seconds(intervals(r.intervals),a,z);if(r.horizon_events?.some(e=>e.kind==='set'&&ms(e.utc)>a&&ms(e.utc)<z))out.push('Target sets during this block');if(r.samples?.length){let above=r.samples[0].altitude_degrees>=0,cursor=ms(r.samples[0].utc),visible=[];for(const e of r.horizon_events||[]){if(above)visible.push([cursor,ms(e.utc)]);above=e.kind==='rise';cursor=ms(e.utc);}if(above)visible.push([cursor,ms(r.samples.at(-1).utc)]);const geometric=seconds(visible,a,z);if(geometric<duration-.5)out.push(geometric<.5?'Below geometric horizon during block':'Part of block is below geometric horizon');}if(usable<duration-.5)out.push(r.horizon_state==='below_throughout'?'Below geometric horizon during availability':'Part below minimum altitude / outside selected directions, possibly below horizon or setting');out.push(`${formatDuration(usable)} calculated visibility in block`);
@@ -559,12 +564,13 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
    const feedback=node('p',calculation.error?`Observing windows unavailable: ${calculation.error}`:calculation.busy?'Calculating observing windows…':'Resolving observing window…','whole-calculation small');feedback.setAttribute('role','status');host.append(feedback);
   }
   const ctx=context(),bound=!!draft,errors=bound?scheduleConflicts(draft):[],conflicted=new Set(errors.flatMap(e=>e.entries));
-  const totalGoals=plan.items.reduce((n,i)=>n+i.duration_minutes,0),allocatedGoals=bound?plan.items.filter(i=>block(i.id)).reduce((n,i)=>n+i.duration_minutes,0):0;
+  const totalGoals=plan.items.reduce((n,i)=>n+visitGoalSeconds(i),0);
+  const allocatedGoals=bound?plan.items.filter(i=>block(i.id)).reduce((n,i)=>n+visitGoalSeconds(i),0):0;
   const occupied=bound?((ms(draft.context.end_utc)-ms(draft.context.start_utc))-scheduleGaps(draft).reduce((n,[a,b])=>n+b-a,0))/60000:0;
   const count=matches()?draft?.blocks.length||0:0;
   const stats=[
    ['◷','Observing window',ctx?formatDuration((ms(ctx.end_utc)-ms(ctx.start_utc))/1000):'Unresolved'],
-   ['≋','Integration goals',formatDuration(totalGoals*60)],
+   ['≋','Integration goals',formatDuration(totalGoals)],
    ['⌖','Allocated time',matches()?formatDuration(occupied*60):'Needs review'],
    ['◐','Astronomical darkness',calculation.darkness==null?'Unknown':formatDuration(calculation.darkness)],
    ['▤','Scheduled visits',`${count} / ${plan.items.length}`],
@@ -574,8 +580,8 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
    icon.setAttribute('aria-hidden','true');reading.append(node('small',label),node('strong',value));stat.append(icon,reading);summary.append(stat);
   }
   info.textContent=`${plan.name} · ${getSite()?.name||'No planning site'} · ${ctx?label(ms(ctx.start_utc))+' → '+label(ms(ctx.end_utc)):'Window unresolved'}`;
-  summary.title=`Allocated targets carry ${formatDuration(allocatedGoals*60)} integration goals. Allocated time is planned telescope occupancy.`;
-  const review=node('p',scheduleReview(errors),'whole-review small');if(bound&&totalGoals*60000>ms(draft.context.end_utc)-ms(draft.context.start_utc))review.textContent+=' Total integration goals exceed availability; no goal was shortened.';review.classList.toggle('warning',errors.length>0);review.hidden=!!draft?.blocks.length&&!errors.length;host.append(review);
+  summary.title=`Allocated targets carry ${formatDuration(allocatedGoals)} integration goals. Allocated time is planned telescope occupancy.`;
+  const review=node('p',scheduleReview(errors),'whole-review small');if(bound&&totalGoals*1000>ms(draft.context.end_utc)-ms(draft.context.start_utc))review.textContent+=' Total integration goals exceed availability; no goal was shortened.';review.classList.toggle('warning',errors.length>0);review.hidden=!!draft?.blocks.length&&!errors.length;host.append(review);
   const actions=node('div',undefined,'button-row whole-actions');
   const toolbar=node('div',undefined,'whole-toolbar');heading.append(toolbar);
   const button=(text,action,disabled=false)=>{const b=node('button',text);b.type='button';b.disabled=disabled;b.onclick=action;return b;};
@@ -677,7 +683,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
       allocated+=duration;
       const warning=output.parentElement.querySelector('.card-warning');
       if(!warning.hasAttribute('data-missing-centre')){
-       warning.textContent=allocation&&!matches()?'Site or window changed':conflicted.has(id)?'Schedule conflict':allocation&&!coversOpportunity(row,ms(allocation.start_utc),ms(allocation.end_utc))?'Outside verified opportunity':allocation&&item.duration_minutes*60>duration?'Goal exceeds window':'';
+       warning.textContent=allocation&&!matches()?'Site or window changed':conflicted.has(id)?'Schedule conflict':allocation&&!coversOpportunity(row,ms(allocation.start_utc),ms(allocation.end_utc))?'Outside verified opportunity':allocation&&visitGoalSeconds(item)>(item.wall_budget?visitFrameCapacity(item,duration):duration)?'Goal exceeds estimated capacity':'';
        warning.hidden=!warning.textContent;
       }
       if(warning.textContent&&!problem)problem=(visitNames.get(id)?'Visit '+visitNames.get(id)+' · ':'')+warning.textContent;
@@ -705,7 +711,7 @@ export function createWholeNight({getPlan,getSite,getTarget,saveSchedule,windowU
   (editorBody||host).append(list,options);
   if(bound&&!matches())host.append(button('Review schedule context',()=>{if(editor&&!editor.open)editor.showModal();}));
   paintConditions(ctx,plan,calculation);
-  for(const [index,id]of order.entries()){const item=plan.items.find(i=>i.id===id);if(!item)continue;const b=block(id),row=node('li',undefined,'whole-entry');row.dataset.wholeEntry=id;row.hidden=Boolean(editor?.dataset.targetEntry&&editor.dataset.targetEntry!==id);row.classList.toggle('trajectory-selected',selectedEntry===id);row.classList.toggle('conflict',conflicted.has(id));const title=button(name(id),()=>inspect(id));title.dataset.inspectEntry=id;title.dataset.scheduleFocus='inspect-'+id;title.className='whole-target';row.append(title,node('p',`${formatDuration(item.duration_minutes*60)} accepted-integration goal · ${b?label(ms(b.start_utc))+' → '+label(ms(b.end_utc))+' · '+formatDuration((ms(b.end_utc)-ms(b.start_utc))/1000)+' allocated wall time':'Unscheduled'}`,'small'));
+  for(const [index,id]of order.entries()){const item=plan.items.find(i=>i.id===id);if(!item)continue;const b=block(id),row=node('li',undefined,'whole-entry');row.dataset.wholeEntry=id;row.hidden=Boolean(editor?.dataset.targetEntry&&editor.dataset.targetEntry!==id);row.classList.toggle('trajectory-selected',selectedEntry===id);row.classList.toggle('conflict',conflicted.has(id));const title=button(name(id),()=>inspect(id));title.dataset.inspectEntry=id;title.dataset.scheduleFocus='inspect-'+id;title.className='whole-target';row.append(title,node('p',`${formatDuration(visitGoalSeconds(item))} integration goal · ${b?label(ms(b.start_utc))+' → '+label(ms(b.end_utc))+' · '+formatDuration((ms(b.end_utc)-ms(b.start_utc))/1000)+' allocated wall time':'Unscheduled'}`,'small'));
    const tools=node('div',undefined,'button-row');const earlier=button('Earlier',()=>reorder(id,-1),index===0),later=button('Later',()=>reorder(id,1),index===order.length-1);for(const b of [earlier,later]){b.title='Reorder and repack staged blocks from earliest start, preserving durations';b.setAttribute('aria-label',`${b.textContent}: ${name(id)}; repack blocks preserving durations`);}tools.append(earlier,later);
    const feedback=node('div',undefined,'desk-dialog-feedback schedule-row-feedback');
    feedback.setAttribute('aria-live','polite');

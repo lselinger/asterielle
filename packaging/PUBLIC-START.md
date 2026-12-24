@@ -55,6 +55,7 @@ Open **Equipment** to check the mount, tracking and storage. Add **Live Camera**
 
 ## Troubleshooting
 
+- **Prepare for wide pointing recovery.** If the bundle includes the offline engine, obtain the three verified indexes directly from the publisher and run the offline readiness check before going out. [Offline pointing support](docs/offline-pointing.md)
 - **No telescope found.** Check power and the shared network, close other controllers, and confirm the onboard service is enabled. A guest network can isolate devices.
 - **Pointing or imaging is unavailable.** Check saved location, mount mode, target visibility, physical clearance and the ongoing operation. Stop if movement or ownership is unclear.
 - **Another observatory is already connected.** Disconnect it there first. Asterielle leaves an active controller in charge. If a link was interrupted, follow the offered **Recover Control** or **Check mount position** action after the telescope has stopped.

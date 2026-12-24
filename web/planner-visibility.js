@@ -297,7 +297,7 @@ export function createVisibility({getSite, getPlanId, getTargets, redraw, canSav
     document.querySelectorAll('[data-calculate-visibility]').forEach(button=>button.addEventListener('click',refreshGeometry));
     ['opportunity-sort','opportunities-only','clear-skyline-only'].forEach(id=>$(id).addEventListener('change',redraw));controls();
   }
-  return {wishInputs:()=>({...getConstraints(),horizon:horizonUI.profile(),limits:weather.preferences(),date:windowUI.intent().date}),
+  return {wishInputs:()=>({...getConstraints(),horizon:horizonUI.profile(),limits:weather.preferences(),planWindow:windowUI.intent()}),
     wishCsrf:surveyUI.csrf,adoptWishWeather:weather.adopt,advisoryWeather:weather.advisory,selectEntry:id=>whole.selectEntry?.(id),syncSelection:id=>whole.syncSelection?.(id),focusTarget:id=>whole.focusTarget?.(id),
     hasDraft:()=>whole.hasDraft?.()??false,sharedChanged:()=>whole.sharedChanged?.(),
     // A visit-only edit can leave the complete geometry input key unchanged.

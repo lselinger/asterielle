@@ -4,9 +4,9 @@
 
 Asterielle is a local, open-source observatory for Seestar smart telescopes. Explore the sky, compose a photograph, plan an observing session and follow it from a computer or phone. It runs on Linux and opens in your browser.
 
-[Get started](docs/getting-started/first-night.md) · [Knowledge Base](docs/index.md) · [Asterielle in Pictures](docs/gallery.md) · [Downloads](https://github.com/lselinger/asterielle/releases) · [Alpha.4 notes](docs/alpha-4-release.md)
+[Get started](docs/getting-started/first-night.md) · [Knowledge Base](docs/index.md) · [Asterielle in Pictures](docs/gallery.md) · [Downloads](https://github.com/lselinger/asterielle/releases) · [Alpha.5 notes](https://github.com/lselinger/asterielle/blob/bb50bafd57edeae7ac7e9c573ebc300a82df295b/docs/reference/alpha-5-release.md)
 
-> Asterielle is currently in active alpha development. The latest public release is v0.1.0-alpha.4 — Intelligent Observing.
+> Asterielle is in active alpha development. The latest public prerelease is [v0.1.0-alpha.5 — Photographic Intelligence](https://github.com/lselinger/asterielle/releases/tag/v0.1.0-alpha.5). This build is experimental. Physical pointing remains on hold, supervised field qualification remains open, and unattended outdoor operation remains unqualified. See the [approved Alpha.5 notes](https://github.com/lselinger/asterielle/blob/bb50bafd57edeae7ac7e9c573ebc300a82df295b/docs/reference/alpha-5-release.md).
 
 ## From a wish to an observing programme
 
@@ -68,9 +68,9 @@ Holodeck provides simulated equipment and observing conditions for practicing wo
 
 *Holodeck plan with calculated target paths and proposed windows. [Still view](docs/images/cohesion-grouped.webp) · [Holodeck guide](docs/user-guide/holodeck.md).*
 
-![Deep Space Workbench displaying the Rosette Nebula](docs/images/gallery-deep-space.webp)
+![Observe replaying archived Andromeda exposures](docs/images/showcase/develop-andromeda-replay.png)
 
-*Workbench displaying a Recorded Sky integration from Lonny Selinger's archived Rosette exposures. The application scene is illustrated. See the [image provenance](docs/images/README.md) for capture and processing context.*
+*An Alpha.5 development build replaying genuine archived Andromeda exposures through Recorded Sky. Asterielle integrates the recorded data without a telescope connection. See the [image provenance](docs/images/showcase/README.md#alpha5-imagery-review) for capture and processing context.*
 
 [See the five cinematic environments and more application views](docs/gallery.md).
 
@@ -83,9 +83,11 @@ Download the Linux x86-64 or Linux ARM64 archive for your machine, verify its ch
 - [Private network access](docs/lan-access.md)
 - [Upgrade and rollback](docs/open-skies.md#back-up-and-restore-the-planner-workspace)
 
-The supported telescope path uses the owner-enabled onboard Alpaca service. Alpha.1.2.2 indoor qualification covered the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Alpha.4 real-sky operation, physical continuation, physical project attribution and independent EQ target imaging remain unqualified. Driver 1.3.4 did not supply the measured exposure timing needed for physical project credit. Follow the [equipment limits](docs/alpha-1.2.2.md) and [outdoor preparation guide](docs/field-guides/prepare-observe.md).
+The supported telescope path uses the owner-enabled onboard Alpaca service. Alpha.1.2.2 indoor qualification covered the Seestar S30 Pro in Alt/Az on Linux x86-64 and Raspberry Pi ARM64. Repeatable outdoor acquisition, physical continuation, verified physical project attribution and independent EQ target imaging remain unqualified. Driver 1.3.4 did not supply the measured timing needed for verified physical credit. Nominal integration can inform explicitly reviewed manual plans. Automatic continuation that depends on verified credit remains restricted. Follow the [equipment limits](docs/alpha-1.2.2.md) and [outdoor preparation guide](docs/field-guides/prepare-observe.md).
 
 ## Learn and contribute
+
+**Development is under feature lock.** See the [qualification roadmap](https://github.com/lselinger/asterielle/blob/develop/docs/roadmap.md) and [engineering workflow](https://github.com/lselinger/asterielle/blob/develop/CONTRIBUTING.md). The development branch includes unqualified work. Use the [published prereleases](https://github.com/lselinger/asterielle/releases) for release snapshots.
 
 The [Knowledge Base](docs/index.md) is the authoritative collection of observer guides, photographic workflows and field preparation. It is available with the source documentation for offline reading. The [GitHub Wiki](https://github.com/lselinger/asterielle/wiki) is a controlled derivative of the versioned guides and may describe an earlier release.
 

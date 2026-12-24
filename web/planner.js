@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {returnDestination} from '/observatory-preferences.js';
 import {guideState,guidePlan} from '/observatory-preferences.js';
-import {formatDuration, observingObjectives, appendVisit, splitVisit, visitSettingsLabel, observeVisitHref, acceptedVisits} from '/planner-model.js';
+import {formatDuration, visitGoalSeconds, programmePlanItem, observingObjectives, appendVisit, splitVisit, splitVisitGoals, visitSettingsLabel, observeVisitHref, acceptedVisits} from '/planner-model.js';
 import {captureHref} from '/planner-model.js';
 import {planTargetStyles} from '/celestial-trajectory.js';
 import {installSkyAtlas} from '/sky-atlas.js';
@@ -245,9 +245,9 @@ async function refreshProjectLinks(force=false) {
 }
 
 function renderItems(plan) {
-  $('plan-total').textContent = plan ? `${formatDuration(plan.items.reduce((n, item) => n + item.duration_minutes, 0)*60)} integration planned` : 'NO PLAN';
+  $('plan-total').textContent = plan ? `${formatDuration(plan.items.reduce((n, item) => n + visitGoalSeconds(item), 0))} integration planned` : 'NO PLAN';
   const windowMinutes=visibility?.windowMinutes(),totalMinutes=plan?.items.reduce((n,i)=>n+i.duration_minutes,0);
-  if(Number.isFinite(windowMinutes)&&totalMinutes>windowMinutes)$('plan-total').textContent+=` · exceeds ${formatDuration(windowMinutes*60)} window (advisory)`;
+  if(Number.isFinite(windowMinutes)&&totalMinutes>windowMinutes)$('plan-total').textContent+=` · exceeds ${formatDuration(windowMinutes*60)} window in requested time and reservations (advisory)`;
   $('plan-empty').hidden = !!plan?.items.length;
   const expanded=new Set([...$('plan-items').querySelectorAll('details[open]')].map(node=>node.dataset.objectiveDetails));
   const objectives=observingObjectives(plan);
@@ -304,22 +304,30 @@ function renderItems(plan) {
       const down = button('↓', () => move(1), !store.writable || index === plan.items.length - 1); down.setAttribute('aria-label', `Move ${target.name} down`);
       up.id = `up-${item.id}`; down.id = `down-${item.id}`;
       const remove = button('Remove visit', () => {
-        if(!window.confirm(`Remove visit ${number+1} and its window? This removes ${formatDuration(item.duration_minutes*60)} from the plan goal. Acquired data is retained.`))return;
+        if(!window.confirm(`Remove visit ${number+1} and its window? This removes ${formatDuration(visitGoalSeconds(item))} from the plan goal. Acquired data is retained.`))return;
         inspector.close();
         editStructure(p=>{p.items=p.items.filter(i=>i.id!==item.id);},'Visit removed and plan saved.');
       },locked);
       remove.id = `remove-${item.id}`;
-      const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>{inspector.close();visibility.openTimeline(objectCache.get(acquisitionTargetId(item)),item.duration_minutes,()=>activePlan()?.items.find(i=>i.id===item.id)?.duration_minutes);},!objectCache.has(acquisitionTargetId(item)));timeline.dataset.timelineTarget=target.id;const observe=el('a','Observe visit in Holodeck','button');
+      const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>{inspector.close();visibility.openTimeline(objectCache.get(acquisitionTargetId(item)),visitGoalSeconds(item)/60,()=>{
+          const visit=activePlan()?.items.find(i=>i.id===item.id);
+          return visit?visitGoalSeconds(visit)/60:null;
+        });},!objectCache.has(acquisitionTargetId(item)));timeline.dataset.timelineTarget=target.id;const observe=el('a','Observe visit in Holodeck','button');
       observe.href=observeVisitHref(plan,item);
       controls.append(timeline,capture);
       if(virtualSite&&!historicalMissing)controls.append(observe);
       controls.append(up,down,remove);
-      const update = change => act(s => change(s.plans.find(p => p.id === plan.id).items.find(i => i.id === item.id)));
+      const update = change => act(s => {
+        const visit=s.plans.find(p => p.id === plan.id).items.find(i => i.id === item.id);
+        if(visit.wall_budget && !Object.hasOwn(visit,'integration_goal_seconds') && visitGoalSeconds(visit)>0)
+          visit.integration_goal_seconds=visitGoalSeconds(visit);
+        change(visit);
+      });
       const fields = el('div', undefined, 'item-fields');
       const duration = el('input'); duration.type = 'number'; duration.min = '1'; duration.max = '720'; duration.step = '1';
       duration.dataset.guideId='plan.goal';duration.dataset.guideEntry=item.id;duration.value = item.duration_minutes; duration.id = `duration-${item.id}`; duration.disabled = !store.writable;
       duration.addEventListener('change', async () => {if(await update(i => { i.duration_minutes = duration.valueAsNumber; }))document.dispatchEvent(new CustomEvent('openseestar:workflow-action',{detail:{action:'goal-saved',entryId:item.id}}));});
-      const durationWrap = el('div'), durationLabel = el('label', 'Target integration · minutes'); durationLabel.htmlFor = duration.id; durationWrap.append(durationLabel, duration);
+      const durationWrap = el('div'), durationLabel = el('label', item.wall_budget?'Programme wall time · minutes':'Target integration · minutes'); durationLabel.htmlFor = duration.id; durationWrap.append(durationLabel, duration);
       const assignment = el('select'); assignment.id = `assignment-${item.id}`; assignment.disabled = !store.writable;
       assignment.append(option('', 'Unassigned · plan intent only'));
       for (const [deviceRef, profile] of Object.entries(ASSIGNMENTS)) {
@@ -331,6 +339,7 @@ function renderItems(plan) {
       }));
       const assignmentWrap = el('div'), assignmentLabel = el('label', 'Simulated device / camera'); assignmentLabel.htmlFor = assignment.id; assignmentWrap.append(assignmentLabel, assignment);
       fields.append(durationWrap, assignmentWrap);
+      if(item.wall_budget)durationWrap.append(el('small',formatDuration(visitGoalSeconds(item))+' reviewed integration goal'));
       const captureField=(label,key,choices)=>{
         const wrap=el('label',label),select=el('select');
         select.append(option('','Choose at capture'),...choices.map(([value,name])=>option(value,name)));
@@ -349,7 +358,7 @@ function renderItems(plan) {
       panel.hidden=true;
       const share=el('input');share.type='number';share.min='1';share.max=String(item.duration_minutes-1);
       share.value=String(Math.floor(item.duration_minutes/2));share.required=true;
-      const label=el('label','Split requested integration at (minutes)');label.append(share);
+      const label=el('label',item.wall_budget?'First visit wall reservation (minutes)':'Split requested integration at (minutes)');label.append(share);
       const preview=el('div');preview.setAttribute('role','status');
       const split=button('Split acquisition visit',()=>{
         panel.hidden=false;split.hidden=true;share.focus();share.select();
@@ -413,9 +422,16 @@ function renderItems(plan) {
           preview.textContent='Enter a whole number from 1 to '+share.max+'.';
           return;
         }
-        preview.replaceChildren(el('div','Existing visit: '+minutes(first)),
-          el('div','New visit: '+minutes(item.duration_minutes-first)),
-          el('strong','Total requested integration: unchanged at '+minutes(item.duration_minutes)));
+        try {
+          const [a,b]=splitVisitGoals(item,first);
+          const wall=(length)=>item.wall_budget?' · '+minutes(length)+' wall':'';
+          preview.replaceChildren(el('div','Existing visit: '+formatDuration(a)+' goal'+wall(first)),
+            el('div','New visit: '+formatDuration(b)+' goal'+wall(item.duration_minutes-first)),
+            el('strong','Total requested integration: '+formatDuration(a+b)));
+        }catch(error){
+          confirmSplit.disabled=true;
+          preview.textContent=error.message;
+        }
       };
       share.oninput=showSplit;showSplit();
       panel.append(label,preview,el('p','The existing window stays unchanged. The new visit starts unscheduled.'),
@@ -428,7 +444,7 @@ function renderItems(plan) {
       const notesLabel = el('label', 'Notes'); notesLabel.htmlFor = notes.id; notesWrap.append(notesLabel, notes);
       const select=button('Edit acquisition window',()=>{inspector.close();visibility.selectEntry(item.id);});
       const plannedTarget=objectCache.get(acquisitionTargetId(item));
-      const geometry=plannedTarget&&visibility?.summary(plannedTarget,item.duration_minutes);
+      const geometry=plannedTarget&&visibility?.summary(plannedTarget,visitGoalSeconds(item)/60);
       content.replaceChildren(controls,select,fields,notesWrap,actions);
       if(historicalMissing)content.append(el('p',MISSING_PREVIOUS_CENTRE,'warning'));
       if(geometry)content.append(geometry);
@@ -447,7 +463,7 @@ function renderItems(plan) {
     allocate.className='visit-allocate';allocate.hidden=!!savedWindow;
     allocate.setAttribute('aria-label',`Allocate ${target.name}, visit ${number+1}`);
     const measured=credit.get(item.id);
-    visitRow.append(choice,el('small',formatDuration(item.duration_minutes*60)+' goal · '+visitSettingsLabel(item)),allocation,allocate);
+    visitRow.append(choice,el('small',formatDuration(visitGoalSeconds(item))+' goal · '+(item.wall_budget?formatDuration(item.duration_minutes*60)+' reserved wall · ':'')+visitSettingsLabel(item)),allocation,allocate);
     const measuredText=el('small',visitReadback(measured));
     measuredText.dataset.visitAccepted='';measuredText.hidden=!measured;visitRow.append(measuredText);
     const warning=el('small',historicalMissing?MISSING_PREVIOUS_CENTRE:'','card-warning');warning.hidden=!historicalMissing;
@@ -763,7 +779,8 @@ async function start() {
       }), getTargets: () => document.body.dataset.task==='plan'?[...new Set(activePlan()?.items.map(acquisitionTargetId)||[])].map(id=>objectCache.get(id)).filter(Boolean):lastTargets,getRequestedMinutes:id=>{
         const group=observingObjectives(activePlan()).find(objective=>objective.id===id);
         const selected=group?.visits.find(item=>item.id===$('whole-night-overview').dataset.selectedEntry);
-        return selected?.duration_minutes??(group?.visits.length===1?group.visits[0].duration_minutes:null);
+        const visit=selected??(group?.visits.length===1?group.visits[0]:null);
+        return visit?visitGoalSeconds(visit)/60:null;
       }, redraw: () => {if(catalogueStatus==='ready')drawTargets(lastTargets);renderItems(activePlan());}});
     guardPlan=installPlanNavigation({
       hasDraft:()=>visibility.hasDraft(),
@@ -845,7 +862,7 @@ async function start() {
     }
 
     const wishContext=()=>({...visibility.wishInputs(),site:planningSite(),
-      selection:virtualSite?'holodeck':activePlan()?.site_id?'configured':'default'});
+      selection:virtualSite?'holodeck':activePlan()?.site_id?'configured':'default',planId:activePlan()?.id});
     installWish({
       context:wishContext,csrf:()=>visibility.wishCsrf(),
       async transfer({selected,night,assessment,request,verify}){
@@ -897,8 +914,7 @@ async function start() {
         await refreshIdentities();
         const site=planningSite(), source=activePlan(), id=newId(), groups=new Map();
         const items=night.visits.map(visit=>{
-          const item={...newPlanItem(visit.target,visit.wall_seconds/60,catalogue),
-            capture:{filter:visit.filter,seconds:visit.seconds}};
+          const item=programmePlanItem(visit,catalogue);
           if(visit.project){
             let group=groups.get(visit.project);
             if(!group){

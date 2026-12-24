@@ -2,6 +2,8 @@
 
 Open **SMART Optimize** from **Plan check** in Mission Control. Review its comparison, then apply or cancel the proposal. You can undo an applied proposal until you save or make another relevant schedule edit. [Illustrated walkthrough](plan-your-first-night.md#optimize-the-whole-night).
 
+The published Alpha.4 release provides SMART planning. The recurring acquisition overhead described in the planning contract below is an unreleased development change.
+
 The browser uses the current plan and calculated observing opportunities. SMART preserves the requested targets and goals. Each block proposes telescope occupancy. Your integration goal is a request, and accepted integration is measured during observation. SMART Correct reviews an individual window.
 
 ## Scientific and planning contract
@@ -28,13 +30,18 @@ The browser uses the current plan and calculated observing opportunities. SMART 
   solving for flexible entries. Reject incompatible locks. Version 1 has no stored
   priority or lock field. The caller can supply explicit fixed IDs without changing
   the schema. Never infer a hard lock, priority or overhead from notes or order.
-- A goal is desired accepted exposure time. The ceiling credited to a visit of
-  length d and goal g is min(d,g). This is generous even when d = g. No reliable
-  transition, settling, readout, setup or rejection model was present. Extra
-  previously allocated wall time is a soft reservation, preserved after goals
-  where possible. The unchanged request and both time ranges remain visible.
-  Actual integration is null. Avoid presenting back-to-back blocks as execution
-  instructions.
+- A goal is desired accepted exposure time. Live planning estimates how many
+  whole exposures fit within the wall interval using exposure duration plus
+  recurring acquisition overhead. The estimate uses seven seconds of overhead
+  for a 10-second S30 Pro recipe, rounded up from the indoor normal Observe
+  measurements in [#17](https://github.com/lselinger/asterielle/issues/17).
+  Use eight seconds when a comparable measurement is unavailable, including
+  deferred settings that use a 10-second estimate. A transferred Night
+  Choreographer visit keeps separate integration and wall-time values. Its
+  reservation already includes recurring overhead. A split must fit the whole
+  exposures for the original goal in both new reservations. Holodeck
+  uses its simulated timing. SMART leaves setup, transitions, finalization and
+  rejection for review. Actual integration remains unset in a proposal.
 
 ## Why this search
 
@@ -155,7 +162,7 @@ draft = edit.undo(snapshot()); // original draft, which may itself need repairs
   fit **if** specified other visits were replanned. It is never an applicable
   schedule. Review all shortened, moved and unallocated entries before accepting.
 - capacity_shortfall_ms is a lower bound from the union of eligible time.
-  goal_assessment is covered_before_overheads, infeasible when proven by the
+  goal_assessment is covered_at_estimated_cadence, infeasible when proven by the
   union bound, individual contiguous limits or complete search, or not_proven.
   search.coverage_counts_proven applies only to the leading coverage counts.
 - previously_idle_now_allocated_ms is the intersection of old free time and new

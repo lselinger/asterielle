@@ -4,15 +4,17 @@
 from copy import deepcopy
 from math import ceil
 from datetime import datetime, timezone, timedelta
+from hashlib import sha256
 import json
 import logging
 import sqlite3
-from threading import Event, RLock, Thread
+from threading import Event, Lock, RLock, Thread
 from time import monotonic
 from uuid import uuid4
 
 from . import wish
 from .environment import instant, site_binding
+from .evidence_revision import EvidenceRevision
 from .magic_state import Journal
 from .recorded_sky import open_registered
 from .survey_store import SurveyStore
@@ -27,6 +29,60 @@ def clock():
     return datetime.now(timezone.utc)
 
 
+def programme_timezone(programme):
+    site = programme.get('site_binding') or []
+    return site[3] if len(site) >= 4 and isinstance(site[3], str) else 'UTC'
+
+
+def attended_review(run, now):
+    """Project wall-clock review windows without changing execution state."""
+    if run['kind'] != 'attended' or run['state'] not in ACTIVE | {'paused'}:
+        return None
+    programme = run['programme']
+    visits = programme.get('visits', [])
+    elapsed = next((index for index, row in enumerate(visits) if instant(row['end']) > now), len(visits))
+
+    def window(index):
+        if index >= len(visits):
+            return None
+        return {key: visits[index].get(key) for key in ('name', 'target', 'panel', 'start', 'end')}
+
+    current = elapsed < len(visits) and instant(visits[elapsed]['start']) <= now
+    return dict(current=window(elapsed) if current else None,
+                next=window(elapsed + int(current)), elapsed=elapsed,
+                timezone=programme_timezone(programme))
+
+
+def attended_status(run, review):
+    if review['current']:
+        reason = 'Review the current visit in attended Observe.'
+    elif review['next']:
+        reason = 'Waiting for the next attended review window.'
+    else:
+        reason = 'All attended review windows elapsed.'
+    revision = run.get('forecast_revision')
+    if revision is not None:
+        if revision != run['programme']['forecasts'][0]:
+            reason += ' Forecast updated. Reassess the programme before acting.'
+        else:
+            reason += ' Forecast checked. Verify physical conditions in Observe.'
+    return reason
+
+
+def review_reason(run, review):
+    reason = run['reason']
+    if run['kind'] != 'attended':
+        return reason
+    if review and run['state'] == 'waiting' and not run.get('intent'):
+        return attended_status(run, review)
+    # Before the review lifecycle was separated, these generic terminal
+    # reasons could be journaled for reviews that never held equipment.
+    if reason in ('Reviewed activity finished and equipment released.',
+                  'Stopped. Authorization revoked and equipment released.'):
+        return 'Attended review ended. Check Observe for equipment status.'
+    return reason
+
+
 class EnvironmentChanged(wish.Changed):
     pass
 
@@ -39,6 +95,10 @@ class Magic:
         self.settings = settings
         self.environment = environment
         self.lock = RLock()
+        # The Observe worker can commit a first write against the same published
+        # run without taking the coordinator lock or holding a lock across I/O.
+        self.pointing_publication = Lock()
+        self.publishing = False
         self.signal = Event()
         self.owner = object()
         self.lease = False
@@ -51,9 +111,16 @@ class Magic:
         self.state = self.journal.load()
         run = self.run
         if run and run['state'] in ACTIVE:
-            self.reconcile(run)
-            self.update(state='interrupted', intent=None, cleanup=None,
-                        reason='Previous execution was interrupted. Its visit was reconciled and will not be repeated. Review before resuming.')
+            if run['kind'] == 'attended':
+                if run['intent']:
+                    self.finish_attended_review(run['intent'])
+                else:
+                    self.update(state='interrupted', intent=None, cleanup=None,
+                                reason='Attended review was interrupted. Resume to check the remaining windows.')
+            else:
+                self.reconcile(run)
+                self.update(state='interrupted', intent=None, cleanup=None,
+                            reason='Previous execution was interrupted. Its visit was reconciled and will not be repeated. Review before resuming.')
 
         if self.run and self.run['state'] in ('interrupted', 'paused'):
             self.guard_physical_evidence()
@@ -63,8 +130,13 @@ class Magic:
         return self.state['current']
 
     def persist(self, data):
+        with self.pointing_publication:
+            self.publishing = True
+        # A failed save leaves pointing closed until a successful publication.
         self.journal.save_state(data)
-        self.state = data
+        with self.pointing_publication:
+            self.state = data
+            self.publishing = False
 
     def update(self, **changes):
         self.persist({**self.state, 'current':{**self.run, **changes, 'updated':clock().isoformat()}})
@@ -82,19 +154,30 @@ class Magic:
             sites = self.settings.read()[0]['sites']
             sharing = [dict(id=site['id'],name=site['name'],
                             enabled=self.state['weather'].get(site['id'])==site_binding(site)) for site in sites]
-            if run:
-                rows = run['programme'].get('visits', [])
-                run['next_visit'] = rows[run['cursor']] if run['cursor']<len(rows) else None
-                run['total'] = len(rows) or 1
-                run.pop('request_key',None)
-                run.pop('signature',None)
-                run.pop('binding_plan',None)
-                run['programme'] = {k:v for k,v in run['programme'].items()
-                                    if k in ('site','dataset','assessment_revision','visits','estimates','source')}
-            from .smart_runner import runtime
-            return dict(run=run, observe=progress, observing_busy=busy, weather_permissions=sharing,
-                        smart_reassessment=bool(runtime()),fault=self.gate_error,
-                        physical_control=bool(self.lease and run and run['kind']=='physical'))
+            fault = self.gate_error
+            physical_control = bool(self.lease and run and run['kind']=='physical')
+        if run:
+            if run['kind']=='physical' and run['records']:
+                # Project credit can change after any visit. Project the
+                # ledger onto the copy without delaying equipment control or
+                # changing the journal and the Resume authorization check.
+                warning, run['records'] = self.physical_evidence_fault(run, for_display=True)
+                if warning and warning != run['reason']:
+                    run['credit_warning'] = warning
+            rows = run['programme'].get('visits', [])
+            run['next_visit'] = rows[run['cursor']] if run['cursor']<len(rows) else None
+            run['total'] = len(rows) or 1
+            run['timezone'] = programme_timezone(run['programme'])
+            review = run['attended_review'] = attended_review(run, clock())
+            run['reason'] = review_reason(run, review)
+            run.pop('request_key',None)
+            run.pop('signature',None)
+            run.pop('binding_plan',None)
+            run['programme'] = {k:v for k,v in run['programme'].items()
+                                if k in ('site','dataset','assessment_revision','visits','estimates','source')}
+        from .smart_runner import runtime
+        return dict(run=run, observe=progress, observing_busy=busy, weather_permissions=sharing,
+                    smart_reassessment=bool(runtime()),fault=fault,physical_control=physical_control)
 
     def permission(self, site_id, enabled):
         with self.lock:
@@ -113,14 +196,18 @@ class Magic:
             self.persist({**self.state,'weather':grants})
             self.next_forecast = 0
             self.signal.set()
-            return self.snapshot()
+        return self.snapshot()
 
     def start(self, key, signature, kind, programme, adapt):
+        self._start(key, signature, kind, programme, adapt)
+        return self.snapshot()
+
+    def _start(self, key, signature, kind, programme, adapt):
         with self.lock:
             if self.run and self.run['request_key']==key:
                 if self.run['signature']!=signature:
                     raise wish.Changed('This authorization has a different recorded request.')
-                return self.snapshot()
+                return
             if self.lease or self.run and self.run['state'] not in {'completed','stopped','held'}:
                 raise wish.Changed('Stop the existing MAGIC run before starting a different one.')
             if self.closing or self.gate_error:
@@ -152,7 +239,6 @@ class Magic:
                 self.release()
                 raise
             self.ensure_worker()
-            return self.snapshot()
 
     def ensure_worker(self):
         self.signal.set()
@@ -161,15 +247,21 @@ class Magic:
             self.thread.start()
 
     def command(self, action, run_id):
+        self._command(action, run_id)
+        return self.snapshot()
+
+    def _command(self, action, run_id):
         with self.lock:
             run = self.run
             if not run or run['id']!=run_id:
                 raise wish.Changed('That MAGIC run is no longer current.')
             if action=='stop':
                 if run['state'] in ('completed','stopped') or run.get('intent')=='held':
-                    return self.snapshot()
+                    return
                 try:
-                    if run['state'] in TERMINAL:
+                    if run['kind'] == 'attended':
+                        self.finish_attended_review('stopped')
+                    elif run['state'] in TERMINAL:
                         self.update(state='stopped', authorization='revoked', intent=None,
                                     reason='Programme authorization revoked. Saved acquisition evidence retained.')
                     else:
@@ -180,7 +272,7 @@ class Magic:
                     raise
             elif action=='pause':
                 if run['state']=='paused':
-                    return self.snapshot()
+                    return
                 if run['state'] not in ACTIVE or run['authorization']!='active' or run['intent']:
                     raise wish.Changed('This MAGIC run cannot be paused in its current state.')
                 self.update(state='pausing', intent='paused',reason='Pausing and preserving completed exposures.')
@@ -206,7 +298,6 @@ class Magic:
             else:
                 raise ValueError('Choose Pause, Resume or Stop.')
             self.ensure_worker()
-            return self.snapshot()
 
     def release(self):
         if self.lease:
@@ -236,6 +327,51 @@ class Magic:
             raise wish.Changed('Holodeck is no longer the selected operating mode.')
         return context['simulator_telemetry']
 
+    def prepared_visit(self, run):
+        """Use the last reconciled visit and current owned equipment for planning only."""
+        last = next((row for row in reversed(run['records']) if row.get('session')), None)
+        if (not last or not last.get('night') or last['outcome'] not in
+                ('completed', 'stopped', 'no accepted exposures') or run['cleanup']):
+            return None
+        physical = run['kind']=='physical'
+        with self.observe.lock:
+            adapter = self.observe.adapter
+            state = self.observe.state
+            if (not self.lease or self.observe.magic_owner is not self.owner or not adapter
+                    or self.observe.worker and self.observe.worker.is_alive()
+                    or state.get('id')!=last['session'] or state.get('phase')!='stopped' or state.get('error')
+                    or state.get('source')!=('alpaca' if physical else 'simulator')):
+                return None
+            target = (state.get('observing_target') or {}).get('id')
+            pose = dict(state.get('encoder_report') or {})
+            band = state.get('verified_filter')
+        if physical:
+            from .project_history import normalize_band
+
+            try:
+                age = clock()-instant(pose.get('read_at'))
+            except ValueError:
+                return None
+            # Use the same freshness window as the owned interface readbacks.
+            if (adapter.key!=run['programme']['profile'] or not timedelta(0)<=age<timedelta(seconds=30)
+                    or pose.get('atpark') is not False or adapter.arm_readback(pose)!='away'
+                    or adapter.link_state(mount=True)!='verified' or adapter.link_state()!='verified'
+                    or adapter.unsafe()):
+                return None
+            band = normalize_band(band or '')
+        else:
+            from .holodeck_observing import observing_filter_key
+
+            report = self.sim_report()
+            if (report.get('connected') is not True or report.get('arm')!='deployed'
+                    or (report.get('encoder') or {}).get('slewing') is not False
+                    or report.get('camera_state')!='Idle'):
+                return None
+            band = observing_filter_key(report.get('filter') or '')
+        if not target or band not in ('ircut', 'lp'):
+            return None
+        return dict(night=last['night'], target=target, filter=band, group=last['objective'])
+
     def check_authority(self, run, *, environmental=True):
         if run['kind']=='recorded':
             if self.observe.telescope.operating_context()['mode']!='live':
@@ -262,25 +398,41 @@ class Magic:
                         and config['active_site_id']!=site['id'])):
                 raise wish.Changed('The configured observing site changed. Reassess the programme.')
             if run['kind']=='physical':
-                from .equipment_inspector import _identity
-                from .projects import digest
                 telescope = self.observe.telescope
                 with telescope.lock:
-                    instrument = telescope._record(programme['profile'])
-                    if digest(_identity(instrument))!=programme['instrument']:
+                    if not self.physical_instrument_matches(programme):
                         raise wish.Changed('The physical telescope profile changed. Review Equipment.')
                 weather = self.environment.cached(site)
                 if environmental and [weather['revision'], weather['forecast_state']] != programme['forecasts']:
                     raise EnvironmentChanged('The site forecast changed or is no longer fresh. Reassess the programme.')
 
-    def physical_evidence_fault(self, run):
+    def physical_instrument_matches(self, programme):
+        """Compare the current in-memory equipment context under telescope.lock."""
+        from .equipment_inspector import _identity
+        from .projects import digest
+
+        telescope = self.observe.telescope
+        context = telescope._context.saved
+        if any(context[key] != value for key, value in programme['mode'].items()):
+            return False
+        try:
+            instrument = telescope._record(programme['profile'])
+        except ValueError:
+            return False
+        return digest(_identity(instrument)) == programme['instrument']
+
+    def physical_projects(self, run):
+        basis = run.get('approved_basis') or {}
+        return [key for key, row in basis.get('projects', {}).items() if row[4]=='physical']
+
+    def physical_evidence_fault(self, run, *, for_display=False):
         records = run['records']
         if run['kind']!='physical':
             return None, records
         ambiguous = next((r for r in records if r['outcome'] in
                           ('interrupted', 'unverified physical evidence')), None)
         basis = run.get('approved_basis') or {}
-        projects = [key for key, row in basis.get('projects', {}).items() if row[4]=='physical']
+        projects = self.physical_projects(run)
         reason = None
         if projects:
             wishes = {row['id']:(row['project'], row['goal'])
@@ -290,6 +442,9 @@ class Magic:
             try:
                 withdrawn, receipts = self.projects.physical_evidence(projects, credited)
             except (OSError, ValueError, sqlite3.Error):
+                if for_display:
+                    records = [dict(row, accepted_seconds=None) if row.get('session') in credited else row
+                               for row in records]
                 return 'Physical project evidence could not be read. Review it before authorizing another programme.', records
             invalid = {session for session, identity in credited.items() if receipts.get(session)!=identity}
             if invalid:
@@ -300,6 +455,63 @@ class Magic:
         if ambiguous and not reason:
             reason = ambiguous.get('reason') or 'Unconfirmed physical acquisition. Inspect retained session evidence.'
         return reason, records
+
+    def physical_visit_admission(self, pending, binding_plan, start, end, exposure):
+        """Read current project and environment evidence, then bind the dispatch to this run."""
+        active = self.run
+
+        def current():
+            now = clock()
+            return (not self.publishing and not self.closing and not self.force_exit
+                    and self.run is active and start <= now and now + timedelta(seconds=exposure) <= end)
+
+        if (not current() or not active or active['kind'] != 'physical'
+                or active['state'] != 'running' or active['authorization'] != 'active'
+                or active['intent'] or active['current'] != pending or active['binding_plan'] != binding_plan):
+            return None
+        sources = [self.settings.evidence_revision]
+        if self.physical_projects(active):
+            sources.append(self.projects.evidence_revision)
+        snapshot = EvidenceRevision.snapshot(sources)
+        if snapshot is None:
+            return None
+        try:
+            self.check_authority(active)
+        except (OSError, ValueError):
+            return None
+        reason, _ = self.physical_evidence_fault(active)
+        if reason or not current():
+            return None
+
+        def admit(commit):
+            # Callers hold telescope.lock through command commitment. Keep
+            # the ownership, equipment and publication checks local here.
+            if not self.physical_instrument_matches(active['programme']):
+                return False
+
+            def commit_current():
+                if not current():
+                    return False
+                commit()
+                return True
+
+            programme = active['programme']
+            # The nested locks order the first possible write against the
+            # run, durable evidence publications and forecast cache. Check
+            # time after acquiring these locks. The acknowledgement remains
+            # outside them.
+            with self.pointing_publication:
+                return EvidenceRevision.admit(snapshot, lambda: self.environment.admit_forecast(
+                    programme['site_binding'], programme['forecasts'], commit_current))
+
+        return admit
+
+    def physical_visit_allowed(self, pending, binding_plan, start, end, exposure):
+        admission = self.physical_visit_admission(pending, binding_plan, start, end, exposure)
+        if admission is None:
+            return False
+        with self.observe.telescope.lock:
+            return admission(lambda: None)
 
     def guard_physical_evidence(self, error=None):
         if self.run['kind']!='physical':
@@ -326,8 +538,11 @@ class Magic:
             group = groups.setdefault(row['project'], dict(project=row['project'],version=row['objective_version'],
                                                             generation=row['objective_generation'], rows=[]))
             capture = {k:row['capture'][k] for k in ('filter','seconds')}
-            group['rows'].append(dict(goal=row['goal'],visit=dict(id=row['id'], target_id=row['target'],
-              duration_minutes=row['budget_seconds']//60, notes='', assignment=None, capture=capture)))
+            visit = dict(id=row['id'], target_id=row['target'], duration_minutes=row['budget_seconds']//60,
+                         notes='', assignment=None, capture=capture)
+            if 'integration_budget_seconds' in row:
+                visit.update(wall_budget=True,integration_goal_seconds=row['integration_budget_seconds'])
+            group['rows'].append(dict(goal=row['goal'],visit=visit))
         if groups:
             self.projects.mutate('bind-programme',run.get('binding_request',run['id']),
                                  dict(plan=run['binding_plan'],mode='physical' if run['kind']=='physical' else 'simulator',
@@ -358,7 +573,7 @@ class Magic:
         physical = run['kind']=='physical'
         record = dict(session=active['session'], objective=row['objective'] if row else None,
                       name=row['name'] if row else run['programme']['dataset'],
-                      outcome='interrupted', accepted=0, accepted_seconds=0, replay_seconds=0,
+                      outcome='interrupted', accepted=None, rejected=None, accepted_seconds=0, replay_seconds=0,
                       source='Live Observatory' if physical else 'Holodeck' if row else 'Recorded Sky',
                       visit=row['id'] if row else None, night=row.get('night') if row else None)
         try:
@@ -378,40 +593,72 @@ class Magic:
                     or not physical and (type(stats['integration_seconds']) not in (int,float)
                                          or not 0<=stats['integration_seconds']<=86400)):
                 raise ValueError('Unverified finalized receipt.')
+            rejected = stats.get('rejected')
+            counts = dict(accepted=stats['accepted'],
+                          rejected=rejected if type(rejected) is int and rejected>=0 else None)
             if row:
                 expected = dict(plan=run['binding_plan'], entry=row['id'], field=row['centre'],revision=None,
                                 session=active['session'], mode='physical' if physical else 'simulator', filter=row['capture']['filter'],
                                 seconds=row['capture']['seconds'])
                 credit = stats['integration_seconds']
-                if physical and stats['accepted']==0 and report['source']=='alpaca' and report.get('plan_visit')==expected:
-                    self.update(records=[*run['records'], dict(record, outcome='no accepted exposures')],cursor=run['cursor']+1,current=None)
-                    return
                 if physical:
+                    if report.get('source')=='alpaca' and report.get('plan_visit')==expected:
+                        # The finalized image has its own frame counts and
+                        # nominal exposure time, independent of project credit.
+                        record.update(counts)
+                        nominal = stats.get('nominal_integration_seconds')
+                        if type(nominal) in (int,float) and 0<=nominal<=stats['accepted']*expected['seconds']:
+                            record['nominal_image_seconds'] = nominal
+                        if stats['accepted']==0:
+                            self.update(records=[*run['records'],dict(record,outcome='no accepted exposures')],
+                                        cursor=run['cursor']+1,current=None)
+                            return
                     from .physical_visit import accepted_exposures
                     try:
-                        credit, _ = accepted_exposures(folder, report, expected)
-                    except (OSError, ValueError, KeyError, TypeError):
-                        record.update(outcome='unverified physical evidence', accepted=stats['accepted'],
-                                      rejected=stats.get('rejected',0),
+                        if row['project'] and report.get('plan_visit')==expected:
+                            # Index finalized evidence even when the original
+                            # cannot establish measured timing. The decision
+                            # below still requires a verified receipt.
+                            self.projects.index(active['session'])
+                        credit, evidence, exposures = accepted_exposures(folder, report, expected)
+                        from .projects import digest
+                        signature = digest([sha256(data).hexdigest(), evidence])
+                        if not row['project']:
+                            if not self.projects.claim_unlinked_physical(active['session'], signature, exposures):
+                                record.update(outcome='unverified physical evidence',
+                                              reason='Could not claim physical exposure samples and shutter intervals. Review the retained evidence.')
+                                self.update(records=[*run['records'],record],cursor=run['cursor']+1,current=None)
+                                return
+                    except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
+                        record.update(outcome='unverified physical evidence',
                                       reason='Originals retained. Verified device timing, filter and field evidence are required for credit.')
                         self.update(records=[*run['records'],record],cursor=run['cursor']+1,current=None)
                         return
                 elif (report['source']!='synthetic_fixture' or report.get('plan_visit')!=expected or
                         credit!=stats['accepted']*row['capture']['seconds']):
                     raise ValueError('Mismatched synthetic visit evidence.')
+                else:
+                    record.update(counts)
                 if row['project']:
-                    self.projects.index(active['session'])
+                    if not physical:
+                        self.projects.index(active['session'])
                     with self.projects.db() as db:
-                        session = db.execute('SELECT status FROM project_sessions WHERE id=? AND project=? AND goal=?',
+                        session = db.execute('SELECT status,credit,document,digest FROM project_sessions WHERE id=? AND project=? AND goal=?',
                                              (active['session'],row['project'],row['goal'])).fetchone() if db else None
-                    if not session or session['status']!='final':
-                        raise ValueError('Project evidence needs review.')
+                    if (not session or session['status']!='final' or session['credit'] != credit
+                            or physical and session['digest'] != signature):
+                        details = json.loads(session['document'] or '{}') if session else {}
+                        record.update(outcome='unverified physical evidence' if physical else 'interrupted',
+                                      reason=details.get('review_reason', 'Project evidence needs review.'))
+                        self.update(records=[*run['records'],record],cursor=run['cursor']+1,current=None)
+                        return
                 record['accepted_seconds']=credit
             else:
                 if report['source']!='recorded':
                     raise ValueError('Replay provenance mismatch.')
                 record['replay_seconds']=stats['integration_seconds']
-            record.update(outcome=report['outcome'],accepted=stats['accepted'],rejected=stats.get('rejected',0))
+                record.update(counts)
+            record['outcome'] = report['outcome']
         except (OSError, ValueError, TypeError, KeyError, sqlite3.Error):
             pass  # Unknown or failed products earn zero goal credit; originals belong to Observe.
         self.update(records=[*run['records'],record],cursor=run['cursor']+1,current=None)
@@ -472,17 +719,30 @@ class Magic:
                        'held':'Held for observer review.',
                     }[result])
 
+    def finish_attended_review(self, result):
+        # A schedule review has no Observe lease. Its lifecycle must be
+        # independent of any manually owned acquisition.
+        reasons = {
+            'paused': 'Attended review paused. Manual Observe is unaffected.',
+            'stopped': 'Attended review stopped. Manual Observe is unaffected.',
+            'completed': 'All attended review windows elapsed. Check Observe for equipment status.',
+            'held': self.run.get('detail') or 'Attended programme held for observer review.',
+        }
+        self.update(state=result, intent=None, cleanup=None, detail=None,
+                    authorization=self.run['authorization'] if result == 'paused' else 'revoked',
+                    reason=reasons[result])
+
     def attended(self, run):
         self.check_authority(run)
         programme=run['programme']
-        current=clock()
-        visits=programme['visits']
-        cursor=next((i for i,v in enumerate(visits) if instant(v['end'])>current),len(visits))
-        if cursor==len(visits):
-            self.update(intent='completed',cursor=cursor,reason='All attended observing windows elapsed.')
+        review = attended_review(run, clock())
+        cursor = review['elapsed']
+        reason = attended_status(run, review)
+        if cursor == len(programme['visits']):
+            self.update(intent='completed', cursor=cursor, reason=reason)
             return None
-        if cursor!=run['cursor']:
-            self.update(cursor=cursor,reason='Review the current visit in attended Observe.')
+        if cursor != run['cursor'] or reason != run['reason']:
+            self.update(cursor=cursor, reason=reason)
         site = next((s for s in self.settings.read()[0]['sites'] if site_binding(s)==programme['site_binding']),None)
         if site and self.state['weather'].get(site['id'])==site_binding(site) and monotonic()>=self.next_forecast:
             self.next_forecast=monotonic()+120
@@ -524,12 +784,15 @@ class Magic:
         run=self.run
         if not run or run['state'] not in ACTIVE:
             return None
+        if run['kind']=='attended':
+            if run['intent']:
+                self.finish_attended_review(run['intent'])
+                return None
+            return self.attended(run)
         info,busy=self.small_observe()
         if run['intent']:
             self.finish_intent(info,busy)
             return None
-        if run['kind']=='attended':
-            return self.attended(run)
         if run['kind']=='physical':
             binding=run['programme']['site_binding']
             site=next((s for s in self.settings.read()[0]['sites'] if site_binding(s)==binding),None)
@@ -632,8 +895,15 @@ class Magic:
         # separate stop, and a fractional leftover never grants project credit
         # beyond the observer's authorised objective.
         wall=(end-at).total_seconds()
+        sub=row['capture']['seconds']
         minutes=min(row['budget_seconds']//60, remaining//60, ceil(wall/60))
-        if not minutes or wall<row['capture']['seconds']:
+        if physical and 'integration_budget_seconds' in row:
+            from .acquisition_budget import integration_capacity
+            count=min(row['integration_budget_seconds'],remaining,
+                      integration_capacity(wall,sub,deferred=row['seconds'] is None))//sub
+        else:
+            count=min(minutes*60,int(wall))//sub
+        if not count:
             self.skip(row,'No complete exposure fits the remaining visit or whole-minute objective.')
             return None
         self.drive('target',target_id=row['target'])
@@ -642,19 +912,16 @@ class Magic:
         if physical:
             from .physical_visit import PhysicalVisit
             seconds = row['capture']['seconds']
+            binding_plan = run['binding_plan']
 
             def check_window(exposure):
-                try:
-                    self.check_authority(run)
-                except EnvironmentChanged:
-                    return False
-                reason, _ = self.physical_evidence_fault(run)
-                if reason:
-                    return False
-                return start <= clock() and clock()+timedelta(seconds=exposure)<=end
+                return self.physical_visit_allowed(pending, binding_plan, start, end, exposure)
 
-            evidence = PhysicalVisit(run['binding_plan'], row, pending['session'], check_window)
-            count = min(minutes*60, int(wall)) // seconds
+            def prepare_pointing(exposure):
+                return self.physical_visit_admission(pending, binding_plan, start, end, exposure)
+
+            evidence = PhysicalVisit(binding_plan, row, pending['session'], check_window,
+                                     prepare_pointing=prepare_pointing)
             self.drive('field_image',session=pending['session'],physical_visit=evidence,
                        setup_confirmed=True, seconds=seconds, count=count, autofocus=row['capture']['focus'])
         else:
@@ -679,10 +946,7 @@ class Magic:
         with self.lock:
             run=self.run
             if run and run['kind']=='attended' and run['state']=='waiting':
-                self.update(weather_state=forecast['forecast_state'],forecast_revision=forecast['revision'],
-                    reason=('Forecast updated · reassess the programme before acting.'
-                            if forecast['revision']!=run['programme']['forecasts'][0]
-                            else 'Forecast checked. Physical conditions require attended review.'))
+                self.update(weather_state=forecast['forecast_state'],forecast_revision=forecast['revision'])
 
     def loop(self):
         while not self.force_exit:

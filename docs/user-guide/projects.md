@@ -1,6 +1,6 @@
 # Photographic Projects
 
-[Knowledge Base](../index.md) · Alpha.4 guide
+[Knowledge Base](../index.md) · Alpha.4 workflow with unreleased development additions identified below
 
 ## What and why
 
@@ -21,3 +21,13 @@ A project keeps a photographic objective and its pinned composition available ac
 ## What this makes possible
 
 Separate panel and filter goals make a multi-night intention easier to resume. Holodeck progress is simulated and kept separate from physical evidence. Eligible, explicitly linked and finalized Holodeck receipts contribute simulated goal progress. Physical credit requires separately verified original exposure timing, filter and field evidence. Scheduled wall time and accepted exposure time are distinct from finalized project credit. Historical physical imports add zero goal credit. Physical project acquisition and credit remain unqualified.
+
+### Physical integration in manual planning
+
+**Unreleased development build.** The nominal project estimate and its reviewed planning handoff were added after Alpha.4.
+
+Projects shows nominal accepted integration alongside device-verified integration. Nominal time uses the requested durations of unique accepted originals from a finalized visit with matching field, panel and filter evidence. In **Continue project**, choose **Use nominal estimate** to prefill a request for the remaining time, or leave the objective out of this plan when nominal time meets it. Review the whole-minute request and add the selected visits before using SMART.
+
+Projects can report eligible nominal progress from a finalized visit even when MAGIC holds for missing timing. Use **Refresh progress** to recheck retained evidence. The server checks the receipts for every goal that used an estimate, including goals left out. If it finds a changed balance during a save or a retry, reopen **Continue project** and review the current estimate. If it cannot finish checking the receipts, retry with the observation storage available or review a request using the verified balance. Any visits already saved stay in the plan. Review them in Mission Control before adding more.
+
+MAGIC and automatic continuation still require verified evidence. Missing device exposure duration or start time supplies zero verified project credit. Previously saved visits without sufficient retained attribution evidence may have no nominal project progress. Observe and Sessions & Images show nominal time for identifiable accepted Camera 0 originals in the session, including sessions without a project.

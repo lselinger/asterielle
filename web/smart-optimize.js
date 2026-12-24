@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A pure Plan Check operation. It neither writes storage nor controls hardware.
 import {intersectIntervals, reviewAcquisitionWindow, scheduleConflicts, scheduleGaps,
-        validateSchedule, continuousIntervals as union, scheduleIntervals as intervals} from '/planner-model.js';
+        validateSchedule, visitGoalSeconds, continuousIntervals as union, scheduleIntervals as intervals} from '/planner-model.js';
 import {coversOpportunity} from '/celestial-trajectory.js';
+import {acquisitionCadence, acquisitionCapacity, acquisitionWall} from '/acquisition-budget.js';
 import {MIN_BLOCK, solveIntervals} from '/smart-intervals.js';
 
 const utc = t => new Date(t).toISOString();
@@ -101,7 +102,12 @@ function prepare(input) {
       requireInput(row?.id===target,'wrong_identity');
       byTarget.set(target,science(row,window,darkness,weather?.intervals));
     }
-    const data=byTarget.get(target), goal=item.duration_minutes*MIN_BLOCK;
+    const data=byTarget.get(target), requested=item.duration_minutes*MIN_BLOCK;
+    const cadence=acquisitionCadence(item.wall_budget?'live':input.mode,item.capture?.seconds);
+    const integrationGoal=visitGoalSeconds(item)*1000;
+    const goal=item.wall_budget ? requested : acquisitionWall(integrationGoal,cadence);
+    const minimum=Math.max(MIN_BLOCK,acquisitionWall(1,cadence));
+    const capacity=wall=>acquisitionCapacity(wall,cadence);
     const previous=blocks.has(id) ? range(blocks.get(id)) : null;
     const request=Math.max(goal,previous ? previous[1]-previous[0] : 0);
     if (previous && contains([window],...previous) && !contains(data.available,...previous)) {
@@ -117,7 +123,7 @@ function prepare(input) {
       }
     }
     const windows=fixed.has(id) ? [previous] : intersectIntervals(data.available,free);
-    return {...data,id,target,centre,goal,request,previous,fixed:fixed.has(id),windows};
+    return {...data,id,target,centre,goal,integrationGoal,minimum,capacity,cadence,request,previous,fixed:fixed.has(id),windows};
   });
   const lockedErrors=issues.filter(e=>e.entries.every(id=>fixed.has(id)));
   return {draft,plan,jobs,window,darkness,issues,lockedErrors,blocks,weather};
@@ -144,9 +150,9 @@ function summary(jobs, draft, valid) {
   for (const j of jobs) {
     const [a,z]=byId.get(j.id)??[0,0];
     raw+=z-a;
-    requested+=j.goal;
-    credit+=Math.min(z-a,j.goal);
-    if (z-a>=j.goal) covered++;
+    requested+=j.integrationGoal;
+    credit+=Math.min(j.capacity(z-a),j.integrationGoal);
+    if (j.integrationGoal>0 && j.capacity(z-a)>=j.integrationGoal) covered++;
   }
   return {valid,blocks:draft.blocks.length,goal_ms:requested,sum_block_ms:raw,
     occupied_ms:valid?raw:null,goal_coverage_ceiling_ms:valid?credit:null,
@@ -183,7 +189,7 @@ function describeGaps(problem, draft) {
 
 function explain(job, block, allocations) {
   const allocated=block ? range(block)[1]-range(block)[0] : 0;
-  const short=Math.max(0,job.goal-allocated);
+  const short=Math.max(0,job.integrationGoal-job.capacity(allocated));
   const longest=Math.max(0,...job.windows.map(([a,b])=>b-a));
   const reasons=[];
   if (short) {
@@ -197,7 +203,7 @@ function explain(job, block, allocations) {
   // A counterfactual, never a second schedule: name what would have to
   // move to give this entry more time. Exclude all fixed reservations.
   let tradeoff=null;
-  if (short && !job.fixed && longest>=MIN_BLOCK && longest>allocated) {
+  if (short && !job.fixed && longest>=job.minimum && longest>allocated) {
     const duration=Math.min(job.goal,longest);
     const [start]=job.windows.find(([a,b])=>b-a>=duration);
     const end=start+duration;
@@ -208,7 +214,7 @@ function explain(job, block, allocations) {
   }
   return {entry_id:job.id,target_id:job.target,centre:job.centre,fixed:job.fixed,
     clearance:job.clearance,opportunity_ms:length(job.available),losses:job.losses,
-    longest_after_locks_ms:longest,goal_ms:job.goal,allocated_ms:allocated,
+    longest_after_locks_ms:longest,goal_ms:job.goal,allocated_ms:allocated,cadence:job.cadence,
     shortfall_ms:short,reasons,tradeoff,previous:job.previous?.map(utc)??null,
     proposed:block?range(block).map(utc):null,
     alternatives:!short ? [] : job.fixed ? ['review_reservation'] :
@@ -234,7 +240,7 @@ function calculate(problem) {
   const changed=entries.filter(e=>!same(e.previous,e.proposed)).map(e=>e.entry_id);
   const complete=after.goals_covered_by_wall_time===jobs.length;
   const capacity=length(union(jobs.flatMap(j=>j.available)));
-  const shortage=Math.max(0,before.goal_ms-capacity);
+  const shortage=Math.max(0,jobs.reduce((sum,j)=>sum+j.goal,0)-capacity);
   const proof=complete || solution.pruned===0;
   const impossible=shortage>0 || proof || entries.some(e=>e.longest_after_locks_ms<e.goal_ms);
   const recovered=intersectIntervals(scheduleGaps(draft),proposed.blocks.map(range));
@@ -246,10 +252,10 @@ function calculate(problem) {
     usable_unallocated_ms:length(gaps.filter(g=>g.eligible.length).map(range)),
     previously_idle_now_allocated_ms:length(recovered),
     capacity_shortfall_ms:shortage,
-    goal_assessment:complete?'covered_before_overheads':impossible?'infeasible':'not_proven',
+    goal_assessment:complete?'covered_at_estimated_cadence':impossible?'infeasible':'not_proven',
     search:{expanded:solution.expanded,pruned:solution.pruned,refinements:solution.refinements??0,coverage_counts_proven:proof,
       secondary_objectives:'best_found',target_changes:-solution.metrics[5]},
-    unmodelled:['acquisition_overhead','slew_and_settle',...(problem.weather?[]:['weather']),'rejection','equipment_readiness'],
+    unmodelled:['slew_and_settle',...(problem.weather?[]:['weather']),'rejection','equipment_readiness'],
     proposal:status==='feasible_proposal'?proposed:null};
 }
 
@@ -259,10 +265,10 @@ function calculate(problem) {
 function token(input, applied=false) {
   const plan=input.plan;
   const scope=applied ? [plan.id,plan.site_id,plan.schedule,
-    plan.items.map(({id,target_id,duration_minutes,assignment,capture})=>[id,target_id,duration_minutes,assignment,capture])]
+    plan.items.map(({id,target_id,duration_minutes,assignment,capture,wall_budget,integration_goal_seconds})=>[id,target_id,duration_minutes,assignment,capture,wall_budget,integration_goal_seconds])]
     : [input.revision,plan];
   return JSON.stringify([scope,input.draftVersion,input.windowRevision,input.draft,
-    input.context,input.inputs,input.fixedEntryIds,input.weather,input.projection.inputs,
+    input.context,input.inputs,input.mode,input.fixedEntryIds,input.weather,input.projection.inputs,
     input.projection.darknessIntervals,[...input.projection.results]]);
 }
 function current(input,expected,applied=false) {

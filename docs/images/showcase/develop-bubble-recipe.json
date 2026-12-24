@@ -1,0 +1,59 @@
+{
+  "algorithm": "photon-finish-3",
+  "parameters": {
+    "background": 0.0,
+    "contrast": 1.0,
+    "warmth": 0.0,
+    "saturation": 1.05,
+    "highlights": 0.2,
+    "denoise": 0.2,
+    "stars": 1.0,
+    "clean_edges": true,
+    "look": "adaptive",
+    "gradient": 0.72,
+    "palette": "natural",
+    "palette_balance": 0.0
+  },
+  "source": "recorded",
+  "source_fits_sha256": "9e7bc013f679c1285e3ae653237a6a5e69a2080452a02a554f483850dec342fd",
+  "accepted_exposures": 120,
+  "accepted_seconds": 3600.0,
+  "pixel_bounds_xyxy": [
+    67,
+    119,
+    2093,
+    3721
+  ],
+  "enhancement": {
+    "sky_tilt": "no-repeatable-tilt",
+    "tilt_adu_xy": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        0.0,
+        0.0,
+        0.0
+      ]
+    ],
+    "floor_adu": [
+      1174.374755859375,
+      1148.90771484375,
+      1146.72119140625
+    ],
+    "corrected_floor_adu": [
+      1174.374755859375,
+      1148.90771484375,
+      1146.72119140625
+    ],
+    "white_adu": 517.0878295898438,
+    "corrected_white_adu": 517.0878295898438,
+    "display_noise_adu": 1.6035683155059814,
+    "native_green_noise_adu": 1.5919866091685293,
+    "denoise": "bounded-local-luminance-and-chroma",
+    "applied_gradient": 0.0
+  },
+  "generative_ai": false
+}

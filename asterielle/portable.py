@@ -144,6 +144,8 @@ def main():
     action.add_argument('--preserve-catalogue-centres',type=Path,metavar='PREVIOUS_RELEASE',
                         help='Retain exact affected coordinates from an installed previous release and exit')
     action.add_argument('--check', action='store_true', help='Check the bundle and profile without starting Asterielle')
+    action.add_argument('--check-pointing', action='store_true',
+                        help='Check offline pointing support without starting Asterielle')
     action.add_argument('--print-service', action='store_true',
                         help='Print an optional systemd user unit without installing or starting it')
     parser.add_argument('--config-dir', '--data-dir', type=Path, help='Use an explicit persistent profile directory')
@@ -159,6 +161,8 @@ def main():
     try:
         release = manifest(ROOT)
         config = preflight(ROOT, release, args)
+        if release.get('pointing_support', {}).get('index_delivery') == 'observer-supplied':
+            os.environ.setdefault('ASTERIELLE_POINTING_INDEX', str(config.absolute() / 'pointing-index'))
         version = release.get('version') or release['release']
         if args.preserve_catalogue_centres is not None:
             if remaining:
@@ -168,6 +172,13 @@ def main():
             edition, count = preserve(config, args.preserve_catalogue_centres)
             print(f'Preserved {count} of {len(affected_ids())} affected centres from {edition}. '
                   'Other centres were absent from that edition. Keep the previous release for rollback.')
+            return 0
+        if args.check_pointing:
+            if remaining:
+                raise ValueError('Offline pointing preflight takes no server arguments')
+            from .blind_astrometry import probe
+            probe()
+            print('Offline pointing ready · pinned engine and indexes verified')
             return 0
         if args.check:
             print(f"Asterielle {version} · offline preflight passed · profile {config}")

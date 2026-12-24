@@ -1,0 +1,32 @@
+name: Bug report
+description: Report a reproducible problem in an existing workflow.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove credentials, precise location and private logs before sharing.
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include mode, sequence and any error message.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Asterielle version or commit, Linux architecture, browser, device and driver versions where relevant.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Additional evidence
+      description: Sanitized screenshots or logs, with simulation, replay or physical operation identified.

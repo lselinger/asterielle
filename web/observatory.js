@@ -4,7 +4,7 @@ import {pulseRows} from '/pulse-telemetry.js';
 import {cameraLabel} from '/observatory-preferences.js';
 import {identifiedModel,paintModelArt} from '/model-artwork.js';
 import {instrumentIcon} from '/instrument.js';
-import {STORAGE_KEY,migrateState,validateLibraryManifest} from '/planner-model.js';
+import {STORAGE_KEY,migrateState,validateLibraryManifest,formatDuration,visitGoalSeconds} from '/planner-model.js';
 import {sampleAge} from '/sample-age.js';
 const $=id=>document.getElementById(id),put=(id,value)=>{if($(id).textContent!==value)$(id).textContent=value;};
 const systems={0:'Unknown/custom',1:'Topocentric (of date)',2:'J2000',3:'J2050',4:'B1950 (FK4)'};
@@ -28,7 +28,7 @@ async function plannerSummary(){
     const raw=localStorage.getItem(STORAGE_KEY);if(!raw){put('plan-summary','Start your first observing plan');put('plan-detail',`${manifest.total.toLocaleString()} objects · offline catalogue`);return;}
     const state=migrateState(JSON.parse(raw),manifest),plan=state.plans.find(p=>p.id===state.selected_plan_id);
     put('plan-summary',plan?.name||'Choose an observing plan');
-    put('plan-detail',plan?`${plan.items.length} targets · ${plan.items.reduce((n,t)=>n+t.duration_minutes,0)} planned minutes`:`${state.plans.length} saved plans · ${state.favourites.length} favourites`);
+    put('plan-detail',plan?`${plan.items.length} targets · ${formatDuration(plan.items.reduce((n,t)=>n+visitGoalSeconds(t),0))} integration planned`:`${state.plans.length} saved plans · ${state.favourites.length} favourites`);
   }catch{put('plan-summary','Your Night Planner');put('plan-detail','Open Planner to review or recover your saved workspace.');}
 }
 window.addEventListener('storage',e=>{if(e.key===STORAGE_KEY)plannerSummary();});window.addEventListener('focus',plannerSummary);plannerSummary();

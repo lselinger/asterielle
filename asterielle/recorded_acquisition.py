@@ -31,6 +31,7 @@ class Exposure:
     requested_seconds: float | None = None
     commanded_at: str | None = None
     verified_field: dict | None = None
+    filter_error: str | None = None
 
 
 def exposure_at(path):

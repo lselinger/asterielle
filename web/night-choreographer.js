@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {formatDuration,newId,withPlanWrite} from '/planner-model.js';
 import {readWishes,wishApi,wishRequest} from '/wish.js';
+import {acquisitionCadenceLabel} from '/acquisition-budget.js';
 import {compareProgrammes,PROGRAMME_VERSION} from '/night-programme.js';
 
 const KEY='asterielle.night-programme.v1';
@@ -97,7 +98,32 @@ export function installChoreographer({context,csrf,handoff}) {
   const status=$('choreo-status'), choices=$('choreo-wishes'), form=$('choreo-form');
   const evenings=[...form.querySelectorAll('[data-choreo-night]')];
   const estimates=[...form.querySelectorAll('[data-choreo-estimate]')];
-  let proposal, controller, busy=false, loaded=false;
+  const windowFields=['choreo-date','choreo-start','choreo-end','choreo-late'];
+  let proposal, controller, busy=false, loaded=false, windowOverride=false, inheritedRevision;
+  function windowRevision({site,planId,planWindow}){
+    const {simulated_at,...siteIdentity}=site||{};
+    return JSON.stringify([planId,siteIdentity,planWindow]);
+  }
+  function showWindow({date,time,end_time,end_next_day}){
+    $('choreo-date').value=date;
+    $('choreo-start').value=time;
+    $('choreo-end').value=end_time;
+    $('choreo-late').checked=end_next_day;
+  }
+  function syncWindow(current){
+    const revision=windowRevision(current);
+    if(revision===inheritedRevision)return;
+    const changed=inheritedRevision!==undefined;
+    inheritedRevision=revision;
+    clearProposal();
+    if(!windowOverride&&current.planWindow?.date){
+      showWindow(current.planWindow);
+      if(!changed)for(const option of evenings)option.checked=option.dataset.choreoNight==='0';
+    }
+    if(changed)say(windowOverride
+      ? 'Mission Control changed. Your chosen availability is retained. Review it before proposing again.'
+      : 'Mission Control changed. Availability refreshed. Propose the programme again.');
+  }
   function report(error){status.textContent=error.name==='TimeoutError'?'Local assessment timed out. Try fewer wishes or evenings.':error.message;}
   const say=text=>{status.textContent=text;};
   const localTime=zone=>{
@@ -130,9 +156,8 @@ export function installChoreographer({context,csrf,handoff}) {
   }
   function loadInputs(input) {
     const {request}=input;
-    for(const [id,value] of [['date',request.window.date],['start',request.window.time],['end',request.window.end_time]])
-      $('choreo-'+id).value=value;
-    $('choreo-late').checked=request.window.end_next_day;
+    windowOverride=true;
+    showWindow(request.window);
     $('choreo-moon').checked=request.moon;
     $('choreo-strict').checked=request.policy==='strict';
     for(const option of evenings)option.checked=input.selectedNights.includes(Number(option.dataset.choreoNight));
@@ -201,13 +226,14 @@ export function installChoreographer({context,csrf,handoff}) {
             (visit.composition_revision?' · Composition R'+visit.composition_revision:'')+project,'small'));
           const reasons=[visit.scarce?'Scarce opportunity':null,visit.weather==='favourable'?'Favourable forecast':'Weather unconfirmed',
             visit.clearance==='unknown'?'Clearance unverified':null,overhead?'Transition estimate '+formatDuration(overhead/1000):null,
+            visit.cadence?acquisitionCadenceLabel(visit.cadence):null,
             visit.deferred_settings.length?'Settings to review before execution readiness':null].filter(Boolean);
           item.append(node('p',reasons.join(' · '),'small'));
           const limits=node('details');
           limits.append(node('summary','Timing and completion criteria'),node('p',
             'Eligible start '+stamp(visit.earliest_start_utc)+' through '+stamp(visit.latest_start_utc)+
             ' at this duration. Estimated preparation starts '+stamp(visit.preparation_start_utc)+'.','small'));
-          if(visit.integration_ceiling_seconds!==null)limits.append(node('p','Integration ceiling before delays or rejections '+
+          if(visit.integration_ceiling_seconds!==null)limits.append(node('p','Estimated integration ceiling '+
             formatDuration(visit.integration_ceiling_seconds)+'. Expected accepted integration is unknown.','small'));
           limits.append(node('p',visit.completion,'small'));item.append(limits);list.append(item);
         }
@@ -235,11 +261,16 @@ export function installChoreographer({context,csrf,handoff}) {
     goalsPanel.append(node('summary','Remaining objectives'));
     for(const row of programme.objectives){
       const remainder=row.remaining_seconds===null?'Remaining time unavailable':formatDuration(row.remaining_seconds)+' remaining';
-      const credit=row.accepted_seconds===null?'':(' · '+formatDuration(row.accepted_seconds)+' finalized Holodeck credit');
-      const reason=!row.remaining_seconds?'':row.remaining_seconds<60?' · Below the whole-minute allocation minimum':
+      const credit=row.accepted_seconds===null?'':(' · '+formatDuration(row.accepted_seconds)+
+        (programme.mode==='simulator'?' finalized Holodeck credit':' device-verified integration'));
+      const nominal=Number.isFinite(row.nominal_accepted_seconds)?
+        ' · '+formatDuration(row.nominal_accepted_seconds)+' nominal accepted · '+
+        formatDuration(row.nominal_remaining_seconds)+' nominal remaining for manual planning':'';
+
+      const reason=!row.remaining_seconds?'':row.remaining_seconds<60&&programme.mode==='simulator'?' · Below the whole-minute allocation minimum':
         !row.eligible_seconds?' · No compatible time in the selected windows':
-        row.proposed_wall_seconds<row.remaining_seconds?' · Some work remains after the proposed allocations':'';
-      goalsPanel.append(node('p',name(row)+' · '+remainder+credit+' · '+formatDuration(row.proposed_wall_seconds)+' proposed wall time'+reason,'small'));
+        (row.proposed_integration_ceiling_seconds??row.proposed_wall_seconds)<row.remaining_seconds?' · Some work remains after the proposed allocations':'';
+      goalsPanel.append(node('p',name(row)+' · '+remainder+credit+nominal+' · '+formatDuration(row.proposed_wall_seconds)+' proposed wall time'+reason,'small'));
     }
     host.append(goalsPanel);
   }
@@ -304,19 +335,19 @@ export function installChoreographer({context,csrf,handoff}) {
     savedHost.append(panel);
   }
 
-  function paintProposal(record,base,previous) {
+  function paintProposal(record,base,previous,revision) {
     draftHost.replaceChildren(node('h3','Proposed observing programme'));
     const stamp=localTime(record.programme.timezone);
     const changes=changesPanel(previous?.programme,record.programme,stamp);
     if(changes)draftHost.append(changes);
     present(record.programme,draftHost);
     const approve=button('Save reviewed programme',withStatus(async()=>{
-      if(JSON.stringify(currentInput())!==JSON.stringify(record.input))
+      if(windowRevision(context())!==revision||JSON.stringify(currentInput())!==JSON.stringify(record.input))
         throw Error('Observer preferences changed. Propose the programme again.');
       if(previous&&Object.values(previous.handoffs).some(h=>!h.complete))
         throw Error('Resume or release the pending handoff before replacing the saved programme.');
       await verify(record,record.programme.nights.flatMap(night=>night.visits));
-      if(JSON.stringify(currentInput())!==JSON.stringify(record.input))
+      if(windowRevision(context())!==revision||JSON.stringify(currentInput())!==JSON.stringify(record.input))
         throw Error('Observer preferences changed during review.');
       await save(record,base);clearProposal();paintSaved();
       say('Reviewed programme saved in this browser. Transfer an evening when ready.');
@@ -328,6 +359,9 @@ export function installChoreographer({context,csrf,handoff}) {
     event.preventDefault();
     if(busy)return;
     try{
+      const current=context();
+      syncWindow(current);
+      const revision=windowRevision(current);
       const input=currentInput(), previous=saved(), base=rawSaved();
       busy=true;$('choreo-assess').disabled=true;clearProposal();
       controller?.abort();const active=controller=new AbortController();
@@ -337,10 +371,10 @@ export function installChoreographer({context,csrf,handoff}) {
       const programme=await allocate([data,input.selectedNights,input.estimates],active.signal);
       const {policy,limits,moon,minimum_altitude,sectors}=input.request;
       programme.constraints={weather_policy:policy,weather_limits:limits,moon_preference:moon,minimum_altitude,sectors};
-      if(JSON.stringify(currentInput())!==JSON.stringify(input)||base!==rawSaved())
+      if(windowRevision(context())!==revision||JSON.stringify(currentInput())!==JSON.stringify(input)||base!==rawSaved())
         throw Error('Wishes, preferences or the saved programme changed during assessment. Propose it again.');
       proposal={version:PROGRAMME_VERSION,id:newId(),input,programme,assessed_at:data.assessed_at,handoffs:{}};
-      paintProposal(proposal,base,previous);paintSaved();
+      paintProposal(proposal,base,previous,revision);paintSaved();
       $('choreo-options').open=false;
       say('Proposal ready. Review the nights and save when satisfied.');
     }catch(error){
@@ -348,14 +382,24 @@ export function installChoreographer({context,csrf,handoff}) {
     }
     finally{busy=false;$('choreo-assess').disabled=!choices.querySelector('input');}
   };
-  form.onchange=()=>{if(proposal){clearProposal();say('Preferences changed. Propose the programme again.');}};
+  form.onchange=event=>{
+    if(windowFields.includes(event.target.id))windowOverride=true;
+    if(proposal){clearProposal();say('Preferences changed. Propose the programme again.');}
+  };
+  $('choreo-use-plan-window').onclick=()=>{
+    const current=context();
+    if(!current.planWindow?.date){say('Choose an observing window in Mission Control first.');return;}
+    windowOverride=false;
+    inheritedRevision=windowRevision(current);
+    showWindow(current.planWindow);
+    clearProposal();
+    say('Using the Mission Control observing window.');
+  };
   document.addEventListener('asterielle:wish-programme',event=>{
     const input=event.detail;
     clearProposal();
-    $('choreo-date').value=input.date;
-    $('choreo-start').value=input.time;
-    $('choreo-end').value=input.end_time;
-    $('choreo-late').checked=input.end_next_day;
+    windowOverride=true;
+    showWindow(input);
     $('choreo-strict').checked=input.strict;
     $('choreo-moon').checked=input.moon;
     for(const option of evenings)option.checked=Number(option.dataset.choreoNight)<input.nights;
@@ -369,11 +413,12 @@ export function installChoreographer({context,csrf,handoff}) {
   new MutationObserver(()=>{
     if(!modal.open)return;
     try{
-      const {site,date}=context();
+      const current=context(), {site}=current;
       $('choreo-site').textContent=site?site.name+' · '+site.timezone:'Choose an observing site in Mission Control.';
       const record=saved();
       if(!loaded&&record)loadInputs(record.input);
-      else {paintWishes();if(!$('choreo-date').value&&date)$('choreo-date').value=date;}
+      else paintWishes();
+      syncWindow(current);
       paintSaved();loaded=true;
     }catch(error){report(error);}
   }).observe(modal,{attributes:true,attributeFilter:['open']});

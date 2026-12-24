@@ -80,6 +80,10 @@ class Changed(RuntimeError):
     pass
 
 
+class PaletteUnavailable(ValueError):
+    pass
+
+
 def request_body(handler):
     size = int(handler.headers.get('Content-Length', '0'))
     if not 0 < size <= MAX_REQUEST or handler.headers.get('Content-Type') != 'application/json':
@@ -135,6 +139,13 @@ def run(handler, request):
         if monotonic()>deadline:
             raise Busy('Finishing reached its processing limit. The original stack is available.')
 
+    def with_palette(prepared):
+        if settings.palette == 'natural' or prepared.palette_mix is not None:
+            return
+        if prepared.palette_availability != 'available':
+            raise PaletteUnavailable('Open a saved LP-filter integration to use artistic palettes.')
+        finishing.prepare_palette(prepared,check)
+
     check()
     row, receipt=saved_session(folder)
     path=folder/'integrated.fits'
@@ -145,7 +156,8 @@ def run(handler, request):
         revision=hashlib.sha256(repr((folder.name,stamp,receipt)).encode()).hexdigest()
         if request['action']=='export' and request['revision']!=revision:
             raise Changed('The saved stack changed. Preview the current stack before exporting.')
-        key=(folder,revision,settings.clean_edges)
+        adaptive=settings.look=='adaptive'
+        key=(folder,revision,settings.clean_edges,settings.look)
         export=request['action']=='export'
         prepared=CACHED[1] if CACHED is not None and CACHED[0]==key else None
         needs_stars=settings.stars != 1. and (prepared is None or prepared.stars is None)
@@ -160,11 +172,13 @@ def run(handler, request):
                 raster=finishing.Raster(hdus,check)
                 if prepared is None:
                     CACHED=None
-                    prepared=finishing.prepare(raster,settings.clean_edges,check)
+                    prepared=finishing.prepare(raster,settings.clean_edges,check,adaptive=adaptive)
                 if needs_stars:
                     prepared.stars=finishing.prepare_stars(raster,prepared,check)
+                with_palette(prepared)
                 rgb=finishing.export(raster,prepared,settings,check) if export else finishing.preview(prepared,settings)
         else:
+            with_palette(prepared)
             rgb=finishing.preview(prepared,settings)
         current=os.stat(path,follow_symlinks=False)
         if identity(current)!=stamp or identity(os.fstat(stream.fileno()))!=stamp or saved_session(folder)[1]!=receipt:
@@ -178,7 +192,7 @@ def run(handler, request):
     if export:
         comment=json.dumps({
             'presentation':'Asterielle photographic derivative',
-            'algorithm':finishing.VERSION, 'session':folder.name, 'source':source,
+            'algorithm':finishing.version(settings), 'session':folder.name, 'source':source,
             'source_revision':revision, 'parameters':asdict(settings),
             'pixel_bounds_xyxy':prepared.box,'min_geometric_overlap_percent':95,
             'estimated_stellar_cores': stars_count,
@@ -187,14 +201,20 @@ def run(handler, request):
                 'strength': finishing.stellar_strength(settings),
                 'estimated_profiles': stars_count,
             },
+            'enhancement': finishing.enhancement_recipe(prepared, settings),
+            **({'palette_processing': prepared.palette_mix.recipe(settings.palette, settings.palette_balance)}
+               if settings.palette != 'natural' else {}),
             'generative_ai': False,
         },sort_keys=True,separators=(',',':'))
     image=finishing.jpeg(rgb,comment)
     check()
     handler.response_headers={
         'X-Asterielle-Finish-Revision':revision,
-        'X-Asterielle-Finish-Algorithm':finishing.VERSION,
+        'X-Asterielle-Finish-Algorithm':finishing.version(settings),
+        'X-Asterielle-Sky-Tilt':prepared.tilt.reason if adaptive else 'classic',
         'X-Asterielle-Stellar-Cores':str(stars_count),
+        'X-Asterielle-Palette-Availability':prepared.palette_availability,
+        'X-Asterielle-Palette-State':prepared.palette_mix.status if settings.palette!='natural' else 'natural',
     }
     if export:
         filename=download_name(folder,folder.name,'photon-finish.jpg')
@@ -227,6 +247,8 @@ def post(handler):
         handler.reply(423,{'error':str(exc)})
     except ImportError:
         handler.reply(503,{'error':'The local photographic finishing runtime is unavailable.'})
+    except PaletteUnavailable as exc:
+        handler.reply(422,{'error':str(exc)})
     except (ValueError,TypeError,OSError,EOFError,IndexError,OverflowError,MemoryError,RecursionError):
         handler.reply(422,{'error':'The stack or its support map cannot be finished. Your original is available.'})
     else:

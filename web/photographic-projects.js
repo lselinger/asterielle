@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {projectContinueReason} from '/observatory-preferences.js';
-import {formatDuration, newId} from '/planner-model.js';
+import {formatDuration, newId, visitGoalSeconds} from '/planner-model.js';
 
 const route = '/api/projects/v1';
 const bands = {lp:'LP', ircut:'IR/CUT'};
@@ -499,16 +499,20 @@ function showBalance(ui, project, show, hooks) {
   const remaining=project.goals.reduce((sum,g)=>sum+g.remaining,0);
   const progress=node('progress');
   progress.max=requested;progress.value=requested-remaining;
-  progress.setAttribute('aria-label',project.mode==='simulator'?'Simulated project goal progress':'Physical project goal progress');
+  progress.setAttribute('aria-label',project.mode==='simulator'?'Simulated project goal progress':'Device-verified project goal progress');
   const pinned=link('Open framing','/framing',projectFraming(project,{field:project.root}));
   const banner=node('p',project.mode==='simulator'?'Holodeck simulation':'Real observatory project · historical imports retain separate evidence','project-mode');
   const metrics=node('p',project.mode==='simulator'?(`${formatDuration(requested-remaining)} of ${formatDuration(requested)} simulated goal work · ${formatDuration(remaining)} left`+
-    (!remaining?' · Simulated time met':'')):`${formatDuration(requested-remaining)} finalized physical integration · ${formatDuration(remaining)} remaining`);
-  const grid=table(['Field','Filter','Goal',project.mode==='simulator'?'Simulated accepted':'Finalized physical','Remaining']);
+    (!remaining?' · Simulated time met':'')):`${formatDuration(requested-remaining)} device-verified integration · ${formatDuration(remaining)} remaining`);
+  const grid=table(['Field','Filter','Goal',project.mode==='simulator'?'Simulated accepted':'Device-verified',
+    'Remaining',...(project.mode==='physical'?['Nominal accepted']:[])]);
   for(const goal of project.goals)
     cells(grid.body,fieldLabel(goal),bands[goal.filter]+' · '+goal.seconds+' s',formatDuration(goal.requested),
       project.mode==='simulator'?formatDuration(goal.simulated)+(historical&&goal.at_close!==null?' · '+formatDuration(goal.at_close)+' when superseded':'')+(goal.surplus?' · '+formatDuration(goal.surplus)+' extra':''):formatDuration(goal.physical||0),
-      goal.remaining?formatDuration(goal.remaining):project.mode==='simulator'?'Simulated time met':'Physical time met');
+      goal.remaining?formatDuration(goal.remaining):project.mode==='simulator'?'Simulated time met':'Verified time met',
+      ...(project.mode==='physical'?[formatDuration(goal.nominal??goal.physical)]:[]));
+  if(project.mode==='physical')metrics.append(node('small',
+    ' · Nominal time uses requested durations of unique, accepted, attributed exposures. It can inform manual planning.'));
   const history=node('details'), historyList=node('ul');
   const defaultView=project.sessions.length?null:node('li','No linked finalized sessions yet.');
   const loadSessions=rows=>{
@@ -593,7 +597,7 @@ function showBalance(ui, project, show, hooks) {
       await projectWrite('archive',{project:project.id,version:project.version,archived:!project.archived});
       await show(project.id);
     })));
-    if(project.mode==='simulator')secondary.append(button('Refresh progress',processing(ui,async()=>{await projectWrite('recover',{project:project.id});await show(project.id);})));
+    secondary.append(button('Refresh progress',processing(ui,async()=>{await projectWrite('recover',{project:project.id});await show(project.id);})));
   }
   if(project.previous_versions){
     const revisions=select(Array.from({length:project.version},(_,i)=>[String(project.version-i),'Goals v'+(project.version-i)]),String(project.viewed_version));
@@ -644,12 +648,17 @@ export async function openProjects({saved,getReference,projectId=null,projectVer
 
 function sameVisit(a,b) {
   return a && a.id===b.id && a.target_id===b.target_id && a.duration_minutes===b.duration_minutes &&
-    a.notes===b.notes && a.assignment===null && a.capture?.filter===b.capture.filter &&
+    a.notes===b.notes && a.wall_budget===b.wall_budget && a.integration_goal_seconds===b.integration_goal_seconds && a.assignment===null && a.capture?.filter===b.capture.filter &&
     a.capture?.seconds===b.capture.seconds && !a.visit_revision;
 }
 
 export async function reviewProjectVisits(projectId, hooks) {
   const ui=dialog('Continue project');
+  ui.modal.classList.add('continue-project-dialog');
+  ui.body.classList.add('continue-project-body');
+  ui.body.tabIndex=0;
+  ui.body.setAttribute('role','region');
+  ui.body.setAttribute('aria-label','Objectives and pending handoffs');
   try{
     const project=await projectWrite('recover',{project:projectId});
     const plan=hooks.plan();
@@ -659,8 +668,10 @@ export async function reviewProjectVisits(projectId, hooks) {
     const {pending}=await getProject({id:projectId,plan:plan.id});
     ui.heading.textContent='Continue '+project.name;
     const validMode=project.mode===hooks.mode()&&!project.archived;
-    const grid=table(['Select','Field and filter','Remaining','Already in this plan','Request tonight']);
+    const grid=table(['Select','Field and filter',project.mode==='physical'?'Verified goal remaining':'Remaining',
+      'Already in this plan','Request tonight']);
     const inputs=[];
+    const nominalReview=new Map();
     const wished=hooks.wish?.rows;
     for(const goal of project.goals.filter(g=>g.remaining&&(!wished||wished.has(g.id)))){
       const matching=plan.items.filter(item=>lookup[item.id]?.project===project.id&&
@@ -668,7 +679,7 @@ export async function reviewProjectVisits(projectId, hooks) {
         item.capture?.filter===goal.filter&&item.capture?.seconds===goal.seconds);
       const isScheduled=item=>plan.schedule?.blocks.some(b=>b.entry_id===item.id);
       const allocated=matching.filter(isScheduled), unscheduled=matching.filter(i=>!isScheduled(i));
-      const sum=rows=>formatDuration(rows.reduce((n,item)=>n+item.duration_minutes*60,0));
+      const sum=rows=>formatDuration(rows.reduce((n,item)=>n+visitGoalSeconds(item),0));
       const label=fieldLabel(goal)+' · '+bands[goal.filter]+' · '+goal.seconds+' s subs';
       const pick=node('input');
       pick.type='checkbox';
@@ -681,6 +692,14 @@ export async function reviewProjectVisits(projectId, hooks) {
       const cell=node('div');
       cell.append(minutes);
       if(goal.remaining<60)cell.append(labelled('Allow whole-minute request above remaining time',excess));
+      if(Number.isFinite(goal.nominal_remaining)&&goal.nominal_remaining<goal.remaining){
+        cell.append(node('small',formatDuration(goal.nominal_remaining)+' remaining on nominal evidence'));
+        cell.append(button(goal.nominal_remaining ? 'Use nominal estimate' : 'Leave out on nominal estimate',()=>{
+          nominalReview.set(goal.id,goal.nominal);
+          pick.checked=goal.nominal_remaining>0;
+          if(pick.checked)minutes.value=Math.min(maximum,Math.ceil(goal.nominal_remaining/60));
+        }));
+      }
       const rowLabel=node('div');
       rowLabel.append(label);
       const opportunity=node('small',' · Visibility awaits calculation');
@@ -736,7 +755,7 @@ export async function reviewProjectVisits(projectId, hooks) {
       ui.body.append(message);
     }
     const actions=node('div',undefined,'project-actions');
-    let attempt, fingerprint, batch;
+    let attempt, fingerprint;
     const submit=button('Add selected unscheduled visits',processing(ui,async()=>{
       if(!validMode||hooks.mode()!==project.mode)throw Error('The project and current observing mode must match.');
       const rows=inputs.filter(row=>row.pick.checked);
@@ -745,11 +764,16 @@ export async function reviewProjectVisits(projectId, hooks) {
       const selected=rows.map(row=>({goal:row.goal.id,minutes:row.minutes.valueAsNumber,excess:row.excess.checked}));
       if(selected.some((r,i)=>r.minutes*60>rows[i].goal.remaining&&!r.excess))
         throw Error('Confirm the whole-minute request for the objective with less than one minute left.');
-      const signature=JSON.stringify(selected);
-      if(signature!==fingerprint||!attempt){attempt=identifier();fingerprint=signature;batch=null;}
-      if(!batch && hooks.plan()?.items.length+selected.length>100)throw Error('Choose fewer objectives. A plan can hold up to 100 visits.');
+      const nominal=Object.fromEntries(nominalReview);
+      const signature=JSON.stringify([selected,nominal]);
+      const retry=attempt&&signature===fingerprint;
+      if(!retry&&hooks.plan()?.items.length+selected.length>100)throw Error('Choose fewer objectives. A plan can hold up to 100 visits.');
+      if(!retry){attempt=identifier();fingerprint=signature;}
       await hooks.wish?.verify();
-      batch??=await projectWrite('prepare',{project:project.id,plan:plan.id,rows:selected,mode:project.mode,...revision},attempt);
+      // The server rechecks pending nominal assumptions before returning an
+      // earlier prepare result. Keep the request ID, even after a failed save.
+      const batch=await projectWrite('prepare',{project:project.id,plan:plan.id,rows:selected,mode:project.mode,...revision,
+        ...(nominalReview.size?{nominal_review:nominal}:{})},attempt);
       await saveBatch(batch);
     }));
     submit.disabled=!validMode||!inputs.length;

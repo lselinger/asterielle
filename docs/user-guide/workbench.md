@@ -1,6 +1,6 @@
 # Your personal Workbench
 
-[Knowledge Base](../index.md) · Alpha.4 guide
+[Knowledge Base](../index.md) · Alpha.4 workflow with unreleased photographic controls identified below
 
 ## What and why
 
@@ -39,8 +39,24 @@ In **Workbench**, choose the **+ Image viewer** control in **Your instruments** 
 
 In **Sessions & Images**, choose a completed Asterielle stack in **Image Library** and select **Finish photograph**. In a detached Picture Frame, open **Picture Frame controls → Finish photograph**. Wait for the finish preview. **Compare original** shows the saved presentation. **Show finish** returns to your current adjustments.
 
-Start with background and contrast. Use warmth and saturation to adjust the presentation colour, and use highlight restraint or a small amount of noise reduction where helpful. **Star reduction** starts at **Original**. Move it to the right to reduce the prominence of fitted stellar profiles. The first adjustment estimates the stellar profiles and may take longer on slower hardware. The status beneath the controls reports when the finish is ready. Move the slider back to **Original** to restore the stars while keeping your other finishing adjustments. Clear **Crop to supported edges** to see the full grid with low-support pixels masked.
+Use background, contrast, warmth, saturation, highlight restraint and noise reduction to refine the result. Colour in the preview is a photographic interpretation. **Star reduction** starts at **Original**. Move it to the right to reduce the prominence of fitted stellar profiles. The first adjustment estimates the stellar profiles and may take longer on slower hardware. The status beneath the controls reports when the finish is ready. Move the slider back to **Original** to restore the stars while keeping your other finishing adjustments. Clear **Crop to supported edges** to see the full grid with low-support pixels masked.
 
-Choose **Export finished JPEG** after the preview updates. It renders at the selected crop's native resolution and carries the algorithm versions, applied stellar strength, finishing parameters and source identity in its image comment. Picture Frame pan, zoom and rotation are viewing controls. **Reset finish** restores the saved rendering. The FITS and original exposures are separate downloads.
+**Unreleased development build.** **Finishing style → Automatic** uses a soft photographic stretch, highlight restraint and local chroma noise treatment. **Finishing style → Classic (Alpha.4)** opens the earlier rendering on the same saved stack. Alpha.4 uses that earlier rendering and has no finishing-style selector. When supported sky samples agree on a broad tilt, Automatic applies bounded **Gradient correction**. The status reports when a correction is applied. Set it to zero to keep the measured background variation in the presentation.
+
+![Photographic finishing controls on an archived Wizard Nebula integration](../images/showcase/develop-wizard-finish.png)
+
+*Unreleased development interface showing the 40-minute Wizard reference from genuine archived exposures integrated through Recorded Sky.*
+
+In the unreleased development build, **Palette → Natural** keeps the automatic colours. With a saved integration recorded using the LP dual-band filter, **HOO-inspired** maps red-rich and cool-rich structures to red and cyan. **Artistic SHO-inspired** maps the same two RGB estimates to gold, turquoise and blue. These are photographic interpretations of overlapping RGB response. The camera recorded no separate sulphur channel. Broadband data keeps Natural, and the status tells you when there is too little colour evidence to apply an artistic palette. Use **Cool emphasis** to vary the balance and **Star reduction** to draw attention away from stars.
+
+Choose **Export finished JPEG** after the preview updates. It renders at the selected crop's native resolution and carries the algorithm versions, applied stellar strength, finishing parameters and source identity in its image comment. In the unreleased development build, the comment also records gradient evidence and the applied palette when applicable. Picture Frame pan, zoom and rotation are viewing controls. **Reset finish** restores the saved rendering. The FITS and original exposures are separate downloads.
 
 Preparation and export may take longer than the preview. Finish is available for completed local Asterielle RGB integrations with a supported contribution map. Finish can pause while observing is active. Preview settings are local to the open image and are recorded in the exported derivative.
+
+## Photographic Integrity Charter
+
+Asterielle's astrophotography processing is permanently non-generative and evidence-preserving. Original exposures, including rejected frames, remain available. Processing uses deterministic, documented and reproducible operations traceable to measured pixels or calibration inputs.
+
+Measured, interpolated, corrected, calibrated and integrated values have distinct provenance. Asterielle prohibits generative reconstruction, hallucinated detail and unverified sensor assumptions. Synthetic fixtures are labelled tests, never evidence of the sky. Operations that might suppress real signal use conservative defaults.
+
+Photographic finishing produces a separate presentation from the scientific integration. Artistic palettes interpret recorded RGB signal and do not establish independently measured emission channels. See [Projects](projects.md) for the distinction between nominal and verified integration.

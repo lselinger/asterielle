@@ -21,6 +21,28 @@ def s30_alpaca_v3(driver, interface):
     return interface == INTERFACE and driver in S30_ALPACA_DRIVERS
 
 
+def review_idle_handoff(read, interfaces, *, owned, deadline):
+    """Check physical activity separately from the Alpaca connection flags."""
+    def sample():
+        pose = {key: read('telescope', 0, key) for key in
+                ('tracking', 'slewing', 'athome', 'atpark', 'altitude', 'azimuth', 'alignmentmode')}
+        if pose['tracking'] or pose['slewing']:
+            raise PermissionError(
+                'The telescope is tracking or moving. Stop and release it in the controlling app before connecting.')
+        home = pose['athome'] and -90 <= pose['altitude'] <= -89
+        deployed = not pose['athome'] and 0 <= pose['altitude'] <= 90 and not pose['atpark']
+        if not (home or deployed):
+            raise PermissionError('Park and arm readings disagree. Verify the arm and stow with the controlling app.')
+        for kind, number in interfaces:
+            if read(kind, number, 'connected') is not ((kind, number) in owned):
+                raise PermissionError('An equipment connection changed or is still open. Release its controller first.')
+        return pose
+
+    return stationary_pose(sample, deadline=deadline,
+                           error='The telescope did not confirm a stationary position. Check the controlling app.',
+                           stable=('tracking','slewing','athome','atpark','alignmentmode'), reject_change=True)
+
+
 def verify_manual_driver(worker, *, verify_identity=False):
     driver = worker.get('telescope',0,'driverversion')
     if not manual_mount_driver(driver, None) and not manual_mount_driver(
@@ -76,7 +98,7 @@ class MountStopUnverified(RuntimeError):
 
 
 def stationary_pose(read_pose, *, deadline, error, altitude_tolerance=.02, azimuth_tolerance=.02,
-                    while_settling=None):
+                    while_settling=None, stable=(), reject_change=False):
     """Require two consistent encoder readings and no Slewing flag."""
     previous = None
     missing_readback = False
@@ -93,6 +115,10 @@ def stationary_pose(read_pose, *, deadline, error, altitude_tolerance=.02, azimu
             missing_readback = False
             if monotonic() >= deadline:
                 break
+            if previous is not None and any(previous[key] != pose[key] for key in stable):
+                if reject_change:
+                    raise PermissionError('Telescope Park, Home or alignment mode changed during handoff. Check Equipment and retry.')
+                previous = None
             if pose['slewing']:
                 previous = None
             elif (previous is not None

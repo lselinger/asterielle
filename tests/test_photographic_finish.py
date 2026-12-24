@@ -92,8 +92,8 @@ class FinishTests(TestCase):
         color[:,coverage==0]=np.nan
         return color,coverage
 
-    def write_fits(self,duplicate=False):
-        hdr=fits.Header(dict(NCOMBINE=12,CTYPE3='RGB'))
+    def write_fits(self,duplicate=False,**provenance):
+        hdr=fits.Header(dict(NCOMBINE=12,CTYPE3='RGB',**provenance))
         masks=[fits.ImageHDU(self.coverage,name='COVERAGE')]
         if duplicate:masks.append(fits.ImageHDU(self.coverage,name='Coverage'))
         fits.HDUList([fits.PrimaryHDU(self.color,hdr),*masks]).writeto(self.fits_path,overwrite=True)
@@ -141,6 +141,109 @@ class FinishTests(TestCase):
         finish_http.post(returned)
         self.assertEqual(returned.response[1],first.response[1])
         self.assertEqual(hashlib.sha256(self.fits_path.read_bytes()).hexdigest(),before)
+
+    def test_rendering_mode_cache_and_classic_recipe_identity(self):
+        automatic=self.request()
+        finish_http.post(automatic)
+        self.assertEqual(automatic.response[0], 200)
+        self.assertEqual(automatic.response_headers['X-Asterielle-Finish-Algorithm'], finish.VERSION)
+        classic=self.request(settings={'look':'classic'})
+        finish_http.post(classic)
+        self.assertEqual(classic.response[0], 200)
+        self.assertEqual(classic.response_headers['X-Asterielle-Finish-Algorithm'], finish.CLASSIC_VERSION)
+        self.assertNotEqual(automatic.response[1], classic.response[1])
+        repeated=self.request()
+        finish_http.post(repeated)
+        self.assertEqual(automatic.response[1], repeated.response[1])
+        export=self.request('export', revision=automatic.response_headers['X-Asterielle-Finish-Revision'])
+        finish_http.post(export)
+        self.assertEqual(export.response[0],200)
+        data=export.response[1]
+        recipe=json.loads(data[6:4+int.from_bytes(data[4:6], 'big')])
+        self.assertEqual(recipe['enhancement']['denoise'],'bounded-local-luminance-and-chroma')
+        self.assertEqual(recipe['parameters']['look'], 'adaptive')
+
+    def test_artistic_palettes_share_cached_rgb_estimates_and_preserve_natural(self):
+        y,x=np.mgrid[:160,:128]
+        self.color[0]+=np.float32(260*np.exp(-((x-47)**2+(y-64)**2)/330))
+        self.color[1]+=np.float32(165*np.exp(-((x-81)**2+(y-105)**2)/260))
+        self.color[2]+=np.float32(230*np.exp(-((x-81)**2+(y-105)**2)/260))
+        self.write_fits(ORIGSRC='ARCHIVED',FILTER='LP')
+        before=hashlib.sha256(self.fits_path.read_bytes()).digest()
+
+        def run(action='preview', revision=None, **settings):
+            handler=self.request(action,settings,revision)
+            finish_http.post(handler)
+            self.assertEqual(handler.response[0],200,handler.response[1])
+            return handler
+
+        with mock.patch.object(finish,'prepare_palette',wraps=finish.prepare_palette) as prepare:
+            original=run()
+            self.assertEqual(prepare.call_count,0)
+            self.assertEqual(original.response_headers['X-Asterielle-Palette-Availability'],'available')
+            hoo=run(palette='hoo')
+            sho=run(palette='sho',palette_balance=.35)
+            self.assertEqual(prepare.call_count,1)
+            self.assertEqual(sho.response_headers['X-Asterielle-Palette-State'],'artistic')
+            self.assertNotEqual(hoo.response[1],original.response[1])
+            self.assertNotEqual(sho.response[1],hoo.response[1])
+            self.assertNotEqual(sho.response[1],run(palette='sho',palette_balance=-.35).response[1])
+            self.assertEqual(run(palette='natural').response[1],original.response[1])
+            data=run('export',sho.response_headers['X-Asterielle-Finish-Revision'],
+                     palette='sho',palette_balance=.35).response[1]
+            self.assertEqual(prepare.call_count,1)
+            recipe=json.loads(data[6:4+int.from_bytes(data[4:6],'big')])
+            self.assertEqual(recipe['palette_processing']['version'],finish.palettes.VERSION)
+            self.assertEqual(recipe['palette_processing']['recorded_filter'],'LP')
+            self.assertEqual(recipe['palette_processing']['cool_emphasis'],.35)
+            self.assertEqual(sho.response[1],data[:2]+data[4+int.from_bytes(data[4:6],'big'):])
+        self.assertEqual(hashlib.sha256(self.fits_path.read_bytes()).digest(),before)
+        prepared=finish_http.CACHED[1]
+        a=finish.preview(prepared,finish.Settings())
+        b=finish.preview(prepared,finish.Settings(palette='sho'))
+        self.assertLessEqual(np.max(np.abs(a@finish.LUMA-b@finish.LUMA)),1.0001)
+
+    def test_palette_requires_recorded_lp_and_weak_signal_falls_back(self):
+        for source,filter_,state in [('ARCHIVED','IRCUT','requires-lp'),
+                                     ('SYNTHETIC','LP','unverified-source')]:
+            finish_http.CACHED=None
+            self.write_fits(ORIGSRC=source,FILTER=filter_)
+            original=self.request()
+            finish_http.post(original)
+            self.assertEqual(original.response_headers['X-Asterielle-Palette-Availability'],state)
+            invalid=self.request(settings={'palette':'hoo'})
+            finish_http.post(invalid)
+            self.assertEqual(invalid.response[0],422)
+
+        self.coverage[self.coverage>0]=1
+        self.write_fits(ORIGSRC='ARCHIVED',FILTER='LP')
+        finish_http.CACHED=None
+        sky=finish.palettes.estimate(np.zeros((64,64,3),np.float32),np.ones((64,64),bool),
+                                     1.,1.,10)
+        self.assertEqual(sky.status,'insufficient-colour')
+        with fits.open(self.fits_path,mode='update') as hdus:
+            hdus[0].header['NCOMBINE']=1
+        original=self.request()
+        weak=self.request(settings={'palette':'sho'})
+        finish_http.post(original)
+        finish_http.post(weak)
+        self.assertEqual(weak.response[0],200)
+        self.assertEqual(weak.response_headers['X-Asterielle-Palette-State'],'insufficient-colour')
+        self.assertEqual(weak.response[1],original.response[1])
+
+    def test_artistic_settings_validate_and_native_sampling_is_stripe_consistent(self):
+        for invalid in ({'palette':'sii'}, {'look':'classic','palette':'hoo'}, {'palette_balance':1.1}):
+            with self.assertRaises(ValueError):
+                finish.Settings.parse(invalid)
+        rng=np.random.default_rng(124)
+        planes=rng.random((71,62,2),dtype=np.float32)
+        shape=(217,181)
+        sample=finish.palettes._sample
+        whole=sample(planes,0,shape,shape)
+        cut=97
+        strips=np.concatenate([sample(planes,0,(cut,shape[1]),shape),
+                               sample(planes,cut,(shape[0]-cut,shape[1]),shape)])
+        np.testing.assert_allclose(whole,strips,atol=.04,rtol=0)
 
     def test_full_extent_masks_and_stellar_recombination(self):
         with fits.open(self.fits_path,do_not_scale_image_data=True) as hdus:
@@ -305,3 +408,68 @@ class FinishTests(TestCase):
         handler=self.request(settings={'denoise':9})
         finish_http.post(handler)
         self.assertEqual(handler.response[0],422)
+
+
+class EnhancementTests(TestCase):
+    def setUp(self):
+        if finish is None:
+            self.skipTest('Bundled FITS rendering dependencies unavailable')
+
+    def test_repeated_sky_tilt_is_bounded_and_diffuse_emission_is_retained(self):
+        y, x = np.mgrid[-1:1:256j, -1:1:256j]
+        offset = (24*y + 9*x)[..., None] * np.array([1.8, 1., 1.1], np.float32)
+        nebula = np.exp(-((x/.29)**2 + (y/.25)**2))[..., None] * np.array([95., 22., 14.])
+        field = np.asarray(1000 + offset + nebula, np.float32)
+        valid = np.ones(x.shape, bool)
+        estimate = finish.enhancement.sky_tilt(field, valid, 1., 150.)
+        self.assertEqual(estimate.reason, 'bounded-tilt')
+        correction = estimate.offset(0, x.shape, x.shape)
+        self.assertLess(float(np.ptp(correction[..., 0])), float(np.ptp(offset[..., 0])))
+        corrected = field - correction
+        quiet = nebula[..., 0] < .1
+        self.assertLess(float(np.std(corrected[..., 1][quiet])),
+                        .6 * float(np.std(field[..., 1][quiet])))
+        centre = (128, 128)
+        self.assertLess(abs(float(correction[centre][0])), 1.)
+        self.assertFalse(np.any(finish.enhancement.sky_tilt(
+            np.asarray(1000 + nebula, np.float32), valid, 1., 150.).slopes))
+        valid[:128] = False
+        self.assertEqual(finish.enhancement.sky_tilt(field, valid, 1., 150.).reason,
+                         'insufficient-sky-support')
+
+    def test_chroma_noise_falls_without_suppressing_a_compact_profile(self):
+        rng = np.random.default_rng(731)
+        y, x = np.mgrid[-80:81, -80:81]
+        chroma = rng.normal(0, 5, x.shape).astype(np.float32)
+        luminance = rng.normal(0, 1.8, x.shape).astype(np.float32)
+        profile = 170*np.exp(-(x*x+y*y)/8.)
+        scene = np.asarray(1000 + (profile + luminance)[..., None]
+                           + chroma[..., None] * np.array((1., 0., -1.)), np.float32)
+        valid = np.ones(x.shape, bool)
+        adjusted = scene - .2 * finish.enhancement.texture(scene, valid, 2.5)
+        dark = x*x+y*y > 25**2
+        before = scene[..., 0] - scene[..., 2]
+        after = adjusted[..., 0] - adjusted[..., 2]
+        self.assertLess(np.std(after[dark]), .76*np.std(before[dark]))
+        center = x*x+y*y <= 6**2
+        old_flux = (scene[..., 1][center] - 1000).sum()
+        new_flux = (adjusted[..., 1][center] - 1000).sum()
+        self.assertLess(abs(new_flux/old_flux - 1), .02)
+
+    def test_adaptive_stripes_match_one_pass_without_hidden_edge_values(self):
+        height, width = 275, 156
+        rng = np.random.default_rng(481)
+        color = rng.normal(1000, 4, (3, height, width)).astype(np.float32)
+        count = np.full((height,width), 8, np.int32)
+        count[:, :4] = 0
+        count[110:140, 70:75] = 0
+        color[:, count == 0] = np.nan
+        header = fits.Header(dict(NCOMBINE=8, CTYPE3='RGB'))
+        hdus = [fits.PrimaryHDU(color, header), fits.ImageHDU(count, name='COVERAGE')]
+        raster = finish.Raster(hdus)
+        planes = np.moveaxis(np.nan_to_num(color), 0, -1).copy()
+        expected = finish.enhancement.texture(planes,raster.valid,3.5)
+        stripe = np.concatenate([d for _,_,_,_,d in raster.samples(
+            raster.full,3.5,lambda:None,adaptive=True)])
+        np.testing.assert_allclose(stripe,expected,rtol=0,atol=.0002)
+        self.assertFalse(np.any(stripe[~raster.valid]))

@@ -333,7 +333,8 @@ class ObservatorySession:
             if field_handoff is not None:
                 from threading import current_thread
                 observe = getattr(self.service,'immediate_observing',None)
-                if (action != 'session_camera_disconnect' or observe is None or observe.adapter is not field_handoff
+                if (action not in ('session_camera_connect', 'session_camera_disconnect')
+                        or observe is None or observe.adapter is not field_handoff
                         or current_thread() is not observe.worker or record['id'] != field_handoff.key
                         or not field_handoff.managing_mount or record['model_key'] != 's30-pro'):
                     raise PermissionError('Camera handoff requires its owning independent Observe worker.')
@@ -380,14 +381,20 @@ class ObservatorySession:
                         raise PermissionError('Follow the current recovery step before continuing')
                 # A previous bookkeeping failure cannot prohibit a new read-only first contact.
             if action=='session_refresh' and not self.owned(record):raise PermissionError('No locally owned interface to refresh')
-            self._start(action,key,mount_only=mount_only,observing=observing,
+            sky_camera_reconnect = (action == 'session_camera_connect' and field_handoff is not None
+                                    and field_handoff.tracked and self.service._live.owns(record)
+                                    and self.service._motion.state.get('verification')
+                                    == 'mount_encoder_and_reported_equatorial_coordinates'
+                                    and self.service._motion.state.get('profile_id') == key)
+            self._start(action,key,mount_only=mount_only,observing=observing,sky_camera_reconnect=sky_camera_reconnect,
                         sky_handoff=field_handoff is not None and field_handoff.tracked,
                         independent_recovery=independent_recovery)
         return self.service.snapshot()
-    def _start(self,action,key,*,preview=None,prepare_live_view=False,photo_duration=.05,mount_only=False,sky_handoff=False,observing=False,observing_photo=None,independent_recovery=False):
+    def _start(self,action,key,*,preview=None,prepare_live_view=False,photo_duration=.05,mount_only=False,sky_handoff=False,observing=False,observing_photo=None,independent_recovery=False,sky_camera_reconnect=False):
         self.cancel=Event();self.job=dict(state='running',action=action,record_id=key,requests=0,error=None,started_at=utc())
         if prepare_live_view:self.job['prepare_live_view']=True
         if observing:self.job['observing']=True
+        if sky_camera_reconnect:self.job['sky_camera_reconnect']=True
         if independent_recovery:self.job['independent_recovery']=True
         if observing_photo:self.job['observing_photo']=observing_photo
         self.thread=Thread(target=self._run,args=(action,key,preview,prepare_live_view,photo_duration,mount_only,sky_handoff),daemon=True)
@@ -496,6 +503,41 @@ class ObservatorySession:
         if self.service.supervised_pointing and self.service._live.owns(record):
             self._event('Mount connected. Connect the telephoto camera explicitly after deployment and pointing; camera connections were left unchanged.')
         if initial and self.active and self.budget.deadline-time.monotonic()>=20:self._cycle(record,static=True)
+
+    def review_cold_connection(self, record, cancel, *, factory=None):
+        from .alpaca import AlpacaDevice, AlpacaEndpoint
+        from .mount_recovery import MountStopUnverified, review_idle_handoff, s30_alpaca_v3
+        from .survey import AxisPulse
+
+        endpoint = AlpacaEndpoint(record['ip'], record['port'])
+        probe = AxisPulse(endpoint, factory=factory or self.service._motion.factory, stop=cancel)
+        inventory = {AlpacaDevice(item['device_type'], item['number'], item['name'])
+                     for item in record['alpaca']['interfaces']}
+        try:
+            driver = probe.get('telescope', 0, 'driverversion')
+            interface = probe.get('telescope', 0, 'interfaceversion')
+            if not s30_alpaca_v3(driver, interface) or set(probe.identity(driver=driver)) != inventory:
+                raise PermissionError('Telescope identity changed. Review Equipment before connecting.')
+
+            def read(kind, number, member):
+                if cancel.is_set() or self.service._stopped:
+                    raise PermissionError('Equipment check was stopped.')
+                return probe.get(kind, number, member)
+
+            own = set(self.owned(record))
+            pose = review_idle_handoff(
+                read, sorted((item.device_type, item.number) for item in inventory),
+                owned=own, deadline=probe.deadline)
+            if cancel.is_set() or self.service._stopped:
+                raise PermissionError('Equipment check was stopped.')
+            return pose, probe.rows
+        except PermissionError:
+            raise
+        except (OSError, ValueError, RuntimeError) as error:
+            message = (str(error) if isinstance(error, MountStopUnverified)
+                       else 'Could not verify current telescope activity and pose. Check Equipment and the controlling app.')
+            raise AlpacaError(message) from error
+
     def _connect_interface(self,record,owner,*,camera):
         if owner.owns(record):return
         try:
@@ -509,6 +551,8 @@ class ObservatorySession:
             return
         # A setter with an ambiguous acknowledgement is a stop, never a soft
         # component failure. No further inspection, retry or cleanup is started.
+        if link.get('handoff_error'):
+            raise AlpacaError(link['handoff_error'])
         if link.get('intent')=='uncertain' and link.get('error'):
             raise AlpacaError('camera_connection_ambiguous' if camera else 'mount_connection_ambiguous')
 
@@ -908,7 +952,9 @@ class ObservatorySession:
                           or action=='session_guided_connect' and self.service._motion.unsafe())
             if arm_action and self.cancel.is_set():
                 self.error='Arm request cancelled. Inspect state and receipts before continuing; no movement was repeated.'
-            elif isinstance(exc,(AlpacaError,HardwareInterlock)) or safe_context and isinstance(exc,(PermissionError,RuntimeError)):
+            elif (isinstance(exc,(AlpacaError,HardwareInterlock))
+                  or safe_context and isinstance(exc,(PermissionError,RuntimeError))
+                  or self.job.get('observing') and isinstance(exc, PermissionError)):
                 self.error=str(exc)
             else:
                 self.error='session_operation_failed'

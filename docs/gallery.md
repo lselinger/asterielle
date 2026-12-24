@@ -22,6 +22,26 @@ These finished photographs use genuine archived Seestar exposures replayed throu
 
 *Recorded Sky result in Picture Frame under Red Night Vision. Astronomical image colours remain meaningful.*
 
+## More photographs from development
+
+The following photographs use Lonny Selinger’s original archived Seestar exposures. Asterielle replayed them through Recorded Sky, integrated the frames and applied its automatic Natural finish in an unreleased development build. The reported integration is accepted replay time. The exposures were captured before these Asterielle replays.
+
+![Bubble Nebula field finished in Asterielle](images/showcase/develop-bubble-natural.jpg)
+
+*Bubble Nebula field · 120 accepted 30-second LP exposures · 60 minutes. [Finishing recipe](images/showcase/develop-bubble-recipe.json).*
+
+![Wizard Nebula field finished in Asterielle](images/showcase/develop-wizard-long-natural.jpg)
+
+*Wizard Nebula field · 57 accepted 60-second LP exposures · 57 minutes. This is a separate selection from the 40-minute reference above. [Finishing recipe](images/showcase/develop-wizard-long-recipe.json).*
+
+![Observe replaying archived Andromeda exposures](images/showcase/develop-andromeda-replay.png)
+
+*Observe during a Recorded Sky replay of six archived 20-second Andromeda exposures. The screenshot shows an unreleased development build. The session is saving its integration.*
+
+![Wizard Nebula in the photographic finishing controls](images/showcase/develop-wizard-finish.png)
+
+*Wizard in the unreleased development finishing interface, using the 40-minute archived reference. Palette choices are photographic interpretations of the captured RGB signal.*
+
 ## Picture Perfect and photographic projects
 
 ![A photographic field moved and rotated on the catalogue sky chart](images/showcase/picture-perfect-framing.gif)

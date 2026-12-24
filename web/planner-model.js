@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {acquisitionCadence,acquisitionCapacity} from '/acquisition-budget.js';
 import {newBrowserId} from '/browser-id.js';
 // Plan intent, storage and reviewed UI handoff. Catalogue/geometry requests only; no device adapters or execution methods.
 export const STORAGE_KEY = 'openseestar.planner';
@@ -24,6 +25,27 @@ export const emptyState = () => ({schema_version: 1, revision: 0, sites: [], pla
 export function newPlanItem(targetId, minutes, catalogue) {
  const item={id:newId(),target_id:targetId,duration_minutes:minutes,notes:'',assignment:null};
  if(catalogue?.previousCentreIds?.has(targetId))item.catalogue_centre='current';
+ return item;
+}
+
+// Legacy programme visits stored only whole minutes of occupancy.
+export function visitGoalSeconds(item) {
+ if (!item.wall_budget) return item.duration_minutes*60;
+ return item.integration_goal_seconds ?? visitFrameCapacity(item,item.duration_minutes*60);
+}
+
+export function visitFrameCapacity(item, wallSeconds) {
+ return acquisitionCapacity(wallSeconds*1000,acquisitionCadence('live',item.capture?.seconds))/1000;
+}
+
+export function programmePlanItem(visit, catalogue) {
+ const item=newPlanItem(visit.target,visit.wall_seconds/60,catalogue);
+ item.capture={filter:visit.filter,seconds:visit.seconds};
+ if(visit.cadence) {
+   item.wall_budget=true;
+   const goal=visit.integration_goal_seconds??visit.integration_ceiling_seconds;
+   if(goal!=null)item.integration_goal_seconds=goal;
+ }
  return item;
 }
 
@@ -68,7 +90,7 @@ export function observingObjectives(plan) {
    if(!groups.has(id))groups.set(id,{id,targetId:visit.target_id,visits:[],requested:0,allocated:0});
    const objective=groups.get(id),block=blocks.get(visit.id);
    objective.visits.push(visit);
-   objective.requested+=visit.duration_minutes*60;
+   objective.requested+=visitGoalSeconds(visit);
    if(block)objective.allocated+=(Date.parse(block.end_utc)-Date.parse(block.start_utc))/1000;
  }
  return [...groups.values()];
@@ -120,16 +142,36 @@ export function appendVisit(plan,source,minutes) {
  if(!plan||!source||!plan.items.some(item=>item.id===source.id))fail('This visit changed. Reopen the observing objective.');
  const visit={...structuredClone(source),id:newId(),duration_minutes:minutes,notes:''};
  delete visit.visit_revision;
+ delete visit.wall_budget;
+ delete visit.integration_goal_seconds;
  plan.items.splice(plan.items.indexOf(source)+1,0,visit);
  return visit;
 }
 
-export function splitVisit(plan,entry,firstMinutes) {
- const item=plan?.items.find(candidate=>candidate.id===entry);
+export function splitVisitGoals(item, firstMinutes) {
  if(!item||!Number.isInteger(firstMinutes)||firstMinutes<1||firstMinutes>=item.duration_minutes)
    fail('Both visits must retain at least one whole minute.');
+ const secondMinutes=item.duration_minutes-firstMinutes;
+ if(!item.wall_budget)return [firstMinutes*60,secondMinutes*60];
+ const sub=acquisitionCadence('live',item.capture?.seconds).sub;
+ const total=visitGoalSeconds(item);
+ const first=Math.min(visitFrameCapacity(item,firstMinutes*60),total-sub);
+ const second=total-first;
+ if(first<sub||second>visitFrameCapacity(item,secondMinutes*60))
+   fail('These wall reservations cannot fit the reviewed goal in two visits. Choose a different split or reassess the programme.');
+ return [first,second];
+}
+
+export function splitVisit(plan,entry,firstMinutes) {
+ const item=plan?.items.find(candidate=>candidate.id===entry);
+ const [firstGoal,secondGoal]=splitVisitGoals(item,firstMinutes);
  const second=appendVisit(plan,item,item.duration_minutes-firstMinutes);
  item.duration_minutes=firstMinutes;
+ if(item.wall_budget){
+   item.integration_goal_seconds=firstGoal;
+   second.wall_budget=true;
+   second.integration_goal_seconds=secondGoal;
+ }
  return second;
 }
 
@@ -200,6 +242,9 @@ export function validateState(state, catalogue) {
       if (Object.hasOwn(item,'catalogue_centre'))itemFields.push('catalogue_centre');
       if (Object.hasOwn(item,'capture'))itemFields.push('capture');
       if (Object.hasOwn(item,'visit_revision'))itemFields.push('visit_revision');
+      if (item.wall_budget===true)itemFields.push('wall_budget');
+      if (item.wall_budget===true && Object.hasOwn(item,'integration_goal_seconds'))
+        itemFields.push('integration_goal_seconds');
       if (!exact(item,itemFields) || (Object.hasOwn(item,'catalogue_centre')&&
           (!catalogue.previousCentreIds?.has(item.target_id)||!['previous','current'].includes(item.catalogue_centre))) ||
           (Object.hasOwn(item,'visit_revision')&&!uuid(item.visit_revision)) ||
@@ -207,6 +252,11 @@ export function validateState(state, catalogue) {
             ![null,'ircut','lp'].includes(item.capture.filter)||![null,10,20,30,60].includes(item.capture.seconds))) || !hasTarget(item.target_id)
           || !Number.isInteger(item.duration_minutes) || item.duration_minutes < 1 || item.duration_minutes > 720
           || !string(item.notes, 2000)) fail('Plan items need a catalogue target, 1–720 whole minutes and notes up to 2000 characters.');
+      if (Object.hasOwn(item,'integration_goal_seconds')) {
+        const goal=item.integration_goal_seconds, sub=acquisitionCadence('live',item.capture?.seconds).sub;
+        if (!Number.isSafeInteger(goal)||goal<sub||goal%sub||goal>visitFrameCapacity(item,item.duration_minutes*60))
+          fail('The planned exposure and wall reservation must fit the reviewed integration goal. Reassess the programme to change the goal.');
+      }
       validateAssignment(item.assignment);
       itemIds.push(item.id);
     }
@@ -432,18 +482,24 @@ export function continuousIntervals(intervals) {
  return merged;
 }
 
+function scheduleMicroseconds(stamp) {
+ const millis=Date.parse(stamp);
+ const fraction=stamp?.match(/\.(\d{1,6})(?:Z|\+00:00)$/)?.[1]||'';
+ const value=millis*1000+Number(fraction.padEnd(6,'0').slice(3));
+ if(!Number.isSafeInteger(value)||!/(?:Z|\+00:00)$/.test(stamp))fail('invalid_boundary');
+ return value;
+}
+
+// A schedule may start on or after the original instant.
+export function scheduleStart(stamp) {
+ return Math.ceil(scheduleMicroseconds(stamp)/1000);
+}
+
 // The calculator emits microseconds, but schedules can store only milliseconds.
 // Merge touching intervals at full precision before rounding either boundary.
 export function scheduleIntervals(rows) {
  if(!Array.isArray(rows))fail('missing_intervals');
- function micros(stamp){
-  const millis=Date.parse(stamp);
-  const fraction=stamp?.match(/\.(\d{1,6})(?:Z|\+00:00)$/)?.[1]||'';
-  const value=millis*1000+Number(fraction.padEnd(6,'0').slice(3));
-  if(!Number.isSafeInteger(value)||!/(?:Z|\+00:00)$/.test(stamp))fail('invalid_boundary');
-  return value;
- }
- const spans=rows.map(row=>[micros(row.start.utc),micros(row.end.utc)]);
+ const spans=rows.map(row=>[scheduleMicroseconds(row.start.utc),scheduleMicroseconds(row.end.utc)]);
  if(spans.some(([a,b])=>a>b))fail('reversed_interval');
  return continuousIntervals(spans).map(([a,b])=>[Math.ceil(a/1000),Math.floor(b/1000)]).filter(([a,b])=>b>a);
 }

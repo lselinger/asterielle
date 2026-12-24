@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {trajectoryPlot, observingMarker, sampleAltitude, planTargetStyles} from '/celestial-trajectory.js';
 import {altitudeShape as shape} from '/night-timeline.js';
-import {formatDuration,acquisitionTargetId,observingDesignation,observingObjectives,acceptedVisits} from '/planner-model.js';
+import {formatDuration,visitGoalSeconds,acquisitionTargetId,observingDesignation,observingObjectives,acceptedVisits} from '/planner-model.js';
 
 const element=(tag,text)=>{const node=document.createElement(tag);if(text)node.textContent=text;return node;};
 
@@ -191,7 +191,7 @@ export function createTonightPlan(root, request, pictures, catalogueNames) {
     const link=snapshot?.plan_visit;
     const linked=link?.plan===plan?.id&&link?.session===snapshot?.id?
       matches.find(item=>item.id===link.entry):null;
-    const goal=linked?linked.duration_minutes*60:objective?.requested??null;
+    const goal=linked?visitGoalSeconds(linked):objective?.requested??null;
     const totals=acceptedVisits(plan,snapshot,id=>id===activeId?session.target:resolvedFields.get(id));
     const credit=objective?.visits.map(item=>totals.get(item.id)).filter(Boolean)||[];
     const objectiveSeconds=credit.reduce((sum,value)=>sum+value.seconds,0);

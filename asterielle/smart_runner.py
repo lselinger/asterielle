@@ -10,7 +10,8 @@ from .storage import ROOT
 
 MODULES = (
     ('browser-id', ('newBrowserId',)),
-    ('planner-model', ('continuousIntervals', 'intersectIntervals', 'scheduleIntervals')),
+    ('acquisition-budget', ('acquisitionCadence', 'acquisitionCapacity', 'acquisitionWall')),
+    ('planner-model', ('continuousIntervals', 'intersectIntervals', 'scheduleIntervals', 'scheduleStart')),
     ('smart-intervals', ('MIN_BLOCK', 'solveIntervals')),
     ('night-programme', ('optimizeProgramme',)),
 )
@@ -54,8 +55,8 @@ def probe():
         raise ValueError('The bundled SMART worker failed its startup check.')
 
 
-def allocate(assessment, selected, estimates):
-    payload = json.dumps([assessment, selected, estimates], allow_nan=False)
+def allocate(assessment, selected, estimates, prepared=None, default_filter=None):
+    payload = json.dumps([assessment, selected, estimates, prepared, default_filter], allow_nan=False)
     if len(payload.encode()) > INPUT_LIMIT:
         raise ValueError('The SMART reassessment exceeds the input limit.')
     # The only JavaScript source is our shipped modules. Programme data is a JSON string.

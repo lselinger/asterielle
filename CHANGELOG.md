@@ -1,5 +1,7 @@
 # Changelog
 
+- [v0.1.0-alpha.5 · Photographic Intelligence](https://github.com/lselinger/asterielle/releases/tag/v0.1.0-alpha.5) is an experimental prerelease covering photographic presentation and stabilization. [Approved notes](https://github.com/lselinger/asterielle/blob/bb50bafd57edeae7ac7e9c573ebc300a82df295b/docs/reference/alpha-5-release.md).
+
 - [v0.1.0-alpha.4 · Intelligent Observing](docs/alpha-4-release.md) adds WISH, Night Choreographer, MAGIC, Weather Intelligence, Clear Horizon and Photon Finish.
 
 - [v0.1.0-alpha.3](docs/alpha-3-release.md) adds Picture Perfect, Photographic Projects and the offline observer Knowledge Base.

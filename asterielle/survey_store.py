@@ -97,8 +97,9 @@ class SurveyStore(SettingsStore):
                         self.verify_frames(key, record)
             revision = current['revision'] + 1
             self.clear_stage(fd)
-            self.publish(fd, self.published, b'{"revision":%d,"entries":' % revision + raw_entries + b'}',
-                         replace=True)
+            with self.evidence_revision.changing():
+                self.publish(fd, self.published, b'{"revision":%d,"entries":' % revision + raw_entries + b'}',
+                             replace=True)
             return dict(revision=revision, entries=entries)
 
 

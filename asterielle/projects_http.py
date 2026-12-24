@@ -86,6 +86,8 @@ def get(handler, url):
         elif 'id' in query and set(query)<={'id','offset','version'}:
             offset = integer(int(query.get('offset','0')),0,1000000)
             version = integer(int(query['version']),1,2**53-1) if 'version' in query else None
+            if offset==0 and version is None:
+                projects.recover_pending_physical(query['id'])
             result = projects.detail(query['id'],offset,version)
         else:
             raise ValueError('Invalid project query.')

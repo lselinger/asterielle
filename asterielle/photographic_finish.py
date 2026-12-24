@@ -9,8 +9,11 @@ import numpy as np
 
 from .recorded_stack import common_display_region
 from . import stellar_finish as stellar
+from . import photographic_enhancement as enhancement
+from . import photographic_palette as palettes
 
-VERSION = 'photon-finish-2'
+VERSION = 'photon-finish-3'
+CLASSIC_VERSION = 'photon-finish-2'
 MAX_PIXELS = 8_500_000  # The released full-resolution S30 Pro RGB stack.
 MAX_BYTES = 170 * 1024 * 1024
 PREVIEW_EDGE = 1024
@@ -18,7 +21,7 @@ STRIPE = 128
 LUMA = stellar.LUMA
 BANDS = {
     'background': (-1., 1.), 'contrast': (.55, 1.6), 'warmth': (-1., 1.),
-    'saturation': (0., 1.65), 'highlights': (0., 1.), 'denoise': (0., .35), 'stars': (0., 1.),
+    'saturation': (0., 1.65), 'highlights': (0., 1.), 'denoise': (0., .35), 'stars': (0., 1.), 'gradient': (0., 1.), 'palette_balance': (-1., 1.),
 }
 
 
@@ -32,6 +35,10 @@ class Settings:
     denoise: float = .2
     stars: float = 1.
     clean_edges: bool = True
+    look: str = 'adaptive'
+    gradient: float = .72
+    palette: str = 'natural'
+    palette_balance: float = 0.
 
     @classmethod
     def parse(cls, value):
@@ -41,11 +48,24 @@ class Settings:
             if name == 'clean_edges':
                 if type(item) is not bool:
                     raise ValueError('Choose a supported edge presentation.')
+            elif name == 'look':
+                if item not in ('adaptive', 'classic'):
+                    raise ValueError('Choose a supported photographic finish.')
+            elif name == 'palette':
+                if item not in palettes.PALETTES:
+                    raise ValueError('Choose a supported photographic palette.')
             else:
                 low, high = BANDS[name]
                 if type(item) not in (int, float) or not low <= item <= high:
                     raise ValueError('A finishing adjustment is out of range.')
-        return cls(**value)
+        settings = cls(**value)
+        if settings.look == 'classic' and settings.palette != 'natural':
+            raise ValueError('Artistic palettes require Automatic finishing.')
+        return settings
+
+
+def version(settings):
+    return VERSION if settings.look == 'adaptive' else CLASSIC_VERSION
 
 
 def stellar_strength(settings):
@@ -108,6 +128,7 @@ class Raster:
     def __init__(self, hdus, check=lambda: None):
         header = hdus[0].header
         self.count = header.get('NCOMBINE')
+        self.palette_availability = palettes.eligibility(header)
         shape = hdus[0].shape
         if (len(shape) != 3 or shape[0] != 3 or min(shape[1:]) < 64 or max(shape[1:]) > 4096
                 or shape[1]*shape[2] > MAX_PIXELS or header.get('BITPIX') != -32
@@ -148,7 +169,7 @@ class Raster:
         # Keep the presentation mask when an entirely supported crop is unavailable.
         self.cropped = proposed if self.valid[rect].all() else self.full
 
-    def samples(self, box, noise, check):
+    def samples(self, box, noise, check, *, adaptive=False, measure_only=False):
         x0,y0,x1,y1 = box
         for start in range(y0,y1,STRIPE):
             check()
@@ -163,6 +184,12 @@ class Raster:
             window=(slice(start-top,end-top),slice(x0-left,x1-left))
             signal=data[window]
             valid=mask[window]
+            if measure_only:
+                yield start-y0,end-y0,signal,valid,None
+                continue
+            if adaptive:
+                yield start-y0,end-y0,signal,valid,enhancement.texture(data,mask,noise)[window]
+                continue
             delta=data-cv2.GaussianBlur(data,(0,0),.75)
             res=np.max(np.abs(delta),axis=2)
             confidence=np.exp(-.5*(res/(2.8*noise))**2).astype(np.float32)
@@ -187,15 +214,22 @@ class Prepared:
     valid: np.ndarray
     detail: np.ndarray
     stars: PreparedStars | None = None
+    tilt: enhancement.SkyTilt | None = None
+    corrected_floor: np.ndarray | None = None
+    corrected_white: float | None = None
+    native_noise: float | None = None
+    palette_availability: str = 'requires-lp'
+    palette_exposures: int = 0
+    palette_mix: palettes.Mix | None = None
 
 
-def reduced_stripes(raster, box, noise, check):
+def reduced_stripes(raster, box, noise, check, **sampling):
     x0, y0, x1, y1 = box
     width, height = x1-x0, y1-y0
     # A power-of-two block divides the native stripes. Only the last bin
     # can differ in size from uniform downsampling.
     factor = 1 << (ceil(max(width, height)/PREVIEW_EDGE)-1).bit_length()
-    for top, _, pixels, valid, detail in raster.samples(box, noise, check):
+    for top, _, pixels, valid, detail in raster.samples(box, noise, check, **sampling):
         size = (max(1, round(width/factor)), max(1, round(pixels.shape[0]/factor)))
         support = cv2.resize(valid.astype(np.float32), size, interpolation=cv2.INTER_AREA)
         yield top, pixels, valid, detail, size, support
@@ -207,48 +241,122 @@ def area_average(plane, valid, size, support):
     return average
 
 
-def reduced(raster, box, noise, check):
+def reduced(raster, box, noise, check, *, measured=None, **sampling):
     rgb, detail, masks = [], [], []
-    for _, pixels, valid, texture, size, support in reduced_stripes(raster, box, noise, check):
-        rgb.append(area_average(pixels, valid, size, support))
-        detail.append(area_average(texture, valid, size, support))
-        masks.append(support >= .995)
-    return np.concatenate(rgb), np.concatenate(detail), np.concatenate(masks)
+    for _, pixels, valid, texture, size, support in reduced_stripes(raster, box, noise, check, **sampling):
+        if measured is None:
+            rgb.append(area_average(pixels, valid, size, support))
+            masks.append(support >= .995)
+        if texture is not None:
+            detail.append(area_average(texture, valid, size, support))
+    image, valid = measured if measured is not None else (np.concatenate(rgb), np.concatenate(masks))
+    return image, np.concatenate(detail) if detail else None, valid
 
 
-def prepare(raster, clean_edges, check=lambda: None):
+def prepare(raster, clean_edges, check=lambda: None, *, adaptive=True):
     box = raster.cropped if clean_edges else raster.full
-    rgb, _, valid = reduced(raster, box, 2., check)
+    rgb, _, valid = reduced(raster, box, 2., check, measure_only=True)
     floor, white, noise = sky_levels(rgb, valid)
-    rgb, detail, valid = reduced(raster, box, noise, check)
-    return Prepared(box, floor, white, noise, rgb, valid, detail)
+    if not adaptive:
+        _, detail, _ = reduced(raster, box, noise, check, measured=(rgb, valid))
+        return Prepared(box, floor, white, noise, rgb, valid, detail)
 
+    check()
+    tilt = enhancement.sky_tilt(rgb, valid, noise, white)
+    corrected_floor, corrected_white = floor, white
+    if tilt.reason == 'bounded-tilt':
+        corrected = rgb - tilt.offset(0, rgb.shape[:2], rgb.shape[:2])
+        corrected_floor, corrected_white, _ = sky_levels(corrected, valid)
+    sensor_noise = enhancement.native_noise(raster, box)
+    _, detail, _ = reduced(raster, box, sensor_noise, check, measured=(rgb, valid), adaptive=True)
+    return Prepared(box, floor, white, noise, rgb, valid, detail, tilt=tilt,
+                    corrected_floor=corrected_floor, corrected_white=corrected_white,
+                    native_noise=sensor_noise, palette_availability=raster.palette_availability,
+                    palette_exposures=raster.count)
 
 def prepare_stars(raster, prepared, check=lambda: None):
     x0, y0, x1, y1 = prepared.box
     model = stellar.fit(raster.color[:, y0:y1, x0:x1], raster.valid[y0:y1, x0:x1], STRIPE, check)
     reduced = []
-    for top, pixels, valid, _, size, support in reduced_stripes(raster, prepared.box, prepared.noise, check):
+    for top, pixels, valid, _, size, support in reduced_stripes(raster, prepared.box, prepared.noise, check, measure_only=True):
         component = stellar.component(pixels, valid, model.stripes[top//STRIPE], top)
         reduced.append(area_average(component, valid, size, support))
     return PreparedStars(model, np.concatenate(reduced))
 
 
+def prepare_palette(prepared, check=lambda: None):
+    if prepared.palette_availability != 'available':
+        raise ValueError('Artistic palettes need a saved integration with recorded LP filter provenance.')
+    check()
+    rgb, floor = prepared.rgb, prepared.floor
+    if prepared.tilt.reason == 'bounded-tilt':
+        amount = Settings.gradient
+        rgb = rgb - amount * prepared.tilt.offset(0, rgb.shape[:2], rgb.shape[:2])
+        floor = floor + amount * (prepared.corrected_floor - floor)
+    mix = palettes.estimate(rgb - floor, prepared.valid, prepared.noise,
+                            prepared.native_noise, prepared.palette_exposures)
+    check()
+    prepared.palette_mix = mix
+
+
+def apply_finish(prepared, rgb, valid, component, detail, settings, top, shape):
+    if prepared.tilt is None:
+        return render(rgb, valid, component, detail, prepared.floor, prepared.white,
+                      prepared.noise, settings)
+    signal = rgb
+    if settings.stars != 1.:
+        signal = signal - stellar_strength(settings) * component
+    if settings.denoise:
+        signal = signal - settings.denoise * detail
+    amount = settings.gradient
+    floor, white = prepared.floor, prepared.white
+    if amount and prepared.tilt.reason == 'bounded-tilt':
+        signal = signal - amount * prepared.tilt.offset(top, rgb.shape[:2], shape)
+        floor = floor + amount * (prepared.corrected_floor - floor)
+        white = white + amount * (prepared.corrected_white - white)
+    if settings.palette != 'natural':
+        if prepared.palette_mix is None:
+            raise ValueError('The artistic palette source has not been prepared.')
+        return enhancement.render(signal, valid, floor, white, prepared.noise, settings,
+                                  palette=(prepared.palette_mix, top, shape))
+    return enhancement.render(signal, valid, floor, white, prepared.noise, settings)
+
+
 def preview(prepared, settings):
     component = prepared.stars.preview if settings.stars != 1. else None
-    return render(prepared.rgb, prepared.valid, component, prepared.detail,
-                  prepared.floor, prepared.white, prepared.noise, settings)
+    return apply_finish(prepared, prepared.rgb, prepared.valid, component, prepared.detail,
+                        settings, 0, prepared.rgb.shape[:2])
 
 
 def export(raster, prepared, settings, check=lambda: None):
     x0,y0,x1,y1 = prepared.box
-    output = np.empty((y1-y0, x1-x0, 3), np.uint8)
-    for top, bottom, pixels, valid, detail in raster.samples(prepared.box, prepared.noise, check):
+    shape = y1-y0, x1-x0
+    output = np.empty((*shape, 3), np.uint8)
+    adaptive = prepared.tilt is not None
+    noise = prepared.native_noise if adaptive else prepared.noise
+    for top, bottom, pixels, valid, detail in raster.samples(
+            prepared.box, noise, check, adaptive=adaptive, measure_only=not settings.denoise):
         component = (stellar.component(pixels, valid, prepared.stars.model.stripes[top//STRIPE], top)
                      if settings.stars != 1. else None)
-        output[top:bottom] = render(pixels, valid, component, detail, prepared.floor,
-                                    prepared.white, prepared.noise, settings)
+        output[top:bottom] = apply_finish(prepared, pixels, valid, component, detail,
+                                          settings, top, shape)
     return output
+
+def enhancement_recipe(prepared, settings):
+    if prepared.tilt is None:
+        return None
+    return {
+        'sky_tilt': prepared.tilt.reason,
+        'tilt_adu_xy': prepared.tilt.slopes.tolist(),
+        'floor_adu': prepared.floor.tolist(),
+        'corrected_floor_adu': prepared.corrected_floor.tolist(),
+        'white_adu': prepared.white,
+        'corrected_white_adu': prepared.corrected_white,
+        'display_noise_adu': prepared.noise,
+        'native_green_noise_adu': prepared.native_noise,
+        'denoise': 'bounded-local-luminance-and-chroma',
+        'applied_gradient': settings.gradient if prepared.tilt.reason == 'bounded-tilt' else 0.,
+    }
 
 
 def jpeg(rgb, comment=None):

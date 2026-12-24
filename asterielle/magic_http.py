@@ -6,6 +6,7 @@ import sqlite3
 
 from . import wish
 from .compositions import Conflict
+from .magic import attended_review, clock, review_reason
 from .device_registry import _unique
 from .projects import digest, uuid
 from .recorded_acquisition import SPEEDS
@@ -30,11 +31,12 @@ def post(handler, calculate, calculations):
             key=uuid(body['id'])
             signature=digest(body)
             with magic.lock:
-                if magic.run and magic.run['request_key']==key:
-                    if magic.run['signature']!=signature:
-                        raise wish.Changed('This authorization already belongs to another request.')
-                    handler.reply(200,magic.snapshot())
-                    return
+                repeated = magic.run and magic.run['request_key']==key
+                if repeated and magic.run['signature']!=signature:
+                    raise wish.Changed('This authorization already belongs to another request.')
+            if repeated:
+                handler.reply(200,magic.snapshot())
+                return
             if (body['acknowledge'] is not True or type(body['adapt']) is not bool or
                     type(body['autofocus']) is not bool or body['kind'] not in ('holodeck','recorded','attended','physical')):
                 raise ValueError('Explicitly authorize the selected MAGIC mode and scope.')
@@ -90,6 +92,9 @@ def summary(magic):
         row=run.get('current') or {}
         rows=run['programme'].get('visits', [])
         visit=row.get('visit') or (rows[run['cursor']] if run['cursor']<len(rows) else {})
-        return dict(id=run['id'],kind=run['kind'],state=run['state'],reason=magic.gate_error or run['reason'],
+        review = attended_review(run, clock())
+        reason = review_reason(run, review)
+        return dict(id=run['id'],kind=run['kind'],state=run['state'],reason=magic.gate_error or reason,
                     target=visit.get('name'),session=row.get('session'),done=run['cursor'],
-                    total=len(run['programme'].get('visits', [])) or 1)
+                    total=len(run['programme'].get('visits', [])) or 1,
+                    attended_review=review)

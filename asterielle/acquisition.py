@@ -1,6 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One explicitly armed camera First Light attempt; never connects equipment."""
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -8,9 +9,11 @@ import hashlib
 import json
 import math
 import os
+import re
 import struct
 import time
 from threading import Event, Lock
+from typing import Callable
 from urllib.parse import urlencode
 from uuid import uuid4
 
@@ -82,10 +85,40 @@ class PreviewInterrupted(Exception):
     """Yield a preview between exchanges before opening the shutter."""
 
 
+# ASCOM Camera reports UTC FITS timestamps, with seconds and optional fractional
+# seconds. Require precision representable by the host and the FITS writer.
+EXPOSURE_TIMESTAMP = re.compile(
+    r'[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}'
+    r'(\.[0-9]{1,6})?(?:Z|[+-][0-9]{2}:[0-9]{2})?'
+)
+
+
 def exposure_timestamp(value):
     """Parse the camera time for identity comparisons in a single time zone."""
+    if type(value) is not str or not EXPOSURE_TIMESTAMP.fullmatch(value):
+        raise ValueError('Invalid camera timestamp.')
     parsed = datetime.fromisoformat(value.replace('Z', '+00:00'))
-    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    try:
+        return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed.astimezone(timezone.utc)
+    except OverflowError as error:
+        raise ValueError('Invalid camera timestamp.') from error
+
+
+def bound_exposure_start(observed, commanded, received, seconds, previous=None):
+    """Correlate measured device timing with this command and image transfer."""
+    if type(seconds) not in (int, float) or not 0 < seconds <= max(FIELD_SECONDS):
+        raise ValueError('Measured exposure timing is incomplete.')
+    start, sent, arrival = map(exposure_timestamp, (observed, commanded, received))
+    # A whole-second reading can identify a start within that displayed
+    # second. Fractional readings must be at or after the command. Neither
+    # form can make the shutter start before the host could have opened it.
+    whole_second = '.' not in observed
+    earliest = max(sent, start)
+    if ((previous is not None and start <= previous)
+            or start < (sent.replace(microsecond=0) if whole_second else sent)
+            or (arrival - earliest).total_seconds() < seconds):
+        raise ValueError('Measured exposure timing does not match this camera capture.')
+    return start
 
 def allowed(method, path, number=0, *, workbench=False):
     """No arbitrary methods, setters, peer image reads or endpoint variants."""
@@ -113,6 +146,9 @@ class ExposureTarget:
     prior_original: str | None = None
     field_stop: Event | None = None
     field_abort: Event | None = None
+    mount_lease: dict | None = None
+    visit_admission: Callable | None = None
+    requested_filter: str | None = None
 
 def statistics(image, check):
     count=0; total=0; squares=0; nonzero=0; low=None; high=None
@@ -368,7 +404,11 @@ class Acquisition:
             with self.service.lock:
                 if self.service._stopped or not self.service._preview.matches(self.service._first_light.owned_target(record,target.number),target.owner):
                     raise PreviewError('ownership_lost')
-                if (tracked or target.observing) and not self.service._live.owns(record):raise PreviewError('mount_ownership_lost')
+                if tracked or target.observing:
+                    mount = self.service._live
+                    if (not mount.owns(record) or target.mount_lease is not None
+                            and mount._leases.get(record['id']) is not target.mount_lease):
+                        raise PreviewError('mount_ownership_lost')
         def state(value):
             with self.service.lock:
                 report['state']=value
@@ -423,7 +463,8 @@ class Acquisition:
 
         def capture_identity(previous):
             try:
-                stamp = exposure_timestamp(completion_read('camera', target.number, 'lastexposurestarttime'))
+                reported = completion_read('camera', target.number, 'lastexposurestarttime')
+                stamp = exposure_timestamp(reported)
                 actual = completion_read('camera', target.number, 'lastexposureduration')
             except (ValueError, OverflowError):
                 raise PreviewError('exposure_identity_unverified_after_lost_reply') from None
@@ -432,7 +473,7 @@ class Acquisition:
             if (stamp <= previous or not sent-timedelta(seconds=1) <= stamp <= upper
                     or not 0 < actual or abs(actual-duration) > min(.1, max(.005, duration*.02))):
                 raise PreviewError('exposure_identity_unverified_after_lost_reply')
-            return stamp, actual
+            return stamp, actual, reported
 
         def peers(read=get):
             result={}
@@ -454,6 +495,20 @@ class Acquisition:
             if values['alignmentmode']!=0 or values['tracking'] is not False or values['slewing'] is not False:
                 raise PreviewError('mount_not_idle')
             values['measured_at']=datetime.now(timezone.utc).isoformat();return values
+
+        def filter_position():
+            return get('filterwheel', 0, 'names'), get('filterwheel', 0, 'position')
+
+        def read_filter():
+            from .project_history import normalize_band
+            names, position = filter_position()
+            if not 0 <= position < len(names):
+                raise PreviewError('filter_position_not_settled')
+            observed = normalize_band(names[position])
+            if observed is not None and sum(normalize_band(name) == observed for name in names) != 1:
+                raise PreviewError('filter_position_ambiguous')
+            return position, names[position]
+
         try:
             marker=getattr(raw,'fixture_only',None)
             # Both production (False) and synthetic (True) transports declare
@@ -594,17 +649,6 @@ class Acquisition:
             if target.field_stop and target.field_stop.is_set():
                 publish(state='cancelled_before_start')
                 return
-            field_filter = None
-            if target.field_camera and target.number == 0:
-                try:
-                    names = get('filterwheel',0,'names')
-                    pos = get('filterwheel',0,'position')
-                except PreviewError:
-                    pass
-                else:
-                    if not 0<=pos<len(names):
-                        raise PreviewError('filter_position_not_settled')
-                    field_filter = (pos,names[pos])
             can_abort = target.field_camera and get('camera',target.number,'canabortexposure')
             if driver!=DRIVER and not can_abort:
                 raise PreviewError('stationary_capture_requires_abort_capability')
@@ -618,19 +662,101 @@ class Acquisition:
                 if target.field_stop and target.field_stop.is_set():
                     publish(state='cancelled_before_start')
                     return
+            field_filter = None
+            if target.field_camera and target.number == 0:
+                if target.requested_filter is None:
+                    # Keep the legacy, current-filter capture contract.
+                    try:
+                        names, position = filter_position()
+                    except PreviewError:
+                        pass
+                    else:
+                        if not 0 <= position < len(names):
+                            raise PreviewError('filter_position_not_settled')
+                        field_filter = (position, names[position])
+                else:
+                    from .project_history import normalize_band
+                    band = {'ircut': 'IR/CUT', 'lp': 'LP'}[target.requested_filter]
+                    # The capture owns the instrument. Read the wheel after the
+                    # rest of preflight, just before the guarded exposure request.
+                    try:
+                        field_filter = read_filter()
+                    except (ValueError, OSError) as error:
+                        reason = f'Cannot verify the requested {band} filter. Check the wheel and retry.'
+                        publish(filter_error=reason)
+                        raise PreviewError(reason) from error
+                    publish(filter_before=field_filter[1])
+                    if normalize_band(field_filter[1]) != target.requested_filter:
+                        reason = f'Requested {band}, but the wheel reports {field_filter[1]}. Check the wheel and retry.'
+                        publish(filter_error=reason)
+                        raise PreviewError(reason)
             check();tx+=1;state('starting')
-            # Consume before dispatch: an ambiguous acknowledgement is never retried.
-            dispatched_at = time.monotonic()
-            publish(exposure_started=True, exposure_acknowledged=False,
-                    command_sent_at=datetime.now(timezone.utc).isoformat())
+            dispatched_at = None
+            admit_visit = None
+
+            def mark_dispatched():
+                nonlocal dispatched_at
+                # Once bytes may have left, an ambiguous acknowledgement is never retried.
+                dispatched_at = time.monotonic()
+                publish(exposure_started=True, exposure_acknowledged=False,
+                        command_sent_at=datetime.now(timezone.utc).isoformat())
+
+            def before_send(prepare_write):
+                def commit():
+                    prepare_write()
+                    mark_dispatched()
+
+                if admit_visit is None:
+                    commit()
+                elif not admit_visit(commit):
+                    raise PreviewInterrupted
+
+            @contextmanager
+            def start_guard():
+                nonlocal admit_visit
+                # Read authoritative programme evidence before taking the
+                # equipment and Stop locks. The returned guard commits locally.
+                if target.field_stop.is_set():
+                    raise PreviewInterrupted
+                if target.visit_admission is not None:
+                    admit_visit = target.visit_admission(duration)
+                    if admit_visit is None:
+                        raise PreviewInterrupted
+                # The socket is ready. Hold ownership and Stop through the
+                # bounded request write, with acknowledgement outside these locks.
+                with self.service.lock, target.field_stop.dispatch:
+                    if target.field_stop.is_set():
+                        raise PreviewInterrupted
+                    check()
+                    deadline = min(budget.deadline, target.owner.lease['expires_at'])
+                    if target.mount_lease is not None:
+                        deadline = min(deadline, target.mount_lease['expires_at'])
+                    yield deadline
+
+            dispatch_options = {}
+            if target.field_stop is not None:
+                dispatch_options = dict(write_guard=start_guard, before_send=before_send)
+            else:
+                mark_dispatched()
             body=urlencode(dict(ClientID=41020,ClientTransactionID=tx,Duration=duration,Light='true'))
             start_path=f'/api/v1/camera/{target.number}/startexposure'
             start_unconfirmed = False
+
+            def send_start(timeout):
+                try:
+                    return raw._exchange(endpoint,'PUT',start_path,timeout,body,**dispatch_options)
+                except PreviewInterrupted:
+                    # The transport closed without sending a command.
+                    return None
+
             try:
-                response=ack(transport.call('PUT',endpoint,start_path,5,
-                    lambda t:raw._exchange(endpoint,'PUT',start_path,t,body)),tx)
+                data = transport.call('PUT',endpoint,start_path,5,send_start)
+                if data is None:
+                    raise PreviewInterrupted
+                response = ack(data, tx)
             except (TimeoutError, ConnectionError, AlpacaError) as error:
-                if (not target.field_camera or previous_start is None or transport.closed is not True
+                if (not report['exposure_started'] or not target.field_camera
+                        or previous_start is None or transport.closed is not True
                         or isinstance(error, AlpacaError) and str(error) not in ('invalid_ack', 'truncated_response')):
                     raise
                 start_unconfirmed = True
@@ -767,6 +893,8 @@ class Acquisition:
                           gain=values['gain'],command_sent_at=report['command_sent_at'],received_at=received_at,captured_at=None)
             # Persist only settings already verified by this bounded preflight; no new GETs.
             metadata.update(offset=values['offset'],readout_mode=values['readoutmode'],bin_x=values['binx'],bin_y=values['biny'],start_x=values['startx'],start_y=values['starty'])
+            verify_timing = target.field_camera and not target.terrestrial and target.full_frame
+            device_start = None
             if target.full_frame:
                 timing_readback = {}
                 for member in EXPOSURE_METADATA:
@@ -776,24 +904,54 @@ class Acquisition:
                         if member=='lastexposureduration' and 0<value<=(max(FIELD_SECONDS) if target.field_camera else 1):
                             metadata['actual_exposure_seconds']=value
                         if member=='lastexposurestarttime':
+                            if verify_timing:
+                                device_start = value
+                                continue
                             date=datetime.fromisoformat(value.replace('Z','+00:00'))
                             if date.tzinfo is None:date=date.replace(tzinfo=timezone.utc)
                             sent=datetime.fromisoformat(report['command_sent_at'])
                             if abs((date-sent).total_seconds())<=5:
                                 metadata['captured_at']=date.astimezone(timezone.utc).isoformat()
-                    except (PreviewError,ValueError) as failure:
+                    except (ValueError, OverflowError, TimeoutError, ConnectionError) as failure:
                         timing_readback[member] = {'unavailable':getattr(failure,'reason','invalid_value'), 'error_number':getattr(failure,'error_number',None)}
                 publish(exposure_timing_readback=timing_readback)
                 metadata['driver_version'] = values['driverversion']
                 if target.terrestrial or not target.field_camera:
                     metadata['imaging_mode'] = 'terrestrial'
+            if measured_identity is not None:
+                captured_at, actual_duration, device_start = measured_identity
+                metadata.update(actual_exposure_seconds=actual_duration, captured_at=captured_at.isoformat())
+            if verify_timing:
+                try:
+                    if previous_start is None and not seen_pending:
+                        raise ValueError('The camera did not establish a new exposure.')
+                    start = bound_exposure_start(device_start, metadata['command_sent_at'],
+                                                 received_at, metadata.get('actual_exposure_seconds'),
+                                                 previous_start)
+                except (ValueError, OverflowError):
+                    # Preserve the raster and request even if its device
+                    # timing does not identify this particular exposure.
+                    metadata.pop('actual_exposure_seconds', None)
+                    metadata['captured_at'] = None
+                else:
+                    metadata['captured_at'] = start.isoformat(timespec='microseconds' if '.' in device_start else 'seconds')
+                publish(exposure_timing_verified=metadata['captured_at'] is not None)
+            if target.full_frame:
                 publish(actual_exposure_seconds=metadata.get('actual_exposure_seconds'),
                         captured_at=metadata['captured_at'])
-            if measured_identity is not None:
-                captured_at, actual_duration = measured_identity
-                metadata.update(actual_exposure_seconds=actual_duration, captured_at=captured_at.isoformat())
-                publish(actual_exposure_seconds=actual_duration, captured_at=captured_at.isoformat())
-            if field_filter:
+            if target.requested_filter is not None:
+                try:
+                    after_filter = read_filter()
+                except (ValueError, OSError):
+                    after_filter = None
+                publish(filter_after=after_filter[1] if after_filter else None)
+                if after_filter == field_filter:
+                    metadata['filter_name'] = field_filter[1]
+                else:
+                    ending = f'the wheel reports {after_filter[1]}' if after_filter else 'wheel readback is unavailable'
+                    publish(filter_error=f'Cannot verify {band} for this exposure. Before capture the wheel '
+                                         f'reported {field_filter[1]}, and afterward {ending}. Original retained.')
+            elif field_filter:
                 try:
                     after_filter = get('filterwheel',0,'position')
                 except PreviewError:
@@ -812,11 +970,12 @@ class Acquisition:
                 same_with_identity = False
                 if survey_identity is not None:
                     try:
-                        stamp, actual = capture_identity(previous_start)
+                        identity = capture_identity(previous_start)
                     except (PreviewError, OverflowError):
                         pass
                     else:
-                        same_with_identity = (survey_identity == (stamp,actual) and
+                        stamp, actual, _ = identity
+                        same_with_identity = (survey_identity == identity and
                                               metadata['captured_at'] == stamp.isoformat() and
                                               metadata['actual_exposure_seconds'] == actual)
                 if not same_with_identity:

@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest an improvement for future consideration.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Ideas are welcome. A submission does not imply an implementation commitment or release date. The current feature lock prioritizes stabilization.
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to accomplish?
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: Suggested approach or existing workaround
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Please omit private details and credentials.

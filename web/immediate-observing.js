@@ -1,11 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {openPictureFrame,pictureFrame,observingFrame,imageIdentity} from '/picture-frame.js';
-import {acquisitionField,acquisitionTargetId,appendTarget,createStore,formatDuration,loadPlanContext,observingDesignation,observingObjectives,validateLibraryManifest,withPlanWrite} from '/planner-model.js';
+import {acquisitionField,acquisitionTargetId,appendTarget,createStore,formatDuration,visitGoalSeconds,loadPlanContext,observingDesignation,observingObjectives,validateLibraryManifest,withPlanWrite} from '/planner-model.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {installTargetPictures} from '/target-pictures.js';
 import {paintStorage} from '/observatory-storage.js';
 import {sessionFetch} from '/browser-session.js';
+import {installHeaterControl} from '/heater-control.js';
+import {capturePreferencesKey,rememberFilterChoice} from '/observing-preferences.js';
+const paintHeater=installHeaterControl(document.getElementById('observe-heater'),selection=>send('field_accessory',{kind:'heater',selection}));
 
 
 const $ = id => document.getElementById('observe-'+id);
@@ -118,7 +121,7 @@ const phases = {
   disconnecting:'Stowing and disconnecting…', failed:'The operation could not finish',
   action_required:'Check the telescope before continuing',
 };
-const stoppable = ['preparing','acquiring','focusing','imaging','aligning','stopping'];
+const stoppable = ['preparing','acquiring','focusing','configuring','imaging','aligning','stopping'];
 let csrf, state, pending = false, polling = false, searchVersion = 0, networkError = '', lastCapture;
 let actionVersion = 0, connectionError = '';
 let planManifest, plannedVisit;
@@ -141,7 +144,7 @@ for(const control of Object.values(checkControls)){
     try{localStorage.setItem(exposureChecksKey,JSON.stringify(exposureChecks()));}catch{}
   });
 }
-const preferencesKey = 'openseestar.observe.capture-settings.v1';
+const preferencesKey = capturePreferencesKey;
 
 function retryEquipment(s) {
   return s?.source==='alpaca' && (s.phase==='action_required'||
@@ -338,7 +341,11 @@ function paint() {
   $('connect').disabled = !csrf || Boolean(busy) || (!connected && isPhysical() && !$('device').value);
   if (!s.source&&s.operating_context?.mode==='simulator') $('connect').textContent='Connect Simulator';
   if (s.source === 'simulator' || s.source === 'alpaca') $('connect').textContent =
-    s.motion_stop_check?'Check mount position':retryEquipment(s)?'Retry connection':'Disconnect';
+    s.motion_stop_check?'Check mount position':s.partial_arm?'Stow & disconnect':retryEquipment(s)?'Retry connection':'Disconnect';
+  if (s.source === 'alpaca') {
+    const armStatus = {deploying:'Opening arm…', stopping_arm:'Checking stopped arm…', stowing:'Stowing arm…'}[s.phase];
+    if (armStatus) $('connect').textContent = armStatus;
+  }
   if (inTerrestrial) {
     $('connect').textContent = 'Return to Observe';
     $('connect').disabled = Boolean(!csrf || pending || s.busy);
@@ -398,13 +405,13 @@ function paint() {
       (Number.isFinite(solution.initial_offset_arcmin)?' · Initial error '+solution.initial_offset_arcmin.toFixed(2)+'′':'')
     : solution?.state==='checking'?'Matching catalogue stars…':solution?.reason||'';
   const staleCamera=field && s.source==='alpaca' && s.camera_link!=='verified';
-  const cameraStatus=s.camera_link==='recovery'?'Camera ownership needs review in Equipment':'Waiting for a fresh camera readback';
+  const cameraStatus=s.partial_arm?'Arm stopped partway · use Stow & disconnect':s.camera_link==='recovery'?'Camera ownership needs review in Equipment':'Waiting for a fresh camera readback';
   if(staleCamera && !busy) $('connection').textContent=cameraStatus;
   if(inTerrestrial) $('connection').textContent=s.busy?'Returning to Observe…':'Telescope in Terrestrial';
   const enc=s.encoder_report||{};
   const lastRead=Date.parse(enc.read_at);
   const encoderFields=[({0:'Alt/Az',1:'Equatorial',2:'German equatorial'})[enc.alignmentmode],
-    enc.athome===true?'At home':enc.athome===false?'Away from home':null,
+    enc.athome===true?(s.partial_arm?'Home switch on':'At home'):enc.athome===false?'Away from home':null,
     Number.isFinite(enc.altitude)?'altitude encoder '+enc.altitude.toFixed(2)+'°':null,
     enc.tracking===false?'tracking off':enc.tracking===true?'tracking on':null].filter(Boolean);
   $('encoder').hidden=!encoderFields.length||s.source!=='alpaca';
@@ -414,6 +421,8 @@ function paint() {
   $('field-stow').disabled=!csrf||s.source!=='alpaca'||(busy?!(s.camera_preview&&s.camera_preview.state!=='stopping'&&['terrestrial_preview','nudging'].includes(s.phase)):!['ready','stopped','failed'].includes(s.phase));
   $('field-abort').hidden=!field||!busy||!s.independent_stack||!['imaging','preparing'].includes(s.phase);
   $('field-start').disabled=!csrf||staleCamera||!field||s.source!=='alpaca'||Boolean(busy)||!['ready','stopped'].includes(s.phase);
+  paintHeater(s.heater,csrf&&!busy&&['ready','stopped'].includes(s.phase)&&s.camera_link==='verified',s.source==='alpaca');
+  $('filter').disabled=Boolean(busy);
   const accessoryReady=field&&!staleCamera&&s.source==='alpaca'&&!busy&&['ready','stopped'].includes(s.phase);
   for (const id of ['read-wheel','read-focus']) $(id).disabled=!accessoryReady;
   const wheel=s.filterwheel,signature=JSON.stringify(wheel||null);
@@ -423,8 +432,10 @@ function paint() {
     if(wheel) $('wheel').value=wheel.name;
   }
   $('apply-wheel').disabled=$('wheel').disabled=!accessoryReady||!wheel;
-  $('focus-position').textContent=s.focuser?'Position '+s.focuser.position:'';
-  $('focus-minus').disabled=$('focus-plus').disabled=!accessoryReady||!s.focuser;
+  const focus=s.focuser;
+  $('focus-position').textContent=focus?['Position '+focus.position,focus.manual_focus_status].filter(Boolean).join(' · '):'';
+  $('focus-minus').disabled=!accessoryReady||!focus?.manual_steps?.includes(-10);
+  $('focus-plus').disabled=!accessoryReady||!focus?.manual_steps?.includes(10);
   const fieldPointing=field&&s.independent_pointing_available;
   $('virtual-guide').hidden=source!=='simulator';
   $('virtual-equipment').hidden=source!=='simulator'||Boolean(connected);
@@ -589,7 +600,7 @@ function paint() {
   if (field && s.phase==='stopped') $('phase').textContent=s.stats?.accepted?'Field capture ended · saved integration':'Field capture ended · inspect exposure results';
   if (checkingLink && s.phase==='ready') $('phase').textContent='Checking telescope connection…';
   if (!recorded && !s.source && s.phase==='disconnected') $('phase').textContent=s.captures?.length ? 'Disconnected · previous images are available below' : 'Disconnected · connect to begin';
-  if(s.phase==='disconnected' && s.stow_evidence) $('phase').textContent=s.stow_evidence;
+  if(s.phase==='disconnected' && s.stow_evidence) $('phase').textContent='Last equipment release · '+s.stow_evidence;
   const settings = s.settings;
   const hasSettings = settings && ['preparing','acquiring','focusing','imaging','stopping','stopped'].includes(s.phase);
   $('session-settings').hidden = !hasSettings;
@@ -599,7 +610,8 @@ function paint() {
     ? settings.seconds+' s exposures until Stop' : settings.count+' requested × '+settings.seconds+' s';
   if(s.requested_filter&&s.observing_sequence){
     const label=s.requested_filter==='lp'?'LP':'IR/CUT';
-    const status=s.verified_filter?' · '+s.verified_filter+' verified for this run':' · '+label+' requested, awaiting verification';
+    const status=s.verified_filter?' · '+s.verified_filter+' verified for the latest exposure':
+      ' · '+label+' requested, '+(['failed','stopped','action_required'].includes(s.phase)?'unverified':'awaiting verification');
     $('session-settings').textContent=(hasSettings?$('session-settings').textContent:'Filter')+status;
     $('session-settings').hidden=false;
   }
@@ -621,26 +633,32 @@ function paint() {
   $('session-identity').textContent = identity;
   $('session-identity').hidden = !identity;
   const stats = s.stats;
-  $('stats').hidden = !stats || (historical && !keepImage) || (!recordedSession && Boolean(connectionError));
+  const pointingOnly = field && s.observing_sequence && !Object.hasOwn(s.observing_sequence,'capture');
+  $('stats').hidden = !stats || pointingOnly || (historical && !keepImage) || (!recordedSession && Boolean(connectionError));
   if (stats) {
     const total = stats.accepted != null && stats.rejected != null ? stats.accepted+stats.rejected : null;
     const prefix=s.source==='simulator'?'':keepImage?'Independent ':s.source==='telescope'?'Native ':'';
-    const rows = [['Accepted',stats.accepted,prefix],['Rejected',stats.rejected,prefix],
-                  ['Requested integration',stats.integration_seconds==null && stats.requested_integration_seconds?formatDuration(stats.requested_integration_seconds)+' requested · shutter time unavailable':null],
-                  ['Acceptance',total ? Math.round(100*stats.accepted/total)+'%' : null],
-                  ['Integration',stats.integration_seconds == null ? null : formatDuration(stats.integration_seconds)]];
-    for (const [label,value,scope=''] of rows) {
-      let metric = $('stats').querySelector('[data-metric="'+label+'"]');
+    const nominal=Number.isFinite(stats.nominal_integration_seconds);
+    const rows = [['accepted','Accepted',stats.accepted,prefix],['rejected','Rejected',stats.rejected,prefix],
+                  ['nominal',nominal?'Nominal accepted':'Requested integration',nominal?
+                      formatDuration(stats.nominal_integration_seconds)+' · '+stats.nominal_accepted+' unique accepted exposures':
+                      stats.integration_seconds==null && stats.requested_integration_seconds?
+                        formatDuration(stats.requested_integration_seconds)+' requested · shutter time unavailable':null],
+                  ['acceptance','Acceptance',total ? Math.round(100*stats.accepted/total)+'%' : null],
+                  ['integration',nominal?'Device-timed integration':'Integration',stats.integration_seconds == null ? null : formatDuration(stats.integration_seconds)]];
+    for (const [key,label,value,scope=''] of rows) {
+      let metric = $('stats').querySelector('[data-metric="'+key+'"]');
       if (!metric) {
         metric=node('div');
-        metric.dataset.metric=label;
+        metric.dataset.metric=key;
         metric.append(node('dt'),node('dd'));
         $('stats').append(metric);
       }
       metric.hidden=value==null;
       const term=(stats.emulated?'Simulated ':'')+(scope?scope+label.toLowerCase():label);
       if(metric.firstChild.textContent!==term) metric.firstChild.textContent=term;
-      if(value!=null && metric.lastChild.textContent!==String(value)) metric.lastChild.textContent=value;
+      const reading=value==null?'':String(value);
+      if(metric.lastChild.textContent!==reading) metric.lastChild.textContent=reading;
     }
   }
   const captures = s.captures || [];
@@ -736,6 +754,8 @@ async function addToPlan() {
       return;
     }
     appendTarget(plan,state.target,planManifest);
+    const active=plan.plans.find(row=>row.id===plan.selected_plan_id);
+    active.items.at(-1).capture={filter:$('filter').value,seconds:active.items.at(-1).capture?.seconds??null};
     await withPlanWrite(()=>store.save(plan));
     $('search-note').textContent = state.target.name+' added to your plan.';
   } catch (error) {
@@ -744,15 +764,20 @@ async function addToPlan() {
 }
 const accessory=(kind,selection=null)=>send('field_accessory',{kind,selection});
 $('read-wheel').onclick=()=>accessory('filterwheel');
-$('apply-wheel').onclick=()=>accessory('filterwheel',$('wheel').value);
+$('apply-wheel').onclick=()=>{
+  const name=$('wheel').value,filter=({'IR/CUT':'ircut',IR:'ircut',LP:'lp'})[name];
+  if(filter){$('filter').value=filter;rememberSettings();}
+  accessory('filterwheel',name);
+};
 $('read-focus').onclick=()=>accessory('focuser');
 $('focus-minus').onclick=()=>accessory('focuser',-10);
 $('focus-plus').onclick=()=>accessory('focuser',10);
 $('field-stow').onclick = () => {
-  const alreadyHome = state?.encoder_report?.athome===true&&state.encoder_report?.tracking===false;
-  const confirmed = $('field-clearance').checked;
-  if(alreadyHome||confirmed)send('field_stow',{attended:confirmed});
-  else if(window.confirm('Is the telescope arm clear to fold?'))send('field_stow',{attended:true});
+  const pose=state?.encoder_report;
+  const alreadyHome = !state?.partial_arm && pose?.athome===true && pose.tracking===false &&
+    pose.slewing===false && pose.altitude>=-90 && pose.altitude<=-89;
+  const attended = !alreadyHome && window.confirm('Is the telescope arm clear to fold?');
+  if (alreadyHome || attended) send('field_stow',{attended});
 };
 $('field-use-location').onclick = () => send('field_location',{timezone:Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC'});
 $('field-check').onclick = () => send('field_check');
@@ -768,13 +793,14 @@ $('virtual-equipment').onclick=event=>{
 };
 $('field-goto').onclick = () => send('field_goto',{setup_confirmed:$('field-clearance').checked});
 $('field-image').onclick = () => send('field_image',{
-  setup_confirmed:$('field-clearance').checked,seconds:Number($('target-seconds').value),
+  setup_confirmed:$('field-clearance').checked,filter:$('filter').value,seconds:Number($('target-seconds').value),
   count:Number($('target-count').value),autofocus:$('field-autofocus').checked,dither:$('field-dither').checked
 });
 $('field-abort').onclick = () => send('field_abort');
 $('field-start').onclick = () => send('field_capture',{seconds:Number($('field-seconds').value),count:Number($('field-count').value)});
 $('start-recorded').onclick = () => send('recorded_start',{dataset:$('dataset').value,speed:Number($('speed').value),...exposureChecks()});
 $('connect').onclick = () => state?.phase==='terrestrial' ? send('terrestrial_return') : state?.motion_stop_check ? send('field_check_stop') :
+  state?.partial_arm ? $('field-stow').click() :
   retryEquipment(state)
   ? send('connect',{source:'alpaca',profile_id:$('device').value})
   : state?.source ? send('disconnect') :
@@ -796,6 +822,8 @@ $('image').onclick = async () => {
         const field=acquisitionField(state.target);
         if(acquisitionTargetId(actual)!==state.target?.id||
            planned.duration_minutes!==actual.duration_minutes||
+           planned.wall_budget!==actual.wall_budget||
+           visitGoalSeconds(planned)!==visitGoalSeconds(actual)||
            planned.visit_revision!==actual.visit_revision||
            JSON.stringify(planned.capture)!==JSON.stringify(actual.capture)||
            JSON.stringify(field)!==JSON.stringify(plannedVisit.field)||
@@ -870,11 +898,17 @@ async function start() {
       target=acquisitionTargetId(context.item);
       if(context.item.capture?.filter)$('filter').value=context.item.capture.filter;
       if(context.item.capture?.seconds)$('exposure').value=String(context.item.capture.seconds);
-      $('goal').value='custom';$('minutes').value=String(context.item.duration_minutes);
+      const integration=visitGoalSeconds(context.item);
+      // Observe's manual duration input accepts whole minutes. Leave a
+      // fractional request for explicit capture review.
+      $('goal').value=integration>=60&&integration%60===0?'custom':'';
+      if($('goal').value==='custom')$('minutes').value=String(integration/60);
       const back=node('a','Return to Mission Control');back.className='button';
       back.href='/planner?plan='+encodeURIComponent(context.plan.id)+'#plan';
       $('target-name').after(back);
-      const summary=node('p',context.plan.name+' · '+formatDuration(context.item.duration_minutes*60)+' visit goal · Holodeck can verify visit credit');
+      const summary=node('p',context.plan.name+' · '+formatDuration(integration)+' integration goal'+
+        (context.item.wall_budget?' · '+formatDuration(context.item.duration_minutes*60)+' reserved wall time':'')+
+        ($('goal').value?'':' · Choose a supported capture duration')+' · Holodeck can verify visit credit');
       $('target-name').after(summary);
     }
     if (target && !state.busy && target !== state.target?.id) await send('target',{target_id:target});
