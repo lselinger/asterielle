@@ -34,7 +34,10 @@ class CameraSource(ExposureSource):
         for _ in count() if self.discovered is None else range(self.discovered):
             if self.stop.is_set():
                 break
-            yield self.take()
+            frame = self.take()
+            yield frame
+            if frame is not None and frame.filter_error:
+                raise RuntimeError(frame.filter_error)
 
 
 class AlpacaCamera:
@@ -807,9 +810,9 @@ class AlpacaCamera:
         report = self.observe_mount()
         return self.arm_readback(report) == 'home' and report.get('atpark') is True
 
-    def frame(self, seconds, destination, *, display=True):
+    def frame(self, seconds, destination, *, display=True, requested_filter=None):
         self.observing.storage.require_camera_integration_space(destination)
-        result = self.capture_frame(seconds)
+        result = self.capture_frame(seconds, requested_filter=requested_filter)
         if result is None:
             return None
         store = CaptureStore(self.service.directory)
@@ -818,6 +821,13 @@ class AlpacaCamera:
         with store.root() as fd:
             pixels, meta = store.image(fd, identifier)
         frame = preserve_camera_fits(path, pixels, meta)
+        if requested_filter is not None:
+            from .project_history import normalize_band
+            reason = result.get('filter_error')
+            if not reason and normalize_band(frame.filter) != requested_filter:
+                reason = 'The retained exposure does not verify the requested filter. Original retained.'
+            if reason:
+                frame = replace(frame, invalid=reason, filter_error=reason)
         if not display:
             return frame
         # The estimate includes the files actually written by this capture
@@ -835,7 +845,8 @@ class AlpacaCamera:
             self.observing.publish(preview_id=identifier)
         return frame
 
-    def capture_frame(self, seconds, *, camera=0, terrestrial=False, interrupt=None, survey_frame=False):
+    def capture_frame(self, seconds, *, camera=0, terrestrial=False, interrupt=None, survey_frame=False,
+                      requested_filter=None):
         """Acquire one verified preview or original through the shared owner."""
         if seconds not in FIELD_SECONDS:
             raise ValueError('Select a qualified camera exposure duration.')
@@ -862,7 +873,8 @@ class AlpacaCamera:
             target = replace(target,field_stop=interrupt if interrupt is not None else self.observing.stop,field_abort=self.abort,
                              prior_original=self.last_originals.get(camera), survey_frame=survey_frame,
                              mount_lease=service._live._leases[self.key] if ('telescope', 0) in expected else None,
-                             visit_admission=visit.prepare_pointing if visit else None)
+                             visit_admission=visit.prepare_pointing if visit else None,
+                             requested_filter=requested_filter)
             service._acquisition.report = None
             session._start('session_field_camera', self.key, preview=target, observing=True)
             worker = session.thread

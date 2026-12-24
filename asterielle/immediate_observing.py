@@ -1158,6 +1158,7 @@ class ImmediateObserving:
             raise ValueError('Choose IR/CUT or LP explicitly.')
         if physical_visit and requested_filter not in (None,physical_visit.link['filter']):
             raise PermissionError('The selected filter differs from the authorized programme.')
+        band = physical_visit.link['filter'] if physical_visit else requested_filter
         sky_target = target or measured_target
 
         def active_site():
@@ -1189,7 +1190,7 @@ class ImmediateObserving:
         self.publish(id=identifier, phase='preparing', observing_target=measured_target or {'name':name},
                      stats=None, error=None, captures=[], preview_id=None, stack_revision=None, focus_evidence=None, focus_samples=None,
                      recorded_outcome=None, recorded_products=[], field_solution=None, independent_stack=True, image_source='alpaca',
-                     requested_filter=None, verified_filter=None,
+                     requested_filter=band, verified_filter=None,
                      observing_sequence=dict(slew='pending', centre='pending',
                                              focus='pending' if autofocus else 'skipped', capture='pending',
                                              finish='pending') if target else None,
@@ -1216,7 +1217,21 @@ class ImmediateObserving:
                 directions = (0, 1, 2, 3, 1, 0, 3, 2)
                 self.publish(status='Dithering and checking mount settle')
                 adapter.dither(target, directions[(completed // 3 - 1) % len(directions)])
-            frame = adapter.frame(seconds, originals)
+            if band is None:
+                frame = adapter.frame(seconds, originals)
+            else:
+                # A prior selection or exposure cannot verify this capture.
+                self.publish(verified_filter=None)
+                try:
+                    frame = adapter.frame(seconds, originals, requested_filter=band)
+                except (OSError, RuntimeError, ValueError):
+                    self.publish(filterwheel=None)
+                    raise
+                if frame is not None:
+                    if frame.filter_error:
+                        self.publish(filterwheel=None)
+                    else:
+                        self.publish(verified_filter=frame.filter)
             return physical_visit.verify(frame, target) if physical_visit and frame else frame
 
         def run():
@@ -1225,16 +1240,14 @@ class ImmediateObserving:
                 if physical_visit:
                     if not physical_visit.check_window(seconds):
                         raise ObservingCancelled()
-                    self.publish(requested_filter=physical_visit.link['filter'])
                     wheel = physical_visit.select_filter(adapter)
-                    self.publish(verified_filter=wheel['name'], filterwheel=wheel)
+                    self.publish(filterwheel=wheel)
                     if not physical_visit.check_window(seconds):
                         raise ObservingCancelled()
                 elif requested_filter is not None:
                     from .onboard_accessories import select_observing_filter
-                    self.publish(requested_filter=requested_filter, verified_filter=None)
                     wheel = select_observing_filter(adapter, requested_filter)
-                    self.publish(verified_filter=wheel['name'], filterwheel=wheel)
+                    self.publish(filterwheel=wheel)
                 if sky_target:
                     adapter.pointing_visit = physical_visit
                     checks = self.recorded_root / 'pointing' / identifier

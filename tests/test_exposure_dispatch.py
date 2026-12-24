@@ -49,7 +49,33 @@ class ExposureDispatchTest(TestCase):
                         self.assertFalse(report['exposure_timing_verified'])
                         self.assertFalse(recovery)
 
-    def capture(self, case):
+    def test_explicit_filter_requires_agreement_before_every_exposure(self):
+        for case, band in (('wrong filter', 'lp'), ('wrong filter', 'ircut'),
+                           ('missing filter', 'lp'), ('ambiguous filter', 'lp'),
+                           ('unsettled filter', 'lp')):
+            with self.subTest(case=case, band=band):
+                report, starts, recovery = self.capture(case, band)
+                self.assertEqual(starts, 0)
+                self.assertFalse(report['exposure_started'])
+                self.assertFalse(report['original_preserved'])
+                self.assertEqual(report['error'], report['filter_error'])
+                self.assertFalse(recovery)
+
+    def test_filter_evidence_and_preservation_after_exposure(self):
+        for case, band, expected in (('control', 'lp', 'LP'), ('control', 'ircut', 'IR'),
+                                     ('changed after exposure', 'lp', None),
+                                     ('missing after exposure', 'lp', None),
+                                     ('missing filter', None, None)):
+            with self.subTest(case=case, band=band):
+                report, starts, recovery = self.capture(case, band)
+                self.assertEqual(starts, 1)
+                self.assertTrue(report['final_state_verified'])
+                self.assertTrue(report['original_preserved'])
+                self.assertFalse(recovery)
+                self.assertEqual(report['stored_filter'], expected)
+                self.assertEqual('filter_error' in report, case.endswith('after exposure'))
+
+    def capture(self, case, requested_filter=None):
         epoch = datetime(2026, 12, 21, tzinfo=timezone.utc)
         class FixtureClock(datetime):
             elapsed = 0
@@ -114,7 +140,17 @@ class ExposureDispatchTest(TestCase):
                 elif '/camera/1/' in path:
                     value = False
                 elif '/filterwheel/' in path:
-                    value = {'names': ['LP', 'IR'], 'position': 0}[member]
+                    names = ['LP', 'IR']
+                    position = int(requested_filter == 'ircut')
+                    if case == 'wrong filter' or case == 'changed after exposure' and active.starts:
+                        position = 1 - position
+                    if case == 'ambiguous filter':
+                        names = ['LP', 'IR', 'LP']
+                    if case == 'unsettled filter':
+                        position = -1
+                    if case == 'missing filter' or case == 'missing after exposure' and active.starts:
+                        names = None
+                    value = {'names': names, 'position': position}[member]
                 elif member in ('camerastate', 'imageready'):
                     pending = active.starts and FixtureClock.elapsed < 10
                     value = bool(active.starts and not pending) if member == 'imageready' else 2 if pending else 0
@@ -172,7 +208,16 @@ class ExposureDispatchTest(TestCase):
                                               connection_generation=1)])
             target = ExposureTarget(0, owner, selection, capabilities, full_frame=True, tracked=True,
                                     field_camera=True, observing=True, field_stop=stop, mount_lease=mount_lease,
-                                    visit_admission=visit_admission if case.startswith('visit') else None)
+                                    visit_admission=visit_admission if case.startswith('visit') else None,
+                                    requested_filter=requested_filter)
             with patch('asterielle.acquisition.datetime', FixtureClock):
                 acq.run(record, target, budget)
+            if acq.report['original_preserved']:
+                from asterielle.captures import CaptureStore
+                store = CaptureStore(Path(directory))
+                with store.root() as folder:
+                    _, metadata, warning, _ = store.metadata(folder, acq.report['capture_id'])
+                self.assertIsNone(warning)
+                self.assertEqual(metadata['requested_exposure_seconds'], 10)
+                acq.report['stored_filter'] = metadata.get('filter_name')
             return acq.report, active.starts, service._session.safety

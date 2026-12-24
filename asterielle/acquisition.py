@@ -148,6 +148,7 @@ class ExposureTarget:
     field_abort: Event | None = None
     mount_lease: dict | None = None
     visit_admission: Callable | None = None
+    requested_filter: str | None = None
 
 def statistics(image, check):
     count=0; total=0; squares=0; nonzero=0; low=None; high=None
@@ -494,6 +495,20 @@ class Acquisition:
             if values['alignmentmode']!=0 or values['tracking'] is not False or values['slewing'] is not False:
                 raise PreviewError('mount_not_idle')
             values['measured_at']=datetime.now(timezone.utc).isoformat();return values
+
+        def filter_position():
+            return get('filterwheel', 0, 'names'), get('filterwheel', 0, 'position')
+
+        def read_filter():
+            from .project_history import normalize_band
+            names, position = filter_position()
+            if not 0 <= position < len(names):
+                raise PreviewError('filter_position_not_settled')
+            observed = normalize_band(names[position])
+            if observed is not None and sum(normalize_band(name) == observed for name in names) != 1:
+                raise PreviewError('filter_position_ambiguous')
+            return position, names[position]
+
         try:
             marker=getattr(raw,'fixture_only',None)
             # Both production (False) and synthetic (True) transports declare
@@ -634,17 +649,6 @@ class Acquisition:
             if target.field_stop and target.field_stop.is_set():
                 publish(state='cancelled_before_start')
                 return
-            field_filter = None
-            if target.field_camera and target.number == 0:
-                try:
-                    names = get('filterwheel',0,'names')
-                    pos = get('filterwheel',0,'position')
-                except PreviewError:
-                    pass
-                else:
-                    if not 0<=pos<len(names):
-                        raise PreviewError('filter_position_not_settled')
-                    field_filter = (pos,names[pos])
             can_abort = target.field_camera and get('camera',target.number,'canabortexposure')
             if driver!=DRIVER and not can_abort:
                 raise PreviewError('stationary_capture_requires_abort_capability')
@@ -658,6 +662,34 @@ class Acquisition:
                 if target.field_stop and target.field_stop.is_set():
                     publish(state='cancelled_before_start')
                     return
+            field_filter = None
+            if target.field_camera and target.number == 0:
+                if target.requested_filter is None:
+                    # Keep the legacy, current-filter capture contract.
+                    try:
+                        names, position = filter_position()
+                    except PreviewError:
+                        pass
+                    else:
+                        if not 0 <= position < len(names):
+                            raise PreviewError('filter_position_not_settled')
+                        field_filter = (position, names[position])
+                else:
+                    from .project_history import normalize_band
+                    band = {'ircut': 'IR/CUT', 'lp': 'LP'}[target.requested_filter]
+                    # The capture owns the instrument. Read the wheel after the
+                    # rest of preflight, just before the guarded exposure request.
+                    try:
+                        field_filter = read_filter()
+                    except (ValueError, OSError) as error:
+                        reason = f'Cannot verify the requested {band} filter. Check the wheel and retry.'
+                        publish(filter_error=reason)
+                        raise PreviewError(reason) from error
+                    publish(filter_before=field_filter[1])
+                    if normalize_band(field_filter[1]) != target.requested_filter:
+                        reason = f'Requested {band}, but the wheel reports {field_filter[1]}. Check the wheel and retry.'
+                        publish(filter_error=reason)
+                        raise PreviewError(reason)
             check();tx+=1;state('starting')
             dispatched_at = None
             admit_visit = None
@@ -907,7 +939,19 @@ class Acquisition:
             if target.full_frame:
                 publish(actual_exposure_seconds=metadata.get('actual_exposure_seconds'),
                         captured_at=metadata['captured_at'])
-            if field_filter:
+            if target.requested_filter is not None:
+                try:
+                    after_filter = read_filter()
+                except (ValueError, OSError):
+                    after_filter = None
+                publish(filter_after=after_filter[1] if after_filter else None)
+                if after_filter == field_filter:
+                    metadata['filter_name'] = field_filter[1]
+                else:
+                    ending = f'the wheel reports {after_filter[1]}' if after_filter else 'wheel readback is unavailable'
+                    publish(filter_error=f'Cannot verify {band} for this exposure. Before capture the wheel '
+                                         f'reported {field_filter[1]}, and afterward {ending}. Original retained.')
+            elif field_filter:
                 try:
                     after_filter = get('filterwheel',0,'position')
                 except PreviewError:

@@ -142,8 +142,11 @@ function render(){
   else byId('context').replaceChildren(pair('Tracking',hud?.tracking===true?'On':hud?.tracking===false?'Off':'—'),
     pair('Session elapsed',time(elapsed)));
   const equipment=byId('equipment-readings');
-  const equipmentRows=!demo&&hud ? pulseRows(hud.telemetry_profile_id,hud.device_telemetry,hud.operating_context) : [];
-  if(!demo&&current?.source==='alpaca')equipmentRows.push(['Dew heater',heaterText(current.heater)]);
+  let equipmentRows=!demo&&hud ? pulseRows(hud.telemetry_profile_id,hud.device_telemetry,hud.operating_context) : [];
+  if(!demo&&current?.source==='alpaca'){
+    equipmentRows=equipmentRows.filter(([label])=>label!=='Dew heater switch');
+    equipmentRows.push(['Dew heater',heaterText(current.heater)]);
+  }
   equipment.hidden=!equipmentRows.length;
   equipment.querySelector('dl').replaceChildren(...equipmentRows.map(([label,value])=>pair(label,value)));
   byId('idle-links').hidden=phase==='imaging'||phase==='stopping'||phase==='preparing';

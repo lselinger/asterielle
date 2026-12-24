@@ -610,7 +610,8 @@ function paint() {
     ? settings.seconds+' s exposures until Stop' : settings.count+' requested × '+settings.seconds+' s';
   if(s.requested_filter&&s.observing_sequence){
     const label=s.requested_filter==='lp'?'LP':'IR/CUT';
-    const status=s.verified_filter?' · '+s.verified_filter+' verified for this run':' · '+label+' requested, awaiting verification';
+    const status=s.verified_filter?' · '+s.verified_filter+' verified for the latest exposure':
+      ' · '+label+' requested, '+(['failed','stopped','action_required'].includes(s.phase)?'unverified':'awaiting verification');
     $('session-settings').textContent=(hasSettings?$('session-settings').textContent:'Filter')+status;
     $('session-settings').hidden=false;
   }
