@@ -35,6 +35,7 @@ Start with a first virtual night, then follow the paths that suit your own obser
 - [Synthetic examples awaiting genuine evidence](reference/synthetic-examples.md)
 - [Outdoor field qualification](field-guides/index.md) · [First Light field playbook](field-guides/first-light.md)
 - [Alpha.4 release notes](alpha-4-release.md)
+- [Draft Alpha.5 release notes](reference/alpha-5-release.md)
 
 The guide text and images can be read offline with the repository or source archive. External resources and optional sky surveys need a connection. The [documentation lifecycle](reference/documentation-process.md) defines review and controlled Wiki publication.
 

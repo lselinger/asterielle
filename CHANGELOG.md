@@ -1,5 +1,7 @@
 # Changelog
 
+- [Alpha.5 · Photographic Intelligence](docs/reference/alpha-5-release.md) is an unreleased draft covering photographic presentation and stabilization.
+
 - [v0.1.0-alpha.4 · Intelligent Observing](docs/alpha-4-release.md) adds WISH, Night Choreographer, MAGIC, Weather Intelligence, Clear Horizon and Photon Finish.
 
 - [v0.1.0-alpha.3](docs/alpha-3-release.md) adds Picture Perfect, Photographic Projects and the offline observer Knowledge Base.
