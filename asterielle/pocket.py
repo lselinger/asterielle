@@ -23,6 +23,8 @@ def observe_status(observe, hud):
                  filter=observe.get('verified_filter'),mount_mode=observe.get('mount_mode'),
                  storage=observe.get('storage'), stop_verified=phase=='stopped',
                  outcome=observe.get('recorded_outcome'))
+    if mode == 'alpaca':
+        value['heater'] = observe.get('heater')
     if mode=='simulator' and observe.get('plan_visit',{}):
         value['verified_plan_visit'] = observe['plan_visit']['session'] == value['session']
     if phase in ('imaging','stopping','stopped','failed') and stats:

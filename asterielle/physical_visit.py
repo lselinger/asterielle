@@ -54,15 +54,8 @@ class PhysicalVisit:
             projects.pin_session(key, self.link, target, physical=True)
 
     def select_filter(self, adapter):
-        from .onboard_accessories import Accessory
-        positions = Accessory(adapter, 'filterwheel').run()
-        names = [name for name in positions['names'] if normalize_band(name) == self.link['filter']]
-        if len(names) != 1:
-            raise ValueError('The reviewed filter could not be identified on the camera.')
-        wheel = Accessory(adapter, 'filterwheel').run(names[0]) if positions['name'] != names[0] else positions
-        if wheel['name'] != names[0]:
-            raise ValueError('The reviewed filter could not be verified.')
-        return wheel
+        from .onboard_accessories import select_observing_filter
+        return select_observing_filter(adapter, self.link['filter'])
 
     def verify(self, frame, target):
         if frame.invalid:

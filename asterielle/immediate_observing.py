@@ -86,6 +86,7 @@ class ImmediateObserving:
             state['recovery_profile'] = None if state['source'] in ('simulator','recorded') else self.residual_mount()
             if state.get('source') == 'alpaca' and self.adapter:
                 state['focuser'] = self.adapter.focus_snapshot()
+                state['heater'] = self.adapter.heater_snapshot()
                 state['partial_arm'] = self.adapter.stopped_arm_altitude is not None
                 state['camera_link'] = self.adapter.link_state()
                 state['mount_link'] = self.adapter.link_state(mount=True)
@@ -359,7 +360,7 @@ class ImmediateObserving:
         optional = {
             'recorded_start': {'reject_trails','reject_clouds'},
             'recover': {'source'},
-            'field_image': {'dither'},
+            'field_image': {'dither','filter'},
             'field_snapshot': {'camera'},
             'survey_capture': {'resume'},
             'image': {'plan_visit'},
@@ -474,7 +475,7 @@ class ImmediateObserving:
             if action == 'survey_stop':
                 return self.snapshot()
             if action == 'stop':
-                if busy and self.state['phase'] in ('preparing', 'acquiring', 'focusing', 'imaging', 'aligning', 'stopping'):
+                if busy and self.state['phase'] in ('preparing', 'acquiring', 'focusing', 'configuring', 'imaging', 'aligning', 'stopping'):
                     self.stop.set()
                     self.publish(phase='stopping', status=None)
                 return self.snapshot()
@@ -627,19 +628,22 @@ class ImmediateObserving:
                 return self.snapshot()
             if action == 'field_accessory':
                 from .alpaca_observing import AlpacaCamera
-                from .onboard_accessories import Accessory
+                from .onboard_accessories import Accessory, DewHeater
                 if (not isinstance(self.adapter, AlpacaCamera) or self.state['phase'] not in ('ready','stopped')
                         or equipment_profile is not None and self.adapter.key != equipment_profile):
                     raise PermissionError('Connect the independent camera and finish acquisition first.')
                 kind=value['kind']
-                focus_stop = None
+                if kind not in ('focuser','filterwheel','heater'):
+                    raise ValueError('Choose filter, focus or heater control.')
+                focus_stop = ObservingStop()
                 with self.telescope.lock:
-                    accessory = Accessory(self.adapter, kind)
-                    if kind == 'focuser':
-                        focus_stop = ObservingStop()
-                        # A pending poll may change ownership before run_accessory starts.
-                        accessory.bind_session(focus_stop)
-                        self.adapter.manual_focus_readback = None
+                    accessory = DewHeater(self.adapter) if kind == 'heater' else Accessory(self.adapter, kind)
+                    accessory.bind_session(focus_stop)
+                    if kind in ('focuser','heater'):
+                        if kind == 'focuser':
+                            self.adapter.manual_focus_readback = None
+                        else:
+                            self.adapter.heater_readback = None
                 previous=self.state['phase']
                 def run_accessory():
                     try:
@@ -649,9 +653,16 @@ class ImmediateObserving:
                     except (OSError,ValueError,RuntimeError) as error:
                         if self.adapter.unsafe():
                             raise
+                        if kind == 'heater':
+                            self.adapter.heater_readback = None
                         self.publish(phase=previous,error=str(error),status=None,**{kind:None})
                     else:
-                        if kind == 'focuser':
+                        if kind == 'heater':
+                            with self.telescope.lock:
+                                self.adapter.heater_readback = (dict(data,read_at=datetime.now(timezone.utc).isoformat()),
+                                                                accessory.core_leases, accessory.tracked, monotonic())
+                            self.publish(phase=previous, status=None)
+                        elif kind == 'focuser':
                             with self.telescope.lock:
                                 self.adapter.manual_focus_readback = (data, accessory.core_leases, accessory.tracked)
                             self.publish(phase=previous, status=None)
@@ -681,7 +692,8 @@ class ImmediateObserving:
                         raise PermissionError('This mount does not currently report pulse guiding for dithering.')
                     return self.start_field(value['seconds'], value['count'], target=target,
                                             autofocus=value['autofocus'], dither=dither,
-                                            physical_visit=physical_visit, session_id=session_id)
+                                            physical_visit=physical_visit, session_id=session_id,
+                                            requested_filter=value.get('filter'))
 
                 def point_field():
                     checks = self.recorded_root / 'pointing' / uuid4().hex
@@ -1125,7 +1137,7 @@ class ImmediateObserving:
         return self.snapshot()
 
     def start_field(self, seconds, count, *, target=None, autofocus=False, dither=False,
-                    physical_visit=None, session_id=None):
+                    physical_visit=None, session_id=None, requested_filter=None):
         from .alpaca_observing import AlpacaCamera, CameraSource
         from .acquisition import FIELD_SECONDS
         from .pointing_parameters import outdoor_geometry, safe_catalogue_geometry
@@ -1142,6 +1154,10 @@ class ImmediateObserving:
         from .optical_recovery import target_direction
         if target and self.adapter.tracked and (not measured_target or target_direction(measured_target) != target_direction(target)):
             raise PermissionError('Stow and reconnect before imaging a different independent target.')
+        if requested_filter is not None and requested_filter not in ('ircut','lp'):
+            raise ValueError('Choose IR/CUT or LP explicitly.')
+        if physical_visit and requested_filter not in (None,physical_visit.link['filter']):
+            raise PermissionError('The selected filter differs from the authorized programme.')
         sky_target = target or measured_target
 
         def active_site():
@@ -1214,6 +1230,11 @@ class ImmediateObserving:
                     self.publish(verified_filter=wheel['name'], filterwheel=wheel)
                     if not physical_visit.check_window(seconds):
                         raise ObservingCancelled()
+                elif requested_filter is not None:
+                    from .onboard_accessories import select_observing_filter
+                    self.publish(requested_filter=requested_filter, verified_filter=None)
+                    wheel = select_observing_filter(adapter, requested_filter)
+                    self.publish(verified_filter=wheel['name'], filterwheel=wheel)
                 if sky_target:
                     adapter.pointing_visit = physical_visit
                     checks = self.recorded_root / 'pointing' / identifier

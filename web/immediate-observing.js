@@ -6,6 +6,9 @@ import {installPlannerPresence} from '/session-presence.js';
 import {installTargetPictures} from '/target-pictures.js';
 import {paintStorage} from '/observatory-storage.js';
 import {sessionFetch} from '/browser-session.js';
+import {installHeaterControl} from '/heater-control.js';
+import {capturePreferencesKey,rememberFilterChoice} from '/observing-preferences.js';
+const paintHeater=installHeaterControl(document.getElementById('observe-heater'),selection=>send('field_accessory',{kind:'heater',selection}));
 
 
 const $ = id => document.getElementById('observe-'+id);
@@ -118,7 +121,7 @@ const phases = {
   disconnecting:'Stowing and disconnecting…', failed:'The operation could not finish',
   action_required:'Check the telescope before continuing',
 };
-const stoppable = ['preparing','acquiring','focusing','imaging','aligning','stopping'];
+const stoppable = ['preparing','acquiring','focusing','configuring','imaging','aligning','stopping'];
 let csrf, state, pending = false, polling = false, searchVersion = 0, networkError = '', lastCapture;
 let actionVersion = 0, connectionError = '';
 let planManifest, plannedVisit;
@@ -141,7 +144,7 @@ for(const control of Object.values(checkControls)){
     try{localStorage.setItem(exposureChecksKey,JSON.stringify(exposureChecks()));}catch{}
   });
 }
-const preferencesKey = 'openseestar.observe.capture-settings.v1';
+const preferencesKey = capturePreferencesKey;
 
 function retryEquipment(s) {
   return s?.source==='alpaca' && (s.phase==='action_required'||
@@ -418,6 +421,8 @@ function paint() {
   $('field-stow').disabled=!csrf||s.source!=='alpaca'||(busy?!(s.camera_preview&&s.camera_preview.state!=='stopping'&&['terrestrial_preview','nudging'].includes(s.phase)):!['ready','stopped','failed'].includes(s.phase));
   $('field-abort').hidden=!field||!busy||!s.independent_stack||!['imaging','preparing'].includes(s.phase);
   $('field-start').disabled=!csrf||staleCamera||!field||s.source!=='alpaca'||Boolean(busy)||!['ready','stopped'].includes(s.phase);
+  paintHeater(s.heater,csrf&&!busy&&['ready','stopped'].includes(s.phase)&&s.camera_link==='verified',s.source==='alpaca');
+  $('filter').disabled=Boolean(busy);
   const accessoryReady=field&&!staleCamera&&s.source==='alpaca'&&!busy&&['ready','stopped'].includes(s.phase);
   for (const id of ['read-wheel','read-focus']) $(id).disabled=!accessoryReady;
   const wheel=s.filterwheel,signature=JSON.stringify(wheel||null);
@@ -748,6 +753,8 @@ async function addToPlan() {
       return;
     }
     appendTarget(plan,state.target,planManifest);
+    const active=plan.plans.find(row=>row.id===plan.selected_plan_id);
+    active.items.at(-1).capture={filter:$('filter').value,seconds:active.items.at(-1).capture?.seconds??null};
     await withPlanWrite(()=>store.save(plan));
     $('search-note').textContent = state.target.name+' added to your plan.';
   } catch (error) {
@@ -756,7 +763,11 @@ async function addToPlan() {
 }
 const accessory=(kind,selection=null)=>send('field_accessory',{kind,selection});
 $('read-wheel').onclick=()=>accessory('filterwheel');
-$('apply-wheel').onclick=()=>accessory('filterwheel',$('wheel').value);
+$('apply-wheel').onclick=()=>{
+  const name=$('wheel').value,filter=({'IR/CUT':'ircut',IR:'ircut',LP:'lp'})[name];
+  if(filter){$('filter').value=filter;rememberSettings();}
+  accessory('filterwheel',name);
+};
 $('read-focus').onclick=()=>accessory('focuser');
 $('focus-minus').onclick=()=>accessory('focuser',-10);
 $('focus-plus').onclick=()=>accessory('focuser',10);
@@ -781,7 +792,7 @@ $('virtual-equipment').onclick=event=>{
 };
 $('field-goto').onclick = () => send('field_goto',{setup_confirmed:$('field-clearance').checked});
 $('field-image').onclick = () => send('field_image',{
-  setup_confirmed:$('field-clearance').checked,seconds:Number($('target-seconds').value),
+  setup_confirmed:$('field-clearance').checked,filter:$('filter').value,seconds:Number($('target-seconds').value),
   count:Number($('target-count').value),autofocus:$('field-autofocus').checked,dither:$('field-dither').checked
 });
 $('field-abort').onclick = () => send('field_abort');

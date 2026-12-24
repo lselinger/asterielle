@@ -94,6 +94,7 @@
           <button type="button" id="observe-field-start" disabled>Capture current field</button>
         </div>
       </details>
+      <div id="observe-heater" hidden></div>
       <details><summary>Filter and manual focus</summary><div class="observe-actions">
         <button type="button" id="observe-read-wheel">Read filters</button>
         <label>Filter <select id="observe-wheel"></select></label><button type="button" id="observe-apply-wheel">Set filter</button>
@@ -124,7 +125,6 @@
         <p id="observe-visibility" class="small" hidden></p>
         <div id="observe-native-capture" class="observe-fields">
           <label>Subexposure <select id="observe-exposure"><option value="10">10 seconds</option><option value="20">20 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds · EQ</option></select></label>
-          <label>Requested filter <select id="observe-filter"><option value="ircut">IR/CUT</option><option value="lp">LP</option></select></label>
           <label>Integration <select id="observe-goal"><option value="">Until stopped</option><option value="1">1 minute</option><option value="5">5 minutes</option><option value="30">30 minutes</option><option value="custom">Custom minutes</option></select></label>
           <label id="observe-minutes-label" hidden>Minutes <input type="number" id="observe-minutes" value="10" min="1" max="1440"></label>
         </div>
@@ -132,6 +132,7 @@
           <label class="check-label"><input type="checkbox" id="observe-focus" checked> Automatic focus</label>
           <label class="check-label"><input type="checkbox" id="observe-subs" checked> Keep accepted subframes</label>
         </details>
+        <label>Requested filter <select id="observe-filter"><option value="ircut">IR/CUT</option><option value="lp">LP</option></select></label>
         <div id="observe-field-point-controls" hidden>
           <div id="observe-field-location" hidden>
             <p>Choose the location of your telescope before it moves.</p>

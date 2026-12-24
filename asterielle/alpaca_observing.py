@@ -7,7 +7,7 @@ from dataclasses import replace
 from datetime import datetime, timezone
 from itertools import count
 from threading import Event
-from time import sleep
+from time import monotonic, sleep
 
 from .acquisition import FIELD_SECONDS
 from .acquisition_parameters import FIELDS
@@ -52,6 +52,7 @@ class AlpacaCamera:
         self.verified_tracking_context = None
         self.pointing_visit = None
         self.manual_focus_readback = None
+        self.heater_readback = None
 
     @property
     def catalogue_pointing(self):
@@ -106,6 +107,20 @@ class AlpacaCamera:
         current = self.core_leases(record)
         return bool(current) and len(current) == len(expected) and all(
             current_lease is expected_lease for current_lease, expected_lease in zip(current, expected))
+
+    def heater_snapshot(self):
+        if self.heater_readback is None or not self.service.lock.acquire(blocking=False):
+            return None
+        try:
+            data, leases, tracked, stamp = self.heater_readback
+            if self.tracked != tracked or self.unsafe() or not self.owns_core(self.record, leases):
+                self.heater_readback = None
+                return None
+            age = max(0, monotonic()-stamp)
+            return dict(data, age_seconds=round(age,1), state='available' if age < 30 else 'stale',
+                        source='device_readback')
+        finally:
+            self.service.lock.release()
 
     def focus_snapshot(self):
         """Both panels project the same manual readback for its original equipment state."""

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {pulseRows} from '/pulse-telemetry.js';
+import {installHeaterControl} from '/heater-control.js';
+import {rememberFilterChoice} from '/observing-preferences.js';
 import {pictureFrame,libraryFrame} from '/picture-frame.js';
 import {installImageView} from '/image-view.js';
 import {boundPicture,parsePictureSource,imageProvenance} from '/picture-sources.js';
@@ -335,11 +337,12 @@ function liveView(){
  const readFilter=button('Filter…',()=>accessory('filterwheel'));
  const filters=el('select');filters.setAttribute('aria-label','Telephoto filter');
  const filterLabel=el('label',undefined,'wb-filter-control');filterLabel.append(el('span','Filter'),filters);
- filters.onchange=()=>accessory('filterwheel',filters.value);
+ filters.onchange=()=>{rememberFilterChoice(filters.value);accessory('filterwheel',filters.value);};
  const focus=el('p','','small');
+ const heater=el('div');const paintHeater=installHeaterControl(heater,selection=>accessory('heater',selection));
  const independent=el('section',undefined,'remote-native');independent.setAttribute('aria-label','Arm and filter');
  armActions.append(readFilter,filterLabel);
- independent.append(armActions,armNote,interruptArm,eqNote);
+ independent.append(armActions,armNote,interruptArm,eqNote,heater);
 
  const movement=el('section',undefined,'operational-steering');movement.setAttribute('aria-label','Directional movement');
  const pad=el('div',undefined,'operational-steering-pad');
@@ -606,6 +609,7 @@ function liveView(){
   const accessoryReady=virtual
     ? valid||previewing&&!current?.preview_stowing&&!controlPending
     : valid&&['verified','stale'].includes(current.camera_link)&&['ready','stopped'].includes(current.phase);
+  paintHeater(current?.heater,accessoryReady&&!controlPending,!virtual&&Boolean(current));
   readFocus.disabled=readFilter.disabled=!accessoryReady;
   focusMinus.disabled=!accessoryReady||!virtual&&!fo?.manual_steps?.includes(-10);
   focusPlus.disabled=!accessoryReady||!virtual&&!fo?.manual_steps?.includes(10);

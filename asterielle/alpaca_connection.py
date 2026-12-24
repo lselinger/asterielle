@@ -358,7 +358,7 @@ class LiveDashboard:
                 from threading import current_thread
                 observing = getattr(self.service,'immediate_observing',None)
                 if (not observing or observing.adapter is not field_accessory or current_thread() is not observing.worker
-                        or observing.state.get('source')!='alpaca' or self.kind not in ('focuser','filterwheel')
+                        or observing.state.get('source')!='alpaca' or self.kind not in ('focuser','filterwheel','switch')
                         or self.number!=0 or record.get('model_key')!='s30-pro'
                         or action not in ('live_connect','live_disconnect')
                         or not self.service._equipment.owner('camera',0).owns(record)):

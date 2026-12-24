@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Short owned filter/focus operations for the S30 Pro camera."""
+"""Short owned filter, focus and manual heater operations for the S30 Pro camera."""
 from contextlib import contextmanager
 from time import monotonic, sleep
 from urllib.parse import urlencode
@@ -13,7 +13,7 @@ from .immediate_observing import ObservingCancelled
 
 class Accessory:
     def __init__(self, camera, kind):
-        if kind not in ('filterwheel','focuser'):
+        if kind not in ('filterwheel','focuser','switch'):
             raise ValueError('Choose a camera accessory.')
         self.camera = camera
         self.service = camera.service
@@ -125,7 +125,7 @@ class Accessory:
         self.check_focus_stop()
         if (self.camera.observing.adapter is not self.camera or self.camera.tracked != self.tracked
                 or not self.camera.owns_core(record, self.core_leases)):
-            raise PermissionError('Focus equipment ownership changed. Check Equipment before adjusting focus.')
+            raise PermissionError('Equipment ownership changed. Check Equipment before adjusting the accessory.')
 
     @contextmanager
     def focus_write_guard(self):
@@ -138,13 +138,13 @@ class Accessory:
             if (service._hardware_lease is not self.operation_lease or not self.owner.owns(record)
                     or self.owner._leases[record['id']] is not self.focus_lease
                     or self.camera.unsafe(accessory_owner=self.owner)):
-                raise PermissionError('Focus ownership changed before dispatch. Check Equipment.')
+                raise PermissionError('Accessory ownership changed before dispatch. Check Equipment.')
             deadline = min(self.deadline, self.focus_lease['expires_at'],
                            *(lease['expires_at'] for lease in self.core_leases))
             with self.stop.dispatch:
                 self.check_focus_stop()
                 if monotonic() >= deadline:
-                    raise PermissionError('Focus command or equipment ownership expired before dispatch.')
+                    raise PermissionError('Accessory command or equipment ownership expired before dispatch.')
                 yield deadline
 
     def mark_sent(self, prepare_write):
@@ -156,7 +156,7 @@ class Accessory:
         raw=HTTPTransport()
         path=f'/api/v1/{self.kind}/0/{member}'
         body=urlencode({'ClientID':41021,'ClientTransactionID':tx,'Position':target})
-        if self.kind == 'focuser':
+        if self.kind in ('focuser','filterwheel'):
             reply = ack(raw._exchange(self.endpoint, 'PUT', path, 3, body,
                                       before_send=self.mark_sent, write_guard=self.focus_write_guard), tx)
         else:
@@ -219,11 +219,12 @@ class Accessory:
         if self.kind == 'focuser':
             with service.lock:
                 self.check_focus_session(self.camera.record)
+        self.check_focus_session(self.camera.record)
         self.link('live_connect')
         try:
             with service.lock:
                 service._begin_hardware()
-                if self.kind == 'focuser':
+                if self.kind in ('focuser','filterwheel'):
                     self.operation_lease = service._hardware_lease
                     self.focus_lease = self.owner._leases.get(self.camera.key)
             try:
@@ -255,3 +256,108 @@ class Accessory:
                 service._session.safety=True
             elif self.owner.owns(self.camera.record):
                 self.link('live_disconnect')
+
+
+class DewHeater(Accessory):
+    """One explicitly requested switch operation, followed by independent GET."""
+    def __init__(self, camera):
+        super().__init__(camera, 'switch')
+
+    def read_channel(self, member):
+        from .alpaca import SWITCH_READS
+        tx = self.transaction()
+        raw = HTTPTransport()
+        path = '/api/v1/switch/0/' + member + '?' + urlencode(
+            dict(ClientID=41021, ClientTransactionID=tx, Id=0))
+        packet = _envelope(raw.get(self.endpoint, path, 3), tx)
+        if not raw.closed or packet['ErrorNumber']:
+            raise AlpacaError('Heater device readback unavailable.')
+        return _property(packet['Value'], SWITCH_READS[member])
+
+    def read(self):
+        state = self.read_channel('getswitch')
+        level = self.read_channel('getswitchvalue')
+        if level != int(state):
+            raise RuntimeError('Heater switch readings disagree. Check Equipment.')
+        return dict(enabled=state, level=level)
+
+    def run(self, requested=None):
+        if requested is not None and type(requested) is not bool:
+            raise ValueError('Choose heater ON, OFF or Check.')
+        self.sent = self.settled = False
+        with self.service.lock:
+            if self.core_leases is None:
+                self.bind_session(self.camera.observing.stop)
+            self.check_focus_session(self.camera.record)
+            if self.camera.unsafe():
+                raise PermissionError('Resolve equipment ownership before checking the heater.')
+        self.refresh_management()
+        with self.service.lock:
+            if self.core_leases is None:
+                self.bind_session(self.camera.observing.stop)
+            self.check_focus_session(self.camera.record)
+        self.check_focus_session(self.camera.record)
+        self.link('live_connect')
+        try:
+            with self.service.lock:
+                self.service._begin_hardware()
+                self.operation_lease = self.service._hardware_lease
+                self.focus_lease = self.owner._leases.get(self.camera.key)
+            try:
+                self.tx = 0
+                self.deadline = monotonic() + 25
+                self.sent = self.settled = False
+                self.stationary(len(self.core_leases) == 2)
+                if (self.get('switch',0,'interfaceversion') != 3
+                        or self.get('switch',0,'driverversion') != '0.4'
+                        or self.get('switch',0,'maxswitch') != 1
+                        or self.read_channel('getswitchname') != 'Dew heater'
+                        or self.read_channel('canwrite') is not True
+                        or self.read_channel('minswitchvalue') != 0
+                        or self.read_channel('maxswitchvalue') != 1
+                        or self.read_channel('switchstep') != 1):
+                    raise PermissionError('A qualified writable dew heater is unavailable.')
+                result = self.read()
+                if requested is not None and result['enabled'] != requested:
+                    tx = self.transaction()
+                    raw = HTTPTransport()
+                    body = urlencode(dict(Id=0, State=str(requested).lower(),
+                                          ClientID=41021, ClientTransactionID=tx))
+                    write_error = None
+                    try:
+                        packet = ack(raw._exchange(self.endpoint,'PUT','/api/v1/switch/0/setswitch',3,body,
+                            before_send=self.mark_sent, write_guard=self.focus_write_guard),tx)
+                        if packet['ErrorNumber'] or not raw.closed:
+                            raise RuntimeError('Heater command acknowledgement unavailable.')
+                    except (OSError, ValueError, RuntimeError) as error:
+                        if not self.sent:
+                            raise
+                        write_error = error
+                    result = self.read()
+                    self.settled = True
+                    if result['enabled'] is not requested:
+                        raise RuntimeError('The heater did not verify the requested state.') from write_error
+                self.settled = True
+                return result
+            finally:
+                with self.service.lock:
+                    self.service._end_hardware()
+        finally:
+            if self.sent and not self.settled:
+                self.service._session.safety = True
+            elif self.owner.owns(self.camera.record):
+                self.link('live_disconnect')
+
+
+def select_observing_filter(adapter, requested):
+    from .project_history import normalize_band
+    if requested not in ('ircut','lp'):
+        raise ValueError('Choose IR/CUT or LP explicitly.')
+    positions = Accessory(adapter, 'filterwheel').run()
+    names = [name for name in positions['names'] if normalize_band(name) == requested]
+    if len(names) != 1:
+        raise ValueError('The requested filter could not be identified on the camera.')
+    wheel = Accessory(adapter, 'filterwheel').run(names[0]) if positions['name'] != names[0] else positions
+    if wheel['name'] != names[0]:
+        raise ValueError('The requested filter could not be verified.')
+    return wheel
