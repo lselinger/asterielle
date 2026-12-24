@@ -43,6 +43,10 @@ Use background, contrast, warmth, saturation, highlight restraint and noise redu
 
 **Unreleased development build.** **Finishing style → Automatic** uses a soft photographic stretch, highlight restraint and local chroma noise treatment. **Finishing style → Classic (Alpha.4)** opens the earlier rendering on the same saved stack. Alpha.4 uses that earlier rendering and has no finishing-style selector. When supported sky samples agree on a broad tilt, Automatic applies bounded **Gradient correction**. The status reports when a correction is applied. Set it to zero to keep the measured background variation in the presentation.
 
+![Photographic finishing controls on an archived Wizard Nebula integration](../images/showcase/develop-wizard-finish.png)
+
+*Unreleased development interface showing the 40-minute Wizard reference from genuine archived exposures integrated through Recorded Sky.*
+
 In the unreleased development build, **Palette → Natural** keeps the automatic colours. With a saved integration recorded using the LP dual-band filter, **HOO-inspired** maps red-rich and cool-rich structures to red and cyan. **Artistic SHO-inspired** maps the same two RGB estimates to gold, turquoise and blue. These are photographic interpretations of overlapping RGB response. The camera recorded no separate sulphur channel. Broadband data keeps Natural, and the status tells you when there is too little colour evidence to apply an artistic palette. Use **Cool emphasis** to vary the balance and **Star reduction** to draw attention away from stars.
 
 Choose **Export finished JPEG** after the preview updates. It renders at the selected crop's native resolution and carries the algorithm versions, applied stellar strength, finishing parameters and source identity in its image comment. In the unreleased development build, the comment also records gradient evidence and the applied palette when applicable. Picture Frame pan, zoom and rotation are viewing controls. **Reset finish** restores the saved rendering. The FITS and original exposures are separate downloads.

@@ -44,3 +44,16 @@ The following captures are genuine isolated application screenshots. Holodeck ac
 | `alpha4-soul.jpg` | Recorded Sky finished photograph | 2125578 | `f4ddc0d130493c0b5c759c7d01ee230c699e044e057a60a67db752ecb0b69e7e` |
 | `alpha4-wizard-frame.png` | Authenticated browser capture, controlled demonstration | 211491 | `739c456a102529e8ea2be8b0088a06f387decc73398f1f0dc2761f508b943042` |
 | `alpha4-wizard.jpg` | Recorded Sky finished photograph | 3000002 | `311a87c8479d8a057e94aa7d5b053fb49c1300016410ae9ff18560367233fcff` |
+
+## Alpha.5 imagery review
+
+These assets are exact copies of retained photographic and browser outputs. The original exposures predate their Asterielle Recorded Sky replays. The application used an isolated profile and no telescope connection for these illustrations. The illustrated Workbench environments are artwork. The existing Holodeck image remains explicitly synthetic.
+
+| Asset | Provenance and use | SHA-256 |
+| --- | --- | --- |
+| `develop-bubble-natural.jpg` | Bubble field, 120 × 30 s LP, 60 min accepted. Recorded Sky integration and Natural finish in the Chroma development candidate. | `4bae65b90526d22f67dbb2a4c017265a0b7e87554d454c6b8d4c5121fd0cd93f` |
+| `develop-wizard-long-natural.jpg` | Wizard field, 57 × 60 s LP, 57 min accepted. Recorded Sky integration and Natural finish in the Chroma development candidate. | `ce57e31c92642570d2d25d356331ec7f7ffaac19819ceb076b6d01c1c36ec0a3` |
+| `develop-wizard-finish.png` | Authenticated Chromium capture of the Wizard 40-minute archived reference in the development finishing interface. | `645a21fb6e78b4e80cb5bd73d9bd8e7a4c2f16164cfa18d65c759fc3a1b2e139` |
+| `develop-andromeda-replay.png` | Authenticated Chromium capture during a six-frame, 120-second Recorded Sky replay using a packaged development build. | `056439d156ba97d59f4935e5191d1cf9a405aedd4d9b3d602443c6e7ef0e6814` |
+
+The two JSON files alongside the photographs record their finishing parameters and integrated FITS hashes. Natural is a photographic presentation, not a calibrated spectral measurement. The 57-minute Wizard selection differs from both the protected 40-minute reference and the separately processed native Seestar image. This gallery makes no matched native-processing comparison.

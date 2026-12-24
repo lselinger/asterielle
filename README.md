@@ -68,9 +68,9 @@ Holodeck provides simulated equipment and observing conditions for practicing wo
 
 *Holodeck plan with calculated target paths and proposed windows. [Still view](docs/images/cohesion-grouped.webp) · [Holodeck guide](docs/user-guide/holodeck.md).*
 
-![Deep Space Workbench displaying the Rosette Nebula](docs/images/gallery-deep-space.webp)
+![Observe replaying archived Andromeda exposures](docs/images/showcase/develop-andromeda-replay.png)
 
-*Workbench displaying a Recorded Sky integration from Lonny Selinger's archived Rosette exposures. The application scene is illustrated. See the [image provenance](docs/images/README.md) for capture and processing context.*
+*An unreleased development build replaying genuine archived Andromeda exposures through Recorded Sky. Asterielle integrates the recorded data without a telescope connection. See the [image provenance](docs/images/showcase/README.md#alpha5-imagery-review) for capture and processing context.*
 
 [See the five cinematic environments and more application views](docs/gallery.md).
 
