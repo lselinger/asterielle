@@ -103,8 +103,8 @@ def preflight(root, release, args):
         probe = numpy.zeros((8, 8), dtype=numpy.uint16)
         if cv2.cvtColor(probe, cv2.COLOR_BayerRGGB2RGB).shape != (8, 8, 3):
             raise ValueError('Bundled OpenCV could not decode a Bayer image')
-    from zoneinfo import ZoneInfo
-    ZoneInfo('America/Regina')
+    from .observing_time import site_zone
+    site_zone('America/Regina')
     from contextlib import closing
     with closing(sqlite3.connect(':memory:')) as connection:
         connection.execute("CREATE VIRTUAL TABLE probe USING fts5(name, tokenize='trigram')")

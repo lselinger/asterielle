@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 import {formatDuration,newId,withPlanWrite} from '/planner-model.js';
 import {readWishes,wishApi,wishRequest} from '/wish.js';
 import {acquisitionCadenceLabel} from '/acquisition-budget.js';
@@ -127,7 +128,7 @@ export function installChoreographer({context,csrf,handoff}) {
   function report(error){status.textContent=error.name==='TimeoutError'?'Local assessment timed out. Try fewer wishes or evenings.':error.message;}
   const say=text=>{status.textContent=text;};
   const localTime=zone=>{
-    const formatter=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',
+    const formatter=siteClock(zone, {month:'short',day:'numeric',
       hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'});
     return instant=>formatter.format(new Date(instant));
   };

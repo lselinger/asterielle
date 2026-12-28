@@ -144,13 +144,21 @@ class Raster:
                 raise ValueError('The stack support map is missing or ambiguous.')
             if found:
                 mask = found[0]
-                if (getattr(mask,'shape',None) != self.shape or mask.header.get('BITPIX') not in (8,16,32)
-                        or mask.header.get('BSCALE',1) != 1 or mask.header.get('BZERO',0) != 0
+                bits = mask.header.get('BITPIX')
+                zero = mask.header.get('BZERO', 0)
+                # Early retained stacks used the FITS unsigned 16-bit convention.
+                # Photon opens unscaled HDUs. Decode only this exact convention.
+                unsigned = key == 'COVERAGE' and bits == 16 and zero == 32768
+                if (getattr(mask,'shape',None) != self.shape or bits not in (8,16,32)
+                        or mask.header.get('BSCALE',1) != 1 or (zero != 0 and not unsigned)
                         or 'BLANK' in mask.header):
                     raise ValueError('The stack support map is unsupported.')
-                masks[key] = mask.data
-                if np.min(mask.data) < 0 or np.max(mask.data) > self.count:
+                values = mask.data
+                if unsigned and values.dtype.kind == 'i':
+                    values = np.add(values, 32768, dtype=np.int32)
+                if np.min(values) < 0 or np.max(values) > self.count:
                     raise ValueError('The stack support map contains invalid counts.')
+                masks[key] = values
         votes = masks['COVERAGE']
         geo = votes
         if 'REJECTED' in masks:

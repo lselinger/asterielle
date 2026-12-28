@@ -418,7 +418,7 @@ function paint() {
   $('encoder').textContent=(Date.now()-lastRead<30000?'Mount readback':'Previous mount readback')+' · '+encoderFields.join(' · ');
   $('field-check').hidden=s.source!=='alpaca'||busy||s.camera_link==='recovery';
   $('field-check').disabled=!csrf||busy;
-  $('field-stow').disabled=!csrf||s.source!=='alpaca'||(busy?!(s.camera_preview&&s.camera_preview.state!=='stopping'&&['terrestrial_preview','nudging'].includes(s.phase)):!['ready','stopped','failed'].includes(s.phase));
+  $('field-stow').disabled=!csrf||s.source!=='alpaca'||(busy?!(s.camera_preview&&s.camera_preview.state!=='stopping'&&['terrestrial_preview','nudging'].includes(s.phase)):!(['ready','stopped','failed'].includes(s.phase)||s.pointing_hold_stow));
   $('field-abort').hidden=!field||!busy||!s.independent_stack||!['imaging','preparing'].includes(s.phase);
   $('field-start').disabled=!csrf||staleCamera||!field||s.source!=='alpaca'||Boolean(busy)||!['ready','stopped'].includes(s.phase);
   paintHeater(s.heater,csrf&&!busy&&['ready','stopped'].includes(s.phase)&&s.camera_link==='verified',s.source==='alpaca');
@@ -773,6 +773,10 @@ $('read-focus').onclick=()=>accessory('focuser');
 $('focus-minus').onclick=()=>accessory('focuser',-10);
 $('focus-plus').onclick=()=>accessory('focuser',10);
 $('field-stow').onclick = () => {
+  if(state?.pointing_hold_stow){
+    if(window.confirm('Confirm the telescope and its folding path are clear. Recover the mount and stow?'))send('field_stow',{attended:true});
+    return;
+  }
   const pose=state?.encoder_report;
   const alreadyHome = !state?.partial_arm && pose?.athome===true && pose.tracking===false &&
     pose.slewing===false && pose.altitude>=-90 && pose.altitude<=-89;

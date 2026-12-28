@@ -77,7 +77,7 @@ class DeviceCapabilities:
     role:str
     driver_version:str|None
     connection_generation:str
-    connected:bool
+    connected:bool|None
     connection_state:str
     owned:bool
     properties:tuple
@@ -196,8 +196,8 @@ class CapabilityRegistry:
             kind,number=group['device_type'],group['number']
             if kind not in ('camera','telescope') or kind=='camera' and number not in (0,1):continue
             props=group['properties'];connection=props.get('connected',{})
-            connected=connection.get('state')=='available' and connection.get('value') is True
-            connection_state='connected' if connected else 'disconnected' if connection.get('state')=='available' and connection.get('value') is False else 'stale' if connection.get('state')=='stale' else 'unknown'
+            connected=connection.get('value') if connection.get('state')=='available' else None
+            connection_state='connected' if connected is True else 'disconnected' if connected is False else 'stale' if connection.get('state')=='stale' else 'unknown'
             driver=props.get('driverversion',{})
             driver_value=driver.get('value') if driver.get('state') in ('available','cached') else None
             driver_value=driver_value if safe_driver(driver_value) else None

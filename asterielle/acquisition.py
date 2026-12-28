@@ -1,9 +1,9 @@
 # SPDX-FileCopyrightText: 2026 Lonny Selinger
 # SPDX-License-Identifier: GPL-3.0-or-later
 """One explicitly armed camera First Light attempt; never connects equipment."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -19,10 +19,11 @@ from uuid import uuid4
 
 from .acquisition_parameters import validate, FIELDS
 from .alpaca import AlpacaEndpoint, AlpacaError, HTTPTransport, COMMON, PROPERTIES, _envelope, _property, _devices
-from .alpaca_connection import ack
+from .alpaca_connection import command_ack, observe_interface, read_interface_envelope
 from .captures import CaptureError, CaptureStore
+from .camera_buffer import BufferState, CameraBuffer
 from .config_paths import directory_fd
-from .first_light import ImageTransport, DRIVER, INTERFACE, Qualification, matching_camera
+from .first_light import ImageTransport, DRIVER, FIELD_IMAGE_TRANSFER_SECONDS, INTERFACE, Qualification, matching_camera
 from .mount_recovery import s30_alpaca_v3
 from .preview import PreviewError, PreviewSlot, display_png, display_description, colour_ready, MAX_NATIVE_DISPLAY_BYTES, MAX_PNG_BYTES, alpaca_error
 
@@ -35,6 +36,7 @@ FIELD_SECONDS = (*SCENERY_STILL_SECONDS, 5, 10)
 PREVIEW_SIDE = 480
 LIMIT = 61
 PRESERVE_LIMIT = 70  # One prior-image GET + eight independent fresh state GETs.
+FIELD_PRESERVE_LIMIT = 85  # Prior buffer retry and fresh idle checks after a failed transfer.
 SECONDS = 240
 
 
@@ -144,6 +146,7 @@ class ExposureTarget:
     terrestrial: bool = False
     survey_frame: bool = False
     prior_original: str | None = None
+    preserve_only: bool = False
     field_stop: Event | None = None
     field_abort: Event | None = None
     mount_lease: dict | None = None
@@ -200,8 +203,7 @@ def preserve(directory, image, identifier, check=lambda:None, capture_metadata=N
                     view=view[written:]
                 os.fsync(out)
             finally:os.close(out)
-        if capture_metadata and capture_metadata.get('survey'):
-            os.fsync(child)
+        os.fsync(child)
         return metadata
     finally:os.close(child)
 
@@ -249,8 +251,33 @@ class TransientFrame:
                 and self.pixels.data == pixels.data)
 
 
+@dataclass
+class ExposureReadiness:
+    earliest_completion: float
+    previous_buffer_ready: bool
+    pending_seen: bool = False
+    unready_seen: bool = False
+    fresh_ready_seen: bool = False
+
+    def observe(self, status, ready, now):
+        self.unready_seen |= not ready
+        self.fresh_ready_seen |= ready and self.identifies_current_buffer()
+        self.pending_seen |= not ready or status != 0
+        return status == 0 and ready and now >= self.earliest_completion
+
+    def identifies_current_buffer(self):
+        return self.unready_seen or not self.previous_buffer_ready
+
+
+def needs_camera_preservation(service, record, number):
+    ledger = CameraBuffer(service.directory, record, number)
+    worker = getattr(service, '_acquisition', None)
+    pending = worker._unsent.get(ledger.name) if isinstance(worker, Acquisition) else None
+    return ledger.needs_preservation(pending)
+
+
 class Acquisition:
-    def __init__(self,service,enabled=False,*,camera=0,attempt_limit=1,tracked=False,indoor_rehearsal=False,transport_factory=HTTPTransport,image_factory=ImageTransport):
+    def __init__(self,service,enabled=False,*,camera=0,attempt_limit=1,tracked=False,indoor_rehearsal=False,transport_factory=HTTPTransport,image_factory=ImageTransport,clock=time.monotonic):
         if type(indoor_rehearsal) is not bool or indoor_rehearsal and (not enabled or tracked or camera!=1):raise ValueError('Indoor rehearsal requires stationary Camera 1 acquisition')
         self.indoor_rehearsal=indoor_rehearsal;self.short_qualified=False
         if indoor_rehearsal:attempt_limit=7
@@ -262,8 +289,12 @@ class Acquisition:
         self.service=service;self.enabled=enabled;self.camera=camera;self.tracked=tracked;self.used=False;self.target=None
         self.factory=transport_factory;self.image_factory=image_factory;self.report=None
         self.transient = {}
+        # Exclusive hardware worker only. Keep a live zero-write receipt
+        # if storage also failed while trying to journal the withdrawal.
+        self._unsent = {}
         self.preview_save_lock = Lock()
         self.native_display_lock = Lock()
+        self.clock = clock
 
     def preview_bytes(self, identifier):
         return next((frame.png for frame in self.transient.values() if frame.identifier == identifier), None)
@@ -393,22 +424,62 @@ class Acquisition:
                     indoor_rehearsal=self.indoor_rehearsal,celestial_acquisition='not_performed' if self.indoor_rehearsal else 'not_established',
                     exposure_started=False,final_state_verified=False,original_preserved=False,received_at=None)
         with self.service.lock:self.report=report
+        received_raster = None
+        buffer = None
+        buffer_state = BufferState()
+        reservation = None
         began = time.monotonic()
         if target.terrestrial:
             report['stage_seconds'] = {'checking': 0.0}
         def publish(**fields):
             with self.service.lock:report.update(fields)
+        def recorded(state):
+            nonlocal buffer_state
+            buffer_state = state
+            publish(buffer_phase=state.phase)
+
+        def transition(state, *, validate=None):
+            # These are local custody outcomes only. A transient I/O error
+            # may occur on either side of replace. Recommit once against
+            # exactly the prior or intended state, with the original checks.
+            try:
+                buffer.write(state, expected=buffer_state, validate=validate)
+            except OSError:
+                publish(buffer_record_update_failed=True, buffer_phase='unconfirmed')
+                current = buffer.read()
+                if current not in (buffer_state, state):
+                    raise CaptureError('Camera buffer evidence changed during acquisition.')
+                buffer.write(state, expected=current, validate=validate)
+                publish(buffer_record_recovered=True)
+            except CaptureError:
+                publish(buffer_record_update_failed=True, buffer_phase='unconfirmed')
+                raise
+            recorded(state)
+
         def check():
             if budget.cancel.is_set():raise PreviewError('cancelled')
             if time.monotonic()>=budget.deadline:raise PreviewError('timeout')
             with self.service.lock:
-                if self.service._stopped or not self.service._preview.matches(self.service._first_light.owned_target(record,target.number),target.owner):
+                if (self.service._stopped or time.monotonic() >= target.owner.lease['expires_at']
+                        or not self.service._preview.matches(self.service._first_light.owned_target(record,target.number),target.owner)):
                     raise PreviewError('ownership_lost')
                 if tracked or target.observing:
                     mount = self.service._live
                     if (not mount.owns(record) or target.mount_lease is not None
-                            and mount._leases.get(record['id']) is not target.mount_lease):
+                            and (mount._leases.get(record['id']) is not target.mount_lease
+                                 or time.monotonic() >= target.mount_lease['expires_at'])):
                         raise PreviewError('mount_ownership_lost')
+        def authority_deadline():
+            check()
+            return min(budget.deadline, target.owner.lease['expires_at'],
+                       target.mount_lease['expires_at'] if target.mount_lease is not None else budget.deadline)
+
+        @contextmanager
+        def owned_write():
+            with self.service.lock:
+                authority_deadline()
+                yield authority_deadline
+
         def state(value):
             with self.service.lock:
                 report['state']=value
@@ -429,9 +500,14 @@ class Acquisition:
                     and target.field_stop and target.field_stop.is_set()):
                 raise PreviewInterrupted
             tx+=1;path=f'/api/v1/{kind}/{number}/{member}'
-            data=_envelope(transport.get(endpoint,path+'?'+urlencode(dict(ClientID=41020,ClientTransactionID=tx)),5),tx)
+            def read():
+                return _envelope(transport.get(endpoint,path+'?'+urlencode(
+                    dict(ClientID=41020,ClientTransactionID=tx)),5),tx)
+            data = read_interface_envelope((self.service, record), kind, number, member, transport, read)
             if transport.closed is not True:raise PreviewError('socket_closure_unverified')
-            check()
+            # Process a validated disconnect before subsequent authority checks.
+            if member != 'connected':
+                check()
             if data['ErrorNumber']:
                 note_read(kind,number,member,None,tx,data)
                 raise alpaca_error(data['ErrorNumber'])
@@ -442,6 +518,8 @@ class Acquisition:
                 return value
             value = _property(data['Value'],(COMMON|PROPERTIES[kind])[member])
             note_read(kind,number,member,value,tx,data)
+            if member == 'connected' and value is True:
+                check()
             return value
         duration = target.selection['duration_seconds']
         read_retry_used = False
@@ -509,6 +587,134 @@ class Acquisition:
                 raise PreviewError('filter_position_ambiguous')
             return position, names[position]
 
+        transfers = []
+
+        def read_image(*, purpose="exposure", retry_until=None):
+            nonlocal image, tx
+            check()
+            tx += 1
+            image = self.image_factory(endpoint, target.number, cancel=budget.cancel)
+            path = f'/api/v1/camera/{target.number}/imagearray'
+            timeout_limit = (FIELD_IMAGE_TRANSFER_SECONDS if target.field_camera and target.full_frame
+                             and not target.terrestrial else 5)
+
+            def validate():
+                if purpose == 'prior' and target.field_stop and target.field_stop.is_set():
+                    raise PreviewInterrupted
+                until = authority_deadline()
+                if retry_until is not None:
+                    if time.monotonic() >= retry_until:
+                        raise PreviewError('The camera retry evidence expired. Check Equipment.')
+                    until = min(until, retry_until)
+                return until
+
+            @contextmanager
+            def admit():
+                with self.service.lock:
+                    validate()
+                    yield validate
+
+            def download(timeout):
+                return image.get_image(endpoint, path, timeout, client_id=41020, transaction=tx,
+                                       write_guard=admit)
+
+            try:
+                return observe_interface((self.service, record), 'camera', target.number,
+                    lambda: budget.call(image, 'GET', endpoint, path, timeout_limit, download))
+            finally:
+                if target.field_camera:
+                    evidence = asdict(image.progress)
+                    evidence.update(transaction=tx, purpose=purpose, retry=retry_until is not None,
+                                    shutter_dispatched=report['exposure_started'],
+                                    acknowledged=getattr(image, 'image_acknowledged', False),
+                                    independently_verified=False)
+                    transfers.append(evidence)
+                    publish(image_transfers=list(transfers))
+                    if retry_until is not None:
+                        key = 'prior_buffer_retry_attempted' if purpose == 'prior' else 'image_transfer_retry_attempted'
+                        publish(**{key: evidence['transmitted']})
+
+        def idle_buffer_deadline():
+            started = time.monotonic()
+            if (peers(completion_read) == baseline
+                    and completion_read('camera', target.number, 'connected') is True
+                    and completion_read('camera', target.number, 'camerastate') == 0
+                    and completion_read('camera', target.number, 'imageready') is True):
+                # The GETs are sequential. Never refresh the oldest piece by
+                # stamping after the final read or after waiting for a socket.
+                expires = started + 2
+                if time.monotonic() < expires:
+                    return expires
+            raise PreviewError('Camera readbacks no longer verify an idle buffer. Check Equipment.')
+
+        def verify_abort():
+            # Abort acknowledgement alone cannot rule out a completed frame.
+            for _ in range(5):
+                since = time.monotonic()
+                status = get('camera', target.number, 'camerastate')
+                if status == 0:
+                    break
+                if status not in (1, 2, 3, 4):
+                    raise PreviewError('camera_error_state')
+                if budget.cancel.wait(.4):
+                    raise PreviewError('cancelled')
+            else:
+                raise PreviewError('abort_idle_unverified')
+            first = get('camera', target.number, 'imageready') if buffer is not None else None
+            if peers() != baseline or get('camera', target.number, 'connected') is not True:
+                raise PreviewError('post_abort_state_changed')
+            if buffer is None:
+                return
+            if get('camera', target.number, 'camerastate') != 0:
+                raise PreviewError('abort_idle_unverified')
+            second = get('camera', target.number, 'imageready')
+            if first is not second or (not second and readiness.fresh_ready_seen):
+                raise PreviewError('abort_buffer_contradiction')
+
+            def still_current():
+                check()
+                if time.monotonic() >= since + 2:
+                    raise PreviewError('abort_verification_expired')
+
+            # Only this admitted shutter can be discharged. A racing image
+            # remains owed through Stop, stow, reconnect and the next request.
+            transition(buffer_state.aborted(first, second), validate=still_current)
+            publish(abort_image_ready=second)
+            still_current()
+
+        def download_current_buffer(purpose):
+            try:
+                return read_image(purpose=purpose)
+            except (TimeoutError, ConnectionError):
+                if not target.field_camera or image is None or image.closed is not True:
+                    raise
+                if purpose == 'prior' and (target.terrestrial or target.field_stop and target.field_stop.is_set()):
+                    if target.field_stop and target.field_stop.is_set():
+                        raise PreviewInterrupted
+                    raise
+                if purpose == 'exposure' and not readiness.identifies_current_buffer():
+                    raise PreviewError('The camera did not establish a new image buffer. Check Equipment.') from None
+                first_transmitted = image.progress.transmitted
+                retry_until = idle_buffer_deadline()
+                try:
+                    raster = read_image(purpose=purpose, retry_until=retry_until)
+                except (TimeoutError, ConnectionError):
+                    if (purpose == 'exposure' and not target.terrestrial
+                            and first_transmitted and image.progress.transmitted and image.closed is True
+                            and not start_unconfirmed):
+                        expires = idle_buffer_deadline()
+                        transition(buffer_state.completed())
+                        check()
+                        if time.monotonic() >= expires:
+                            raise PreviewError('Camera buffer verification expired. Check Equipment.')
+                        transfers[-1]['independently_verified'] = True
+                        publish(final_state_verified=True, buffer_retained_on_device=True)
+                        raise PreviewError('Completed exposure buffer could not be downloaded. Check the camera connection before retrying.') from None
+                    raise
+                key = 'prior_buffer_retry_verified' if purpose == 'prior' else 'image_transfer_retry_verified'
+                publish(**{key: True})
+                return raster
+
         try:
             marker=getattr(raw,'fixture_only',None)
             # Both production (False) and synthetic (True) transports declare
@@ -559,6 +765,34 @@ class Acquisition:
             if cfa['sensortype'] is not None and cfa['sensortype'] not in range(6):raise PreviewError('unknown_sensor_type')
             publish(colour_layout_readback=dict(source='fresh_capture_preflight',observed_at=datetime.now(timezone.utc).isoformat(),**cfa))
             existing=values['imageready'] is True
+            # Switching to live preview must not overwrite an unresolved still.
+            ledger = CameraBuffer(self.service.directory, record, target.number)
+            pending = self._unsent.get(ledger.name)
+            if pending is not None:
+                if ledger.read() == pending[1]:
+                    ledger.withdraw(*pending)
+                    publish(shutter_reservation_recovered=True)
+                del self._unsent[ledger.name]
+            previous = ledger.resume()
+            if not target.terrestrial or previous.unread:
+                buffer, buffer_state = ledger, previous
+                publish(buffer_phase=buffer_state.phase)
+                if buffer_state.digest is not None:
+                    # Migrate a saved legacy fingerprint before replacing it.
+                    buffer.remember(buffer_state.digest)
+                if target.prior_original and buffer_state.original_id is None:
+                    with CaptureStore(self.service.directory).root() as fd:
+                        prior, meta = CaptureStore(self.service.directory).image(fd, target.prior_original)
+                    if meta['camera'] == target.number:
+                        buffer.remember(hashlib.sha256(prior.data).hexdigest())
+                    del prior
+                if buffer_state.unread and not existing:
+                    # An unavailable buffer still represents an unresolved
+                    # photograph. Re-read once for preservation, never for credit.
+                    existing = get('camera', target.number, 'imageready') is True
+                    if not existing:
+                        publish(previous_buffer_unresolved=True)
+                        raise PreviewError('The previous image is still unverified. No new exposure was started.')
             if existing and not target.preserve_existing:raise PreviewError('existing_buffer_requires_review')
             caps=deepcopy(target.capabilities);device=next(d for d in caps['devices'] if d['device_type']=='camera' and d['number']==target.number)
             # Current, correlated preflight reads supersede cached connection state.
@@ -589,31 +823,33 @@ class Acquisition:
                 publish(state='cancelled_before_start')
                 return
             if existing:
-                state('preserving_existing');check();tx+=1
-                old_image=self.image_factory(endpoint,target.number,cancel=budget.cancel)
-                old=budget.call(old_image,'GET',endpoint,f'/api/v1/camera/{target.number}/imagearray',5,
-                    lambda t:old_image.get_image(endpoint,f'/api/v1/camera/{target.number}/imagearray',t,client_id=41020,transaction=tx))
-                check()
+                state('preserving_existing')
+                old = download_current_buffer('prior')
+                if image.closed is not True:
+                    if buffer is not None:
+                        received_raster = old
+                    raise PreviewError('image_socket_closure_unverified')
                 with self.service.lock:
                     retained = self.transient.get(target.number)
-                own_preview = (retained is not None
+                own_preview = (buffer is None and retained is not None
                                and self.service._preview.matches(retained.owner, target.owner)
                                and retained.matches(old))
                 prior_digest = hashlib.sha256(old.data).hexdigest()
                 old_id=uuid4().hex;received=datetime.now(timezone.utc).isoformat()
                 old_original = None
-                if not own_preview and target.prior_original:
+                previous_id = buffer_state.original_id or target.prior_original
+                if not own_preview and previous_id:
                     store = CaptureStore(self.service.directory)
                     try:
                         with store.root() as fd:
-                            prior, prior_metadata = store.image(fd,target.prior_original)
+                            prior, prior_metadata = store.image(fd,previous_id)
                     except (OSError, CaptureError):
                         pass
                     else:
                         if (prior_metadata.get('camera') == target.number
                                 and (prior.width,prior.height,prior.element.format,prior.channels) ==
                                     (old.width,old.height,old.element.format,old.channels) and prior.data == old.data):
-                            old_id = target.prior_original
+                            old_id = previous_id
                             old_original = {'sha256': prior_digest}
                         del prior
                 if not own_preview and old_original is None:
@@ -621,19 +857,31 @@ class Acquisition:
                     try:
                         if target.terrestrial:
                             require_space(self.service.directory, 1)
-                        old_original=preserve(self.service.directory,old,old_id,check,
-                            dict(source=report['source'],model='Seestar S30 Pro',received_at=received,
+                        old_original = preserve(self.service.directory, old, old_id,
+                            capture_metadata=dict(source=report['source'],model='Seestar S30 Pro',received_at=received,
                                  captured_at=None,requested_exposure_seconds=None,gain=None),camera=target.number)
-                        if not target.terrestrial:
-                            save_display(self.service.directory,old_id,display_png(old,check))
-                    except OSError:raise PreviewError('existing_buffer_preservation_failed') from None
+                    except (CaptureError, OSError):
+                        if buffer is not None:
+                            received_raster = old
+                        raise PreviewError('existing_buffer_preservation_failed') from None
+                    if not target.terrestrial:
+                        try:
+                            save_display(self.service.directory, old_id, display_png(old, lambda: None))
+                        except OSError:
+                            publish(preview_save_warning='Previous original saved without its preview.')
+                if buffer is not None:
+                    # The current buffer was preserved. It need not belong to
+                    # the old shutter if continuity was previously lost.
+                    buffer.remember(prior_digest)
+                    transition(BufferState(False, old_id, prior_digest))
                 publish(prior_buffer_digest=prior_digest)
                 if own_preview:
                     publish(existing_buffer_is_preview=True)
                 else:
                     publish(existing_buffer_preserved=True,existing_buffer_capture_id=old_id,
                             existing_buffer_original=old_original,existing_buffer_received_at=received)
-                del old,old_image
+                del old
+                image = None
                 if target.field_stop and target.field_stop.is_set():
                     publish(state='cancelled_before_start')
                     return
@@ -641,6 +889,15 @@ class Acquisition:
                 if (get('camera',target.number,'connected') is not True or get('camera',target.number,'camerastate')!=0
                         or get('camera',target.number,'imageready') is not True):
                     raise PreviewError('buffer_state_changed_after_preservation')
+            # A transient preview owns no new durable exposure. The still, if
+            # one was pending, has now been saved through the same prior path.
+            if target.terrestrial:
+                buffer = None
+            if target.preserve_only:
+                if not report.get('existing_buffer_preserved'):
+                    raise PreviewError('The previous image could not be preserved.')
+                publish(state='previous_buffer_preserved', final_state_verified=True)
+                return
             if target.field_camera and baseline['peer_connected'] and not target.terrestrial:
                 raise PreviewError('Independent acquisition requires exclusive Camera 0.')
             if target.field_camera and not target.observing and baseline['mount_connected']:
@@ -693,6 +950,7 @@ class Acquisition:
             check();tx+=1;state('starting')
             dispatched_at = None
             admit_visit = None
+            prior_state = buffer_state
 
             def mark_dispatched():
                 nonlocal dispatched_at
@@ -702,42 +960,49 @@ class Acquisition:
                         command_sent_at=datetime.now(timezone.utc).isoformat())
 
             def before_send(prepare_write):
-                def commit():
-                    prepare_write()
-                    mark_dispatched()
+                # Arm custody before the first possible byte. Validate once more
+                # after durable storage, which can delay the command.
+                nonlocal reservation
+                if buffer is not None:
+                    reservation = prior_state.arm()
+                    try:
+                        buffer.prepare(prior_state, reservation)
+                    except (CaptureError, OSError):
+                        publish(buffer_record_update_failed=True)
+                        raise
+                    recorded(reservation)
+                prepare_write()
+                mark_dispatched()
 
-                if admit_visit is None:
-                    commit()
-                elif not admit_visit(commit):
+            def validate_start():
+                if reservation is not None:
+                    buffer.require_armed(reservation)
+                if target.field_stop is not None and target.field_stop.is_set():
+                    if raw.progress.write_started:
+                        raise PreviewError('exposure_submission_interrupted')
                     raise PreviewInterrupted
+                deadline = authority_deadline()
+                if admit_visit is not None and not admit_visit(lambda: None):
+                    if raw.progress.write_started:
+                        raise PreviewError('Exposure permission changed during submission.')
+                    raise PreviewInterrupted
+                return deadline
 
             @contextmanager
             def start_guard():
                 nonlocal admit_visit
-                # Read authoritative programme evidence before taking the
-                # equipment and Stop locks. The returned guard commits locally.
-                if target.field_stop.is_set():
+                if target.field_stop is not None and target.field_stop.is_set():
                     raise PreviewInterrupted
                 if target.visit_admission is not None:
                     admit_visit = target.visit_admission(duration)
                     if admit_visit is None:
                         raise PreviewInterrupted
-                # The socket is ready. Hold ownership and Stop through the
-                # bounded request write, with acknowledgement outside these locks.
-                with self.service.lock, target.field_stop.dispatch:
-                    if target.field_stop.is_set():
-                        raise PreviewInterrupted
-                    check()
-                    deadline = min(budget.deadline, target.owner.lease['expires_at'])
-                    if target.mount_lease is not None:
-                        deadline = min(deadline, target.mount_lease['expires_at'])
-                    yield deadline
+                stop_lock = target.field_stop.dispatch if target.field_stop is not None else nullcontext()
+                with self.service.lock, stop_lock:
+                    validate_start()
+                    yield validate_start
 
-            dispatch_options = {}
-            if target.field_stop is not None:
-                dispatch_options = dict(write_guard=start_guard, before_send=before_send)
-            else:
-                mark_dispatched()
+            dispatch_options = dict(write_guard=start_guard, before_send=before_send, cancel=budget.cancel)
             body=urlencode(dict(ClientID=41020,ClientTransactionID=tx,Duration=duration,Light='true'))
             start_path=f'/api/v1/camera/{target.number}/startexposure'
             start_unconfirmed = False
@@ -746,14 +1011,31 @@ class Acquisition:
                 try:
                     return raw._exchange(endpoint,'PUT',start_path,timeout,body,**dispatch_options)
                 except PreviewInterrupted:
-                    # The transport closed without sending a command.
                     return None
+                finally:
+                    publish(shutter_progress=asdict(raw.progress))
+                    if reservation is not None and raw.progress.write_started is False:
+                        # A raised prepare() says nothing about rename visibility.
+                        # Only this live transport can prove no write started.
+                        publish(exposure_started=False)
+                        try:
+                            buffer.withdraw(prior_state, reservation, raw.progress)
+                        except (CaptureError, OSError) as error:
+                            if isinstance(error, OSError):
+                                self._unsent[buffer.name] = (prior_state, reservation, replace(raw.progress))
+                            publish(buffer_record_update_failed=True, buffer_phase='unconfirmed')
+                            raise
+                        recorded(prior_state)
+                        publish(shutter_reservation_withdrawn=True)
 
-            try:
+            def start():
                 data = transport.call('PUT',endpoint,start_path,5,send_start)
                 if data is None:
                     raise PreviewInterrupted
-                response = ack(data, tx)
+                return data
+
+            try:
+                response = command_ack((self.service, record), 'camera', target.number, start, tx)
             except (TimeoutError, ConnectionError, AlpacaError) as error:
                 if (not report['exposure_started'] or not target.field_camera
                         or previous_start is None or transport.closed is not True
@@ -766,9 +1048,9 @@ class Acquisition:
                 if response['ErrorNumber']:raise alpaca_error(response['ErrorNumber'])
                 publish(exposure_acknowledged=True)
                 state('exposing')
-            ready=False
-            ready_before_duration = False
-            seen_pending = False
+            ready = ready_before_duration = False
+            readiness = ExposureReadiness(
+                self.clock() + duration if target.field_camera else 0, existing)
             # An explicit indoor gate allows longer exposures without increasing
             # GET polling or request budgets. Cancellation never starts another frame.
             if self.indoor_rehearsal and target.selection['duration_seconds']>1:
@@ -784,14 +1066,10 @@ class Acquisition:
                 status=completion_read('camera',target.number,'camerastate');ready=completion_read('camera',target.number,'imageready')
                 publish(completion_checks=cycle+1)
                 if status not in (0,1,2,3,4):raise PreviewError('camera_error_state')
-                if not ready or status != 0:
-                    seen_pending = True
-                if ready and status == 0:
-                    eligible = not target.survey_frame or time.monotonic() >= dispatched_at + duration
-                    if eligible:
-                        complete = True
-                        break
-                    ready_before_duration = True
+                if readiness.observe(status, ready, self.clock()):
+                    complete = True
+                    break
+                ready_before_duration |= status == 0 and ready
                 if can_abort and target.field_abort and target.field_abort.is_set() and status in (1,2):
                     if start_unconfirmed:
                         publish(abort_waiting_for_exposure_verification=True)
@@ -800,21 +1078,24 @@ class Acquisition:
                     tx+=1
                     abort_path=f'/api/v1/camera/{target.number}/abortexposure'
                     abort_body=urlencode(dict(ClientID=41020,ClientTransactionID=tx))
-                    publish(abort_dispatched=True)
-                    response=ack(transport.call('PUT',endpoint,abort_path,5,
-                        lambda t:raw._exchange(endpoint,'PUT',abort_path,t,abort_body)),tx)
-                    if not transport.closed or response['ErrorNumber']:raise PreviewError('abort_unverified')
-                    for _ in range(5):
-                        if get('camera',target.number,'camerastate')==0:break
-                        if budget.cancel.wait(.4):raise PreviewError('cancelled')
-                    else:raise PreviewError('abort_idle_unverified')
-                    if peers()!=baseline or get('camera',target.number,'connected') is not True:
-                        raise PreviewError('post_abort_state_changed')
+                    def send_abort(timeout):
+                        try:
+                            return raw._exchange(endpoint, 'PUT', abort_path, timeout, abort_body,
+                                                 write_guard=owned_write, cancel=budget.cancel)
+                        finally:
+                            publish(abort_progress=asdict(raw.progress), abort_dispatched=raw.progress.transmitted)
+
+                    response = command_ack((self.service, record), 'camera', target.number,
+                        lambda: transport.call('PUT', endpoint, abort_path, 5, send_abort), tx)
+                    if not transport.closed or response['ErrorNumber'] or not report.get('abort_dispatched'):
+                        raise PreviewError('abort_unverified')
+                    publish(abort_acknowledged=True)
+                    verify_abort()
                     publish(state='aborted',final_state_verified=True,abort_verified=True)
                     return
             if not complete:raise PreviewError('completion_timeout')
             if target.survey_frame:
-                publish(survey_readiness=dict(ready_before_duration=ready_before_duration, pending_seen=seen_pending,
+                publish(survey_readiness=dict(ready_before_duration=ready_before_duration, pending_seen=readiness.pending_seen,
                                               seconds=round(time.monotonic()-dispatched_at,3)))
             if (target.terrestrial and not start_unconfirmed and target.field_abort
                     and target.field_abort.is_set()):
@@ -829,35 +1110,23 @@ class Acquisition:
             measured_identity = capture_identity(previous_start) if start_unconfirmed else None
             if measured_identity is not None and peers(completion_read) != baseline:
                 raise PreviewError('exposure_identity_unverified_after_lost_reply')
-            def read_image():
-                nonlocal image, tx
-                check()
-                tx += 1
-                image = self.image_factory(endpoint,target.number,cancel=budget.cancel)
-                path = f'/api/v1/camera/{target.number}/imagearray'
-                return budget.call(image,'GET',endpoint,path,5,
-                                   lambda t: image.get_image(endpoint,path,t,client_id=41020,transaction=tx))
 
             survey_identity = None
-            if target.survey_frame and previous_start is not None and seen_pending:
+            if target.survey_frame and previous_start is not None and readiness.pending_seen:
                 try:
                     survey_identity = capture_identity(previous_start)
                 except (PreviewError, OverflowError):
                     pass
             state('transferring')
-            try:
-                pixels = read_image()
-            except (TimeoutError, ConnectionError):
-                if (not target.field_camera or image is None or image.closed is not True
-                        or peers(completion_read) != baseline
-                        or completion_read('camera',target.number,'connected') is not True
-                        or completion_read('camera',target.number,'camerastate') != 0
-                        or completion_read('camera',target.number,'imageready') is not True):
-                    raise
-                # The only retry is the read of the same completed buffer.
-                publish(image_transfer_retry_attempted=True)
-                pixels = read_image()
-                publish(image_transfer_retry_verified=True)
+            pixels = download_current_buffer('exposure')
+            if (pixels.width, pixels.height) != (values['numx'], values['numy']):
+                raise PreviewError('image_geometry_changed')
+            if target.full_frame and pixels.element.format != '<H':
+                raise PreviewError('capture_bit_depth_changed')
+            if not target.terrestrial:
+                received_raster = pixels
+            if image.closed is not True:
+                raise PreviewError('image_socket_closure_unverified')
             if target.survey_frame:
                 prior = report.get('prior_buffer_digest')
                 def survey_delay(seconds):
@@ -923,7 +1192,7 @@ class Acquisition:
                 metadata.update(actual_exposure_seconds=actual_duration, captured_at=captured_at.isoformat())
             if verify_timing:
                 try:
-                    if previous_start is None and not seen_pending:
+                    if previous_start is None and not readiness.pending_seen:
                         raise ValueError('The camera did not establish a new exposure.')
                     start = bound_exposure_start(device_start, metadata['command_sent_at'],
                                                  received_at, metadata.get('actual_exposure_seconds'),
@@ -966,7 +1235,9 @@ class Acquisition:
                 metadata.update(bayer_pattern='RGGB',bayer_offset_x=(offsets[0]+values['startx'])%2,
                                 bayer_offset_y=(offsets[1]+values['starty'])%2,bayer_source='alpaca_sensor_type_and_offsets')
             digest = hashlib.sha256(pixels.data).hexdigest()
-            if (target.full_frame or target.terrestrial) and report.get('prior_buffer_digest') == digest:
+            repeated = (buffer.remember(digest) if buffer is not None
+                        else digest == report.get('prior_buffer_digest'))
+            if repeated:
                 same_with_identity = False
                 if survey_identity is not None:
                     try:
@@ -980,17 +1251,22 @@ class Acquisition:
                                               metadata['actual_exposure_seconds'] == actual)
                 if not same_with_identity:
                     publish(warning='capture_identity_unverified')
+                    if not target.terrestrial:
+                        publish(actual_exposure_seconds=None, captured_at=None, exposure_timing_verified=False)
+                        raise PreviewError('The camera returned a previously observed raster. Check Equipment.')
                 else:
                     publish(survey_identical_with_timing=True)
             save_failed = False
             if not target.terrestrial:
                 state('saving')
                 try:
-                    original=preserve(self.service.directory,pixels,identifier,check,metadata,camera=target.number)
+                    original=preserve(self.service.directory, pixels, identifier, capture_metadata=metadata, camera=target.number)
                 except (CaptureError,OSError):
                     save_failed = True
                 else:
+                    received_raster = None
                     publish(original_preserved=True,original=original,capture_id=identifier,received_at=received_at)
+                    transition(BufferState(False, identifier, original['sha256']))
             state('verifying')
             after=peers(completion_read)
             connected=completion_read('camera',target.number,'connected')
@@ -1019,6 +1295,8 @@ class Acquisition:
                     az=(after_pointing['azimuth']-before_pointing['azimuth']+180)%360-180
                     if abs(az)>.02 or abs(after_pointing['altitude']-before_pointing['altitude'])>.02:
                         raise PreviewError('mount_position_changed_during_capture')
+            if transfers:
+                transfers[-1]['independently_verified'] = True
             publish(after=dict(after,camera_connected=connected,camera_state=status,gain=gain),final_state_verified=True)
             if save_failed:
                 state('saving')
@@ -1071,6 +1349,30 @@ class Acquisition:
                     error=str(error) if isinstance(error,(PreviewError,AlpacaError)) else 'timeout' if isinstance(error,TimeoutError) else 'local_storage_unavailable' if failed_stage=='storage_check' else 'local_save_failed' if failed_stage=='saving' else 'acquisition_failed',
                     error_number=getattr(error,'error_number',None))
         finally:
+            if received_raster is not None:
+                evidence_id = uuid4().hex
+                try:
+                    metadata = preserve(self.service.directory, received_raster, evidence_id,
+                             capture_metadata=dict(source=report['source'], attribution='unverified',
+                                                   received_at=datetime.now(timezone.utc).isoformat()),
+                             camera=target.number)
+                except (CaptureError, OSError):
+                    publish(evidence_preservation_failed=True)
+                else:
+                    publish(evidence_capture_id=evidence_id, unverified_raster_preserved=True)
+                    if buffer is not None:
+                        try:
+                            buffer.remember(metadata['sha256'])
+                            transition(BufferState(False, evidence_id, metadata['sha256']))
+                        except (CaptureError, OSError):
+                            publish(buffer_record_update_failed=True)
+            if reservation is not None and report['exposure_started'] and buffer_state == reservation:
+                # Lost replies, contradictions and interrupted transfers are
+                # never equivalent to an acknowledged, demonstrably empty abort.
+                try:
+                    transition(buffer_state.interrupted())
+                except (CaptureError, OSError):
+                    publish(buffer_record_update_failed=True)
             with self.service.lock:
                 if target.terrestrial:
                     report['stage_seconds']['done'] = round(time.monotonic()-began, 4)

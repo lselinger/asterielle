@@ -14,7 +14,7 @@ from urllib.parse import urlencode
 from uuid import uuid4
 
 from .alpaca import AlpacaEndpoint, HTTPTransport, COMMON, PROPERTIES, _envelope, _property, _devices, axis_rates
-from .alpaca_connection import ack
+from .alpaca_connection import command_ack
 
 RATE = .25
 
@@ -54,7 +54,8 @@ class AxisPulse:
     """One fixed positive-rate request and one planned zero-rate stop, never a retry."""
     READ_LIMIT = 80
 
-    def __init__(self, endpoint, *, factory=HTTPTransport, stop=None, clock=time.monotonic, progress=lambda value:None,horizontal_test=False,horizontal_trial='standard',waiter=None,allow_wrap=True,on_sample=lambda sample:None):
+    def __init__(self, endpoint, *, factory=HTTPTransport, stop=None, clock=time.monotonic, progress=lambda value:None,horizontal_test=False,horizontal_trial='standard',waiter=None,allow_wrap=True,on_sample=lambda sample:None,connection_context=None):
+        self.connection_context = connection_context
         if (type(horizontal_test) is not bool or type(horizontal_trial) is not str
                 or horizontal_trial not in HORIZONTAL_TRIALS or horizontal_trial != 'standard' and not horizontal_test):
             raise ValueError('Choose an authorized fixed horizontal trial')
@@ -74,7 +75,9 @@ class AxisPulse:
         self.tx+=1;path=f'/api/v1/{kind}/{number}/{member}'
         query=dict(ClientID=41021,ClientTransactionID=self.tx)
         if axis is not None:query['Axis']=axis
-        data=_envelope(self.raw.get(self.endpoint,path+'?'+urlencode(query),1),self.tx)
+        from .alpaca_connection import read_interface_envelope
+        data = read_interface_envelope(self.connection_context, kind, number, member, self.raw,
+            lambda: _envelope(self.raw.get(self.endpoint, path+'?'+urlencode(query), 1), self.tx))
         self.rows.append(dict(method='GET',path=path,at=stamp(),error_number=data['ErrorNumber']))
         if self.raw.closed is not True or data['ErrorNumber']:raise RuntimeError('Survey property read failed: '+member)
         return axis_rates(data['Value']) if member=='axisrates' else _property(data['Value'],'bool' if member=='canmoveaxis' else (COMMON|PROPERTIES[kind])[member])
@@ -104,7 +107,8 @@ class AxisPulse:
     def put(self,axis,rate):
         self.tx+=1;path='/api/v1/telescope/0/moveaxis';body=urlencode(dict(ClientID=41021,ClientTransactionID=self.tx,Axis=axis,Rate=rate))
         row=dict(method='PUT',path=path,axis=axis,rate=rate,at=stamp());self.rows.append(row)
-        data=ack(self.raw._exchange(self.endpoint,'PUT',path,1,body),self.tx)
+        data = command_ack(self.connection_context, 'telescope', 0,
+                           lambda: self.raw._exchange(self.endpoint,'PUT',path,1,body), self.tx)
         row['error_number']=data['ErrorNumber']
         if self.raw.closed is not True or data['ErrorNumber']:raise RuntimeError('Axis command acknowledgement failed')
 
@@ -120,7 +124,9 @@ class AxisPulse:
             row=dict(method='PUT',path=path,axis=axis,rate=0,at=stamp(),client_id=41022,transaction=1);self.rows.append(row)
             try:
                 raw=self.factory()
-                data=ack(raw._exchange(self.endpoint,'PUT',path,1,urlencode(dict(ClientID=41022,ClientTransactionID=1,Axis=axis,Rate=0))),1)
+                stop_body = urlencode(dict(ClientID=41022,ClientTransactionID=1,Axis=axis,Rate=0))
+                data = command_ack(self.connection_context, 'telescope', 0,
+                                   lambda: raw._exchange(self.endpoint, 'PUT', path, 1, stop_body), 1)
                 row['error_number']=data['ErrorNumber']
                 if raw.closed is not True or data['ErrorNumber']:raise RuntimeError('Stop was not acknowledged')
                 report['stop_accepted']=True
@@ -355,7 +361,7 @@ class Survey:
                 if record['id']!=self.state['profile_id'] or value['stationary_expected_no_warning'] is not True or not self.retained or self.busy():raise PermissionError('A current matching stationary observation and retained local survey are required')
                 if self.horizontal_test:self._stationary(record)
                 else:
-                    pulse=self.pulse_factory(AlpacaEndpoint(record['ip'],record['port']));pulse.pose()
+                    pulse=self._pulse(record);pulse.pose()
                 self.clear_marker();s._end_hardware();self.retained=False;self.state.update(phase='stopped',error=None);self.save()
             else:
                 if record['id']!=self.state['profile_id'] or self.busy() or self.stop.is_set():raise PermissionError('Current stationary survey required')
@@ -413,8 +419,12 @@ class Survey:
             except FileNotFoundError:pass
             os.close(directory)
 
+    def _pulse(self, record, **options):
+        return self.pulse_factory(AlpacaEndpoint(record['ip'], record['port']),
+                                  connection_context=(self.service, record), **options)
+
     def _ready_pose(self, record, *, deployed):
-        pulse = self.pulse_factory(AlpacaEndpoint(record['ip'], record['port']), horizontal_test=True)
+        pulse = self._pulse(record, horizontal_test=True)
         pulse.pose()
         home = pulse.get('telescope', 0, 'athome')
         parked = pulse.get('telescope', 0, 'atpark')
@@ -488,7 +498,7 @@ class Survey:
 
     def _run_manual(self,record,operation):
         s=self.service
-        pulse=self.pulse_factory(AlpacaEndpoint(record['ip'],record['port']),stop=self.stop,progress=lambda phase:self._phase(phase),on_sample=self._manual_sample)
+        pulse=self._pulse(record,stop=self.stop,progress=lambda phase:self._phase(phase),on_sample=self._manual_sample)
         if operation=='manual_stop':
             # A new explicit Stop after a lost stop receipt; never replays the step.
             receipt=dict(at=stamp(),axis=self.state['pending_axis'],acknowledged=False)
@@ -522,7 +532,7 @@ class Survey:
                 self._run_manual(record,operation);return
             if operation=='move':
                 with s.lock:s._begin_hardware()
-                pulse=self.pulse_factory(AlpacaEndpoint(record['ip'],record['port']),stop=self.stop,
+                pulse=self._pulse(record,stop=self.stop,
                     progress=lambda phase:self._phase(phase),**({'horizontal_test':True,**({'allow_wrap':False} if s._acquisition.indoor_rehearsal else {})} if self.horizontal_test else {}))
                 report=pulse.run(self.state['pending_axis'])
                 with s.lock:
@@ -586,7 +596,7 @@ class Survey:
             raise PermissionError('Current local mount ownership, idle interfaces and resolved control state are required')
 
     def _stationary(self,record,expected=None):
-        pulse=self.pulse_factory(AlpacaEndpoint(record['ip'],record['port']),horizontal_test=True)
+        pulse=self._pulse(record,horizontal_test=True)
         pulse.identity();before=pulse.pose();time.sleep(.1);after=pulse.pose()
         if [pulse.get('camera',n,'connected') for n in (0,1)]!=[False,False]:raise RuntimeError('Camera connection changed; no reconciliation')
         reference=expected or before

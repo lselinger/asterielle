@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
-import {formatDuration,readWindowIntent,saveWindowIntent,windowIntentKey,withPlanWrite} from '/planner-model.js';
+import {formatDuration,hasWindowIntent,planningSiteIdentity,readWindowIntent,saveWindowIntent,windowIntentKey,withPlanWrite} from '/planner-model.js';
+import {hasSiteZone, rulesVersion, siteDate} from '/observing-time.js';
 // Local-time resolution and solar geometry come exclusively from Python.
 // The server owns calculation slots across all pages and browser contexts.
 export async function requestVisibility(action,body,signal,onBusy=()=>{}) {
@@ -20,17 +21,22 @@ export async function requestVisibility(action,body,signal,onBusy=()=>{}) {
       });
       continue;
     }
-    if(!response.ok)throw Error(data.error??'Local calculation unavailable');
+    if(!response.ok){
+      const error=Error(data.error??'Local calculation unavailable');
+      if(response.status===409&&data.code==='survey_changed')error.code=data.code;
+      throw error;
+    }
     if(data.source!=='calculated'||data.physical_control!==false)throw Error('Unexpected calculation source');
+    if(data.timezone_rules!==undefined&&data.timezone_rules!==rulesVersion)throw Error('Observing time rules changed. Reload this page.');
     return data;
   }
 }
 
-export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canSave=()=>true,queueAstronomy=job=>job()}) {
+export function createObservingWindow({getSite,getSiteIdentity=()=>planningSiteIdentity(getSite()),verifySite=()=>Promise.resolve(), onChange,getPlanId=()=>null,canSave=()=>true,queueAstronomy=job=>job()}) {
   const $=id=>document.getElementById(id);
   const eventNames={sunset:'Sunset',civil_dusk:'Civil dusk',nautical_dusk:'Nautical dusk',astronomical_dusk:'Astronomical dusk',astronomical_dawn:'Astronomical dawn',nautical_dawn:'Nautical dawn',civil_dawn:'Civil dawn',sunrise:'Sunrise'};
   const presetNames={sun:'Sunset → sunrise',civil:'Civil dusk → dawn (−6°)',nautical:'Nautical dusk → dawn (−12°)',astronomical:'Astronomical dusk → dawn (−18°)'};
-  let loadedPlan=null,loadedContext='',loadedVirtual=false,context='', solarContext='', resolved=null, solar=null, windowToken=0, solarToken=0;
+  let loadedContext='',context='', solarContext='', resolved=null, solar=null, windowToken=0, solarToken=0;
   let pendingWindow=null,pendingSolar=null,timer=null, dateAuto=true,lastZone='',inputZone='';
   let savedIntent=null;
   let knownAmbiguity={start:false,end:false};
@@ -39,12 +45,11 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
     const site=getSite();
     if(!site)throw new Error('Choose or save an observing site. Its latitude, longitude and IANA timezone are required.');
     if(!Number.isFinite(site.latitude)||Math.abs(site.latitude)>90||!Number.isFinite(site.longitude)||Math.abs(site.longitude)>180||!site.timezone)throw new Error('Site configuration is incomplete or invalid. Edit the observing site.');
-    try{new Intl.DateTimeFormat('en',{timeZone:site.timezone}).format();}catch{throw new Error('Site timezone is invalid. Edit the observing site.');}
+    if(!hasSiteZone(site.timezone))throw new Error('Site timezone is invalid. Edit the observing site.');
     return {latitude:site.latitude,longitude:site.longitude,timezone:site.timezone,...(site.elevation_m===undefined?{}:{elevation_m:site.elevation_m})};
   }
   function today(zone) {
-    const parts=new Intl.DateTimeFormat('en',{...(zone?{timeZone:zone}:{}),year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(getSite()?.simulated_at?new Date(getSite().simulated_at):new Date());
-    const get=type=>parts.find(p=>p.type===type).value;return `${get('year')}-${get('month')}-${get('day')}`;
+    return siteDate(zone??Intl.DateTimeFormat().resolvedOptions().timeZone,getSite()?.simulated_at??Date.now());
   }
   function intent() {
     const startFold=$('window-fold').value,endFold=$('window-end-fold').value;
@@ -52,15 +57,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
       end_next_day:$('window-next-day').value==='true',...(startFold===''?{}:{fold:Number(startFold)}),...(endFold===''?{}:{end_fold:Number(endFold)})};
   }
   const windowKey=()=>windowIntentKey(getPlanId(),getSite());
-  function siteIdentity() {
-    const site=getSite();
-    if(!site)return null;
-    // Advancing Holodeck's clock does not change an explicitly selected
-    // observing window or the site used to resolve its endpoints.
-    const {simulated_at,...identity}=site;
-    return identity;
-  }
-  const key=()=>JSON.stringify([siteIdentity(),intent()]);
+  const key=()=>JSON.stringify([getSiteIdentity(),intent()]);
   const valid=()=>resolved!==null&&context===key();
   function windowMessage(text,error=false) {$('window-status').textContent=text;$('window-status').className=`small ${error?'warning':'muted'}`;}
   function labelTime(event) {const local=event.rounded_local??event.local;return local.slice(0,16).replace('T',' ')+' '+local.slice(-6);}
@@ -111,7 +108,8 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
       const data=await queueAstronomy(()=>token===solarToken&&submitted===solarContext?requestVisibility('solar',{site,date},controller.signal,()=>{
         if(token===solarToken)$('solar-status').textContent='Calculations are busy. Waiting to calculate solar boundaries…';
       }):null);if(!data)return;
-      if(token!==solarToken||submitted!==solarContext)return;
+      await verifySite();
+      if(controller.signal.aborted||token!==solarToken||submitted!==solarContext)return;
       solar=data;renderSolar();
       const absent=Object.entries(presetNames).filter(([name])=>!data.presets[name].available).map(([,label])=>label);
       $('solar-status').textContent=data.status==='calculated'?`Calculated solar boundaries · ${data.timezone} · IERS ${data.data_status}; valid before ${data.data_valid_until_utc.slice(0,10)} UTC. ${absent.length?'Unavailable suggestions: '+absent.join('; ')+'.':'All suggestions available.'} Choose a preset to populate editable times.`:`Solar events unavailable: outside offline data range (ending before ${data.data_valid_until_utc.slice(0,10)} UTC). Custom windows remain editable.`;
@@ -124,7 +122,7 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
     return withPlanWrite(()=>{
       if(id!==windowKey()||identity!==loadedContext||!canSave())return false;
       const current=readWindowIntent(id,site);
-      if(defaultOnly&&current)return false;
+      if(defaultOnly&&hasWindowIntent(id))return false;
       if(JSON.stringify(current)!==JSON.stringify(savedIntent)&&JSON.stringify(current)!==JSON.stringify(proposal)){
         windowMessage('Window changed in another workspace. Your entered times are still here. Load the latest plan before saving again.',true);
         return false;
@@ -138,16 +136,15 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
     });
   }
   function sync() {
-    const identity=JSON.stringify([getPlanId(),siteIdentity()]);
+    const identity=JSON.stringify([getPlanId(),getSiteIdentity()]);
     let initializeIntent=false;
     if(identity!==loadedContext){
-      const simulated=Boolean(getSite()?.simulation_site);
-      if(loadedContext&&(loadedPlan!==getPlanId()||loadedVirtual!==simulated)){
+      if(loadedContext){
         dateAuto=true;lastZone='';inputZone='';knownAmbiguity={start:false,end:false};
         $('window-time').value='20:00';$('window-end').value='04:00';$('window-next-day').value='true';
         $('window-fold').value='';$('window-end-fold').value='';
       }
-      loadedPlan=getPlanId();loadedVirtual=simulated;loadedContext=identity;
+      loadedContext=identity;
       const saved=savedIntent=readWindowIntent(windowKey(),getSite());
       initializeIntent=!saved;
       if(saved){
@@ -176,7 +173,8 @@ export function createObservingWindow({getSite, onChange,getPlanId=()=>null,canS
         pendingWindow=new AbortController();const controller=pendingWindow;
         try{
           const data=await requestVisibility('window',{site,window:intent()},controller.signal);
-          if(token!==windowToken||next!==key())return;
+          await verifySite();
+          if(controller.signal.aborted||token!==windowToken||next!==key())return;
           resolved=data;const m=data.duration_minutes;knownAmbiguity=data.ambiguous;
           $('window-fold').parentElement.hidden=!data.ambiguous.start;$('window-end-fold').parentElement.hidden=!data.ambiguous.end;
           $('window-duration').value=`${formatDuration(m*60)} elapsed`;

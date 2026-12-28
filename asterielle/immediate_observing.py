@@ -106,6 +106,8 @@ class ImmediateObserving:
                         self.telescope.lock.release()
                 state['motion_stop_check'] = (state['phase'] == 'action_required'
                                               and self.telescope._motion.can_check_stop(self.adapter))
+                state['pointing_hold_stow'] = (state['phase'] == 'action_required'
+                                               and self.telescope._motion.can_stow_after_pointing_hold(self.adapter))
             if state.get('source') == 'telescope':
                 state['telescope_link'] = 'Checking connection'
                 if self.telescope.lock.acquire(blocking=False):
@@ -595,7 +597,10 @@ class ImmediateObserving:
                 return self.snapshot()
             if action in ('field_stow', 'field_close_arm'):
                 self.check_stow(value, equipment_profile)
-                if self.state['phase'] not in ('ready', 'stopped', 'failed'):
+                held = (action == 'field_stow' and self.state['phase'] == 'action_required'
+                        and value['attended'] is True
+                        and self.telescope._motion.can_stow_after_pointing_hold(self.adapter))
+                if self.state['phase'] not in ('ready', 'stopped', 'failed') and not held:
                     raise PermissionError('Finish the current operation before stowing.')
                 self.publish(phase='stowing', status='Checking mount before stow', error=None)
                 self.start(self.stow_field, value['attended'], action == 'field_close_arm')
@@ -971,7 +976,8 @@ class ImmediateObserving:
             verified = True
             return True
         finally:
-            if not verified and not adapter.unsafe():
+            if not verified and (not adapter.unsafe()
+                                 or self.telescope._motion.can_stow_after_pointing_hold(adapter)):
                 adapter.stop_tracking()
 
     def check_stow(self, value, equipment_profile):
@@ -992,7 +998,7 @@ class ImmediateObserving:
         self.adapter = None
         self.hardware_reserved.clear()
         self.publish(phase='disconnected', source=None, status=None, tracking=None, arm=None, arm_evidence=None,
-                     stow_evidence=evidence + ' · interfaces released', verified_field_target=None, field_solution=None)
+                     stow_evidence=evidence + ' · all seven interfaces verified released', verified_field_target=None, field_solution=None)
 
     def start_field_snapshot(self, seconds, clear_of_sun, *, continuous=False, camera=0):
         from .acquisition import SCENERY_STILL_SECONDS

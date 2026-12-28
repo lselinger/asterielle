@@ -256,11 +256,12 @@
                 <div class="button-row">
                   <button id="sky-dome-show" type="button">Open Sky Dome</button>
                   <button id="survey-primary-capture" type="button">Capture survey</button>
+                  <button id="survey-primary-map" type="button">Map clear and blocked sky</button>
                   <button id="survey-primary-review" type="button">Review survey images</button>
                 </div>
               </section>
               <details id="survey-editor" class="horizon-editor clear-horizon">
-                <summary>Advanced Clear Horizon measurements</summary>
+                <summary>Clear Horizon measurements</summary>
                 <p class="small">Use measured angular regions when buildings or branches interrupt the sky above a skyline. Enter only observed regions. Gaps in this map remain unknown unless you measure them as clear.</p>
                 <label class="check-label"><input id="survey-use" type="checkbox"> Use this survey for planning</label>
                 <div class="survey-layout">
@@ -268,10 +269,34 @@
                     <label for="survey-instrument">Telescope and placement</label><input id="survey-instrument" maxlength="100" placeholder="S30 Pro at the north patio mark">
                     <label for="survey-measured">Measured at (UTC)</label><input id="survey-measured" maxlength="20" placeholder="2026-12-17T03:30:00Z">
                     <label for="survey-expiry">Recheck by (UTC)</label><input id="survey-expiry" maxlength="20" placeholder="2026-12-18T03:30:00Z">
-                    <label for="survey-regions">Bearing, clockwise span, lower elevation, upper elevation, uncertainty, state</label>
-                    <textarea id="survey-regions" rows="6" maxlength="4096" spellcheck="false" placeholder="109, 18, 43, 59, 1, obstructed"></textarea>
+                    <button id="survey-placement-apply" type="button" aria-describedby="survey-placement-hint" hidden>Confirm changed placement</button>
+                    <p id="survey-placement-hint" class="small" hidden>Confirm the move to make the old measurements unavailable for planning. Start an empty draft to measure the new placement.</p>
+                    <fieldset id="survey-band-editor" class="survey-band-editor">
+                      <legend>Angular band</legend>
+                      <p class="small muted" id="survey-band-help">Add one band per measured region. Use a separate clear band for a gap beneath a branch. Unmeasured space stays unknown.</p>
+                      <div class="survey-band-fields">
+                        <label>Measured state <select id="survey-band-state"><option value="obstructed">Obstructed</option><option value="clear">Clear</option></select></label>
+                        <label>Start bearing (° true) <input id="survey-band-azimuth" type="number" min="0" max="359.999999999" step="any"></label>
+                        <label>Clockwise span (°) <input id="survey-band-span" type="number" min="0.01" max="180" step="any"></label>
+                        <label>Lower elevation (°) <input id="survey-band-lower" type="number" min="0" max="90" step="any"></label>
+                        <label>Upper elevation (°) <input id="survey-band-upper" type="number" min="0" max="90" step="any"></label>
+                        <label>Uncertainty (±°) <input id="survey-band-uncertainty" type="number" min="0" max="20" step="any"></label>
+                      </div>
+                      <div class="button-row">
+                        <button id="survey-band-apply" type="button">Add band to draft</button>
+                        <button id="survey-band-cancel" type="button">Clear band fields</button>
+                      </div>
+                    </fieldset>
+                    <p id="survey-band-status" class="small" role="status"></p>
+                    <ul id="survey-band-list" class="observing-intervals"></ul>
+                    <details id="survey-numeric-editor">
+                      <summary>Advanced numerical region editor</summary>
+                      <label for="survey-regions">Bearing, clockwise span, lower elevation, upper elevation, uncertainty, state</label>
+                      <textarea id="survey-regions" rows="6" maxlength="4096" spellcheck="false" placeholder="109, 18, 43, 59, 1, obstructed"></textarea>
+                    </details>
                     <p class="small muted">Angles are in degrees from true north and the local horizon. Enter clear or obstructed. Use a new revision after wind, foliage, lighting or placement changes make measurements unreliable.</p>
                     <div class="button-row">
+                      <button id="survey-draft-reload" type="button" hidden>Discard draft and load current survey</button>
                       <button id="survey-new-map" type="button">Start empty map draft</button>
                       <button id="survey-save" type="button">Save and use survey</button>
                       <button id="survey-invalidate" type="button">Invalidate survey</button>
@@ -386,31 +411,41 @@
       </div>
       <dialog id="sky-dome-dialog" class="desk-dialog" aria-labelledby="sky-dome-title">
         <div class="desk-dialog-bar"><h2 id="sky-dome-title">Sky Dome</h2><button id="sky-dome-close" type="button">Close</button></div>
+        <p id="sky-dome-context" class="small"></p>
+        <p id="sky-dome-status" role="status" class="small"></p>
+        <div class="sky-dome-time-controls">
+          <label id="sky-dome-time-row">Observing time <output id="sky-dome-time-label"></output>
+            <input id="sky-dome-time" type="range" min="0" max="1000" step="1" value="0">
+          </label>
+          <button id="sky-dome-now" type="button">Now</button>
+        </div>
         <div class="sky-dome-controls">
           <button id="sky-dome-overhead" type="button">Overhead</button>
-          <button id="sky-dome-left" type="button">Rotate left</button>
-          <button id="sky-dome-right" type="button">Rotate right</button>
-          <button id="sky-dome-tilt" type="button">Tilt</button>
-          <label>Measure above elevation <input id="sky-dome-minimum" type="number" min="0" max="89" value="18">°</label>
           <output id="sky-dome-view" aria-label="Dome view"></output>
         </div>
-        <p id="sky-dome-status" role="status"></p>
-        <div id="sky-dome-stats" aria-label="Survey solid angles"></div>
-        <label id="sky-dome-time-row">Observing time <output id="sky-dome-time-label"></output>
-          <input id="sky-dome-time" type="range" min="0" max="1000" value="0">
-        </label>
-        <canvas id="sky-dome-canvas" tabindex="0" aria-label="Celestial hemisphere. Drag or use arrow keys to rotate and tilt. Use Inspect direction for a text readout."></canvas>
-        <div class="sky-dome-controls">
-          <label>Target overlay <select id="sky-dome-target"></select></label>
-          <label class="check-label"><input id="sky-dome-track" type="checkbox" checked> Trajectory</label>
-          <label class="check-label"><input id="sky-dome-clear" type="checkbox" checked> Observing opportunities</label>
-          <label class="check-label"><input id="sky-dome-schedule" type="checkbox" checked> Saved schedule</label>
-          <label class="check-label"><input id="sky-dome-pointing" type="checkbox"> Mount pointing</label>
-          <label class="check-label"><input id="sky-dome-captures" type="checkbox"> Encoder capture positions</label>
-        </div>
+        <canvas id="sky-dome-canvas" tabindex="0" aria-label="Celestial hemisphere. Drag or use the arrow keys to rotate and tilt. Press Home for the overhead view. Use Inspect direction for a text readout."></canvas>
         <p id="sky-dome-target-status" role="status"></p>
         <p id="sky-dome-weather" class="small"></p>
-        <details><summary>Target clearance intervals</summary><ul id="sky-dome-intervals"></ul></details>
+        <details>
+          <summary>Dome view and overlays</summary>
+          <div class="sky-dome-controls">
+            <button id="sky-dome-left" type="button">Rotate left</button>
+            <button id="sky-dome-right" type="button">Rotate right</button>
+            <button id="sky-dome-tilt" type="button">Tilt</button>
+            <label>Target overlay <select id="sky-dome-target"></select></label>
+            <label class="check-label"><input id="sky-dome-track" type="checkbox" checked> Trajectory</label>
+            <label class="check-label"><input id="sky-dome-clear" type="checkbox" checked> Observing opportunities</label>
+            <label class="check-label"><input id="sky-dome-schedule" type="checkbox" checked> Saved schedule</label>
+            <label class="check-label"><input id="sky-dome-pointing" type="checkbox"> Mount pointing</label>
+            <label class="check-label"><input id="sky-dome-captures" type="checkbox"> Encoder capture positions</label>
+          </div>
+        </details>
+        <details>
+          <summary>Survey coverage</summary>
+          <label>Measure above elevation <input id="sky-dome-minimum" type="number" min="0" max="89" value="18">°</label>
+          <div id="sky-dome-stats" aria-label="Survey solid angles"></div>
+        </details>
+        <details><summary>Target observing intervals</summary><ul id="sky-dome-intervals" class="observing-intervals"></ul></details>
         <details>
           <summary>Inspect direction by bearing and elevation</summary>
           <div class="sky-dome-controls">

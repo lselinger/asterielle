@@ -376,7 +376,8 @@ class ExistingExposure:
                 reasons = ('disconnected', 'camera_busy', 'qualification_changed', 'qualification_changed', 'no_frame') if q else ('disconnected', 'camera_busy', 'no_frame')
                 for member, expected, reason in zip(members, values, reasons):
                     check_target()
-                    result = client.read_property(device, member)
+                    from .alpaca_connection import observe_interface, read_interface_property
+                    result = read_interface_property(service, record, client, device, member)
                     if result.error_number:
                         raise alpaca_error(result.error_number)
                     if result.outcome != 'success':
@@ -389,9 +390,9 @@ class ExistingExposure:
                 if q:
                     from .first_light import ImageTransport
                     reply = ImageTransport(endpoint, number, cancel=budget.cancel, encoding=q.encoding,channels=q.channels)
-                    pixels = budget.call(reply, 'GET', endpoint, path, 5,
-                                         lambda limit: reply.get_image(endpoint, path, limit,
-                                                                       client_id=client.client_id, transaction=transaction))
+                    pixels = observe_interface((service, record), 'camera', number, lambda:
+                        budget.call(reply, 'GET', endpoint, path, 5, lambda limit:
+                            reply.get_image(endpoint, path, limit, client_id=client.client_id, transaction=transaction)))
                 else:
                     query = urlencode(dict(ClientID=client.client_id, ClientTransactionID=transaction))
                     reply = FixtureTransfer(self.fixture)

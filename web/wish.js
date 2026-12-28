@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 import {formatDuration, newId, withPlanWrite} from '/planner-model.js';
 import {getProject} from '/photographic-projects.js';
 
@@ -221,7 +222,7 @@ export function installWish({context, csrf, transfer}) {
   const api=(body,signal)=>wishApi(csrf(),body,signal);
   function showAssessment(assessment) {
     const {data}=assessment, zone=data.timezone;
-    const timestamp=new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',
+    const timestamp=siteClock(zone, {month:'short',day:'numeric',
       hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'});
     results.replaceChildren(node('h3','Observing opportunities'),
       node('p',(data.mode==='simulator'?'Holodeck rehearsal · ':'')+data.site+' · '+zone+' · Forecast '+data.forecast_state+

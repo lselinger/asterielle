@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {hasSiteZone} from '/observing-time.js';
 /* Presentation adapter for Environment.weather() responses. No IO or device code. */
 const FIELDS={temperature_2m:['°C',-100,70],cloud_cover:['%',0,100],wind_speed_10m:['km/h',0,500],wind_gusts_10m:['km/h',0,500],relative_humidity_2m:['%',0,100],dew_point_2m:['°C',-100,70],surface_pressure:['hPa',300,1200]};
 const numeric=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
 const date=v=>typeof v==='string'&&v.length<45&&Number.isFinite(Date.parse(v))?v:null;
 export function weatherModel(input,{demo=false,site='Observatory',zone='UTC',now=Date.now()}={}){
  const raw=input?.weather??input;if(!raw||typeof raw!=='object'||!['available','stale','checking','unavailable'].includes(raw.state))throw Error('Choose an Asterielle weather response JSON file.');
- try{new Intl.DateTimeFormat('en',{timeZone:zone}).format();}catch{throw Error('Snapshot time zone is invalid.');}
+ if(!hasSiteZone(zone)){throw Error('Snapshot time zone is invalid.');}
  const at=date(raw.forecast_at),age=at?(now-Date.parse(at))/1000:null;
  const stale=raw.state==='stale'||!demo&&raw.state==='available'&&(age===null||age>=3600||age< -900)||Object.values(raw.values||{}).some(p=>p?.availability==='stale');
  const values={};for(const [key,[unit,lo,hi]] of Object.entries(FIELDS)){

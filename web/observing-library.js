@@ -4,6 +4,7 @@ import {libraryFrame,pictureFrame} from '/picture-frame.js';
 import {datasetPath,nativePicture,recordedPicture,exposurePicture,sessionPath,imageProvenance} from '/picture-sources.js';
 import {finishSession} from '/photographic-finish.js';
 import {formatDuration} from '/planner-model.js';
+import {sessionFetch} from '/browser-session.js';
 
 const node=(tag,text)=>{const element=document.createElement(tag);element.textContent=text??'';return element;};
 const button=(label,onclick)=>{const element=node('button',label);element.type='button';element.onclick=onclick;return element;};
@@ -12,10 +13,11 @@ const date=stamp=>stamp?new Date(stamp).toLocaleDateString():null;
 
 function sessionLabel(row) {
   const {accepted,integration_seconds,nominal_integration_seconds}=row.stats;
-  const status={completed:'Completed',stopped:'Stopped · partial',failed:'Failed',interrupted:'Interrupted'}[row.outcome];
+  const status=row.derived_from?'Recovered integration':{completed:'Completed',stopped:'Stopped · partial',failed:'Failed',interrupted:'Interrupted'}[row.outcome];
   return [status,imageProvenance(row).label,row.filter,
     row.exposure_seconds?row.exposure_seconds+' s subs':null,
     accepted!=null?accepted+' accepted':null,integration_seconds?formatDuration(integration_seconds)+(row.source==='synthetic_fixture'?' simulated integration':' integrated'):null,
+    row.provisional_stack_accepted?row.provisional_stack_accepted+' in provisional stack':null,
     Number.isFinite(nominal_integration_seconds)?formatDuration(nominal_integration_seconds)+' nominal accepted':null,
     row.ended_at?new Date(row.ended_at).toLocaleString():null,
     row.qualification?'Engineering run':null].filter(Boolean).join(' · ');
@@ -174,6 +176,30 @@ export async function installObservingLibrary(host) {
         return;
       }
       const row=rows.find(candidate=>candidate.id===session.value);
+      if(row?.recoverable&&!next.sessions.some(item=>item.derived_from===row.id)){
+        const progress=node('p');
+        const refine=button('Refine retained exposures',async()=>{
+          refine.disabled=true;progress.textContent='Refining the accepted exposures…';
+          try{
+            const settings=await sessionFetch('/api/settings/v1',{cache:'no-store'});
+            if(!settings.ok)throw Error('Could not check the observatory connection.');
+            const {csrf_token}=await settings.json();
+            const response=await sessionFetch('/api/recorded-finalization/v1',{
+              method:'POST',headers:{'Content-Type':'application/json','X-OpenSeestar-CSRF':csrf_token},
+              body:JSON.stringify({session:row.id})
+            });
+            const result=await response.json();
+            if(!response.ok)throw Error(result.error||'The integration could not be refined.');
+            if(!next.sessions.some(item=>item.id===result.id))next.sessions.push(result);
+            if(group===next&&session.value===row.id){
+              savedSession={target:next.id,id:result.id};
+              try{sessionStorage.setItem('asterielle.library.session',JSON.stringify(savedSession));}catch{}
+              select(next);
+            }
+          }catch(error){progress.textContent=error.message;refine.disabled=false;}
+        });
+        exposures.append(refine,progress);
+      }
       if(['alpaca','synthetic_fixture'].includes(row?.source)&&row.has_originals){
         if (row.error) exposures.append(node('p', 'Download the saved originals to process them offline after storage is available.'));
         exposures.append(selectOriginals(sessionPath(row.id,'originals'),file=>show(exposurePicture({id:row.id,name:next.name,source:row.source},file,true))));

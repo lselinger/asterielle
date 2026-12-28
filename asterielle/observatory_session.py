@@ -9,6 +9,7 @@ import logging
 import time
 
 from .alpaca import AlpacaError
+from .alpaca_connection import read_interface_property
 from .config_paths import HardwareInterlock
 
 def utc():return datetime.now(timezone.utc).isoformat()
@@ -69,6 +70,11 @@ class OperationBudget:
             query=parse_qs(path.partition('?')[2])
             try:_validate_path(base+('?Id='+query['Id'][0] if 'Id' in query else ''));allowed=True
             except (ValueError,KeyError,IndexError):allowed=False
+        transfer_limit = 5
+        if (self.action == 'session_field_camera' and method == 'GET'
+                and base == f'/api/v1/camera/{self.preview_camera}/imagearray'):
+            from .first_light import FIELD_IMAGE_TRANSFER_SECONDS
+            transfer_limit = FIELD_IMAGE_TRANSFER_SECONDS
         with self.lock:
             if self.action in ('session_arm_open','session_arm_close') and method=='PUT' and base not in ('/api/v1/camera/0/connected','/api/v1/camera/1/connected'):raise AlpacaError('arm_preparation_camera_disconnect_only')
             if self.action in ('session_camera_connect','session_camera_disconnect') and method=='PUT' and base!='/api/v1/camera/0/connected':raise AlpacaError('camera_only_setter_scope')
@@ -79,7 +85,7 @@ class OperationBudget:
                     or self.requests>=self.limit or time.monotonic()>=self.deadline):raise AlpacaError('session_budget_or_scope')
             if method=='PUT' and self.action not in ('session_acquire','session_workbench_photo','session_field_camera') and (self.action not in ('session_connect','session_disconnect','session_guided_connect','session_guided_continue','session_camera_connect','session_camera_disconnect','session_wide_camera_connect','session_wide_camera_disconnect','session_recover_idle','session_arm_open','session_arm_close') or not base.endswith('/connected')):
                 raise AlpacaError('session_setter_refused')
-            self.requests+=1;self.inflight=True;bounded=min(5,timeout,self.deadline-time.monotonic())
+            self.requests+=1;self.inflight=True;bounded=min(transfer_limit,timeout,self.deadline-time.monotonic())
         try:return invoke(bounded)
         finally:
             with self.lock:
@@ -303,7 +309,10 @@ class ObservatorySession:
             if self.busy() or self.service._live.busy() or self.service._equipment.busy() or self.service._hardware_lease is not None or self.service._setup.job and self.service._setup.job['state'] in ('running','cancelling'):
                 raise RuntimeError('An equipment operation is already pending')
             motion = self.service._motion
-            if motion.unsafe() and not (action == 'session_guided_connect' and not self.safety
+            folded_pointing_recovery = (action == 'session_recover_idle' and independent_recovery and observing
+                                        and not self.safety and motion.released_marker(record, pointing=True) is not None)
+            if motion.unsafe() and not (folded_pointing_recovery or
+                                       action == 'session_guided_connect' and not self.safety
                                        and motion.released_marker(record) is not None):
                 raise PermissionError('Check the telescope and verify that the previous movement has stopped.')
             if self.active and self.profile_id!=key:raise PermissionError('Disconnect the current telescope first')
@@ -510,7 +519,8 @@ class ObservatorySession:
         from .survey import AxisPulse
 
         endpoint = AlpacaEndpoint(record['ip'], record['port'])
-        probe = AxisPulse(endpoint, factory=factory or self.service._motion.factory, stop=cancel)
+        probe = AxisPulse(endpoint, factory=factory or self.service._motion.factory, stop=cancel,
+                          connection_context=(self.service, record))
         inventory = {AlpacaDevice(item['device_type'], item['number'], item['name'])
                      for item in record['alpaca']['interfaces']}
         try:
@@ -568,6 +578,10 @@ class ObservatorySession:
         """Explicit attended cleanup; retain the mount owner needed for Park."""
         from .alpaca import AlpacaEndpoint,AlpacaDevice,ReadPermit,confirmation_token
         camera=self.service._equipment.owner('camera',0)
+        if sky_handoff:
+            from .acquisition import needs_camera_preservation
+            if needs_camera_preservation(self.service, record, 0):
+                raise AlpacaError('Preserve the previous image before moving to another field.')
         expected={('telescope','connected'):True,('telescope','tracking'):sky_handoff,
                   ('telescope','slewing'):False,('camera','connected'):True,('camera','camerastate'):0}
         endpoint=AlpacaEndpoint(record['ip'],record['port'])
@@ -582,7 +596,7 @@ class ObservatorySession:
                     if self.cancel.is_set():raise AlpacaError('operator_safety_stop')
                     device=next((d for d in client.devices if (d.device_type,d.number)==(kind,0)),None)
                     if device is None:raise AlpacaError('camera_disconnect_inventory_changed')
-                    result=client.read_property(device,name)
+                    result = read_interface_property(self.service, record, client, device, name)
                     with self.service.lock:self.service._inspector.property_readback(record,kind,0,name,result)
                     if result.outcome!='success' or type(result.value) is not type(value) or result.value!=value:
                         raise AlpacaError('camera_disconnect_requires_idle_mount_and_camera')
@@ -624,7 +638,7 @@ class ObservatorySession:
                     client.timeout=min(5,max(.001,self.budget.deadline-time.monotonic()))
                     device=next((d for d in client.devices if (d.device_type,d.number)==(kind,number)),None)
                     if device is None:raise AlpacaError('wide_camera_core_inventory_changed')
-                    result=client.read_property(device,name)
+                    result=read_interface_property(self.service, record, client, device, name)
                     if self.cancel.is_set():raise AlpacaError('operator_safety_stop')
                     self.job.setdefault('wide_core_checks',[]).append(dict(path=result.path,outcome=result.outcome,
                         value=result.value,error_number=result.error_number,at=result.received_utc,source=result.source))
@@ -723,14 +737,15 @@ class ObservatorySession:
                 for owner in owners))
             for group in result['groups']:
                 owner=self.service._live if group['device_type']=='telescope' and group['number']==0 else self.service._equipment.owners.get((group['device_type'],group['number']))
-                if not owner or not owner.owns(record):continue
+                if not owner or group['connection_lost'] or not owner.owns(record):continue
                 p=group['properties'].get('connected',{});link=owner.links[record['id']]
                 if p.get('outcome')=='success' and p.get('network_attempted'):
-                    link.update(connected=p['last_success']['value'],observed_at=p['last_success']['received_at'],source=p['source'])
-                    if p['last_success']['value'] is False:owner._clear(record['id']);link.update(intent='none',phase='idle',connected=False)
-                    else:owner._renew(record,link)
+                    # The reader retired a false generation before publishing it.
+                    if p['last_success']['value'] is False:
+                        continue
+                    link.update(connected=True,observed_at=p['last_success']['received_at'],source=p['source'])
+                    owner._renew(record,link)
                 elif p.get('network_attempted'):owner._lose(record['id'],link,'connection_read_failed')
-                if group['connection_lost']:owner._lose(record['id'],link,'connection_lost')
             self.error=None if result['outcome']=='complete' else result['outcome']
             if result['outcome']=='activity_detected' and locally_responsible:
                 self.safety=True
@@ -749,7 +764,8 @@ class ObservatorySession:
         copy=deepcopy(record);copy['alpaca']['interfaces']=[d for d in record['alpaca']['interfaces'] if (d['device_type'],d['number']) in owned]
         with self.service.lock:self.service._begin_hardware()
         try:
-            result=collect(copy,client_factory=self.service._setup.client_factory,previous=self.samples.get(record['id']),
+            observations = {}
+            result=collect(copy,service=self.service,observations=observations,client_factory=self.service._setup.client_factory,previous=self.samples.get(record['id']),
                 cancel=self.cancel,deadline=self.budget.deadline,progress=lambda *args:None,
                 observatory=True,include_static=static,skip_paths=self.unsupported,
                 retry_connected=not static and self.automatic and not self.paused)
@@ -768,17 +784,18 @@ class ObservatorySession:
             for group in result['groups']:
                 owner=self.service._live if group['device_type']=='telescope' else self.service._equipment.owner(group['device_type'],group['number'])
                 link=owner.links[record['id']];props=group['properties'];connected=props['connected']
-                if connected['outcome']=='success':
-                    link.update(connected=connected['last_success']['value'],observed_at=connected['last_success']['received_at'],source=connected['source'])
-                    if link['connected'] is False:owner._clear(record['id']);link.update(intent='none',phase='idle')
-                    else:owner._renew(record,link)
-                    if link['connected'] is True and connected.get('retried_after'):
-                        self._event('The connection reading recovered automatically.')
-                elif connected['network_attempted']:owner._lose(record['id'],link,'connection_read_failed')
+                # A later NotConnected has already retired this generation.
+                # Never apply the earlier true sample to a replacement.
+                if connected['network_attempted'] and not group['connection_lost']:
+                    if connected['outcome']=='success':
+                        owner.apply_refresh(record, link, connected, observations)
+                        if link['connected'] is True and connected.get('retried_after'):
+                            self._event('The connection reading recovered automatically.')
+                    else:
+                        owner._lose(record['id'],link,'connection_read_failed')
                 for p in props.values():
                     if p['error_number']==1024:self.unsupported.add(p['path'])
                     if p['error_number'] in (1026,1035):soft=True
-                if group['connection_lost']:owner._lose(record['id'],link,'connection_lost')
             cancelled_safely=result['outcome']=='cancelled' and not any(p['network_attempted'] and p['outcome'] in STOP_ERRORS for g in result['groups'] for p in g['properties'].values())
             if cancelled_safely:
                 self.paused=True;self.automatic=False;self.error=None
@@ -884,7 +901,9 @@ class ObservatorySession:
         if action=='session_read_state':limit,seconds=64,90
         if action=='session_wide_camera_connect':limit,seconds=44,210
         elif action in ('session_arm_open','session_arm_close'):limit,seconds=90,240
-        elif action=='session_recover_idle':limit,seconds=90,180
+        elif action=='session_recover_idle':
+            from .connection_recovery import REQUEST_LIMIT
+            limit,seconds=REQUEST_LIMIT,180
         elif action=='session_camera_disconnect':limit,seconds=12,60
         elif action=='session_wide_camera_disconnect':limit,seconds=24,150
         elif action=='session_disconnect' and (prepare_live_view or self._wide_relevant(record)):
@@ -893,8 +912,10 @@ class ObservatorySession:
         native=bool(preview and preview.qualification)
         if action=='session_image_status':limit,seconds=5,25
         elif action=='session_acquire':
-            from .acquisition import LIMIT,PRESERVE_LIMIT,SECONDS
-            limit,seconds=PRESERVE_LIMIT if preview.preserve_existing else LIMIT,SECONDS
+            from .acquisition import FIELD_PRESERVE_LIMIT, LIMIT, PRESERVE_LIMIT, SECONDS
+            limit, seconds = LIMIT, SECONDS
+            if preview.preserve_existing:
+                limit = FIELD_PRESERVE_LIMIT if preview.field_camera and not preview.terrestrial else PRESERVE_LIMIT
             if preview.survey_frame:
                 limit += 44  # Delayed readiness reads and two guarded re-reads of the same buffer.
             if preview.measure_pointing:limit+=10

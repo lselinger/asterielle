@@ -8,7 +8,7 @@ from pathlib import Path
 from unicodedata import normalize
 from time import monotonic
 
-from . import exposure_quality, robust_integration
+from . import detector_defects, exposure_quality, robust_integration
 
 from astropy.io import fits
 import cv2
@@ -197,6 +197,7 @@ class Stack:
         self.integration = 0.
         self.requested_integration = 0.
         self.nominal_samples = {}
+        self.camera_timestamps = set()
         self.first_command = None
         self.reference_time = None
         self.registrations = [] if refine_final else None
@@ -205,6 +206,8 @@ class Stack:
         self.refinement = {'state': 'running-mean'}
         self.pixel_rejection = None
         self.pixel_rejection_counts = None
+        self.detector_sites = None
+        self.detector_correction = None
 
     @staticmethod
     def identity(path):
@@ -224,13 +227,22 @@ class Stack:
         height, width = self.footprint.shape
         return cv2.warpAffine(rgb.astype(np.float32), transform, (width, height))
 
-    def registered_pixels(self, path, identity, transform):
+    def retained_raw(self, path, identity):
         if self.identity(path) != identity:
             raise UnusableFrame('An accepted original changed before final integration.')
         with fits.open(path, mode='readonly', do_not_scale_image_data=True, memmap=True) as hdus:
             raw = _unsigned_image(hdus[0])
+            pattern = bayer_pattern(hdus[0].header)
         if self.identity(path) != identity:
             raise UnusableFrame('An accepted original changed during final integration.')
+        if (raw.shape, pattern) != self.signature[:2]:
+            raise UnusableFrame('An accepted original no longer matches the integration geometry.')
+        return raw
+
+    def registered_pixels(self, path, identity, transform):
+        raw = self.retained_raw(path, identity)
+        if self.detector_sites is not None:
+            raw = self.detector_sites.correct(raw)
         rgb = cv2.demosaicing(raw, BAYER[self.signature[1]])
         del raw
         return self.warp(rgb, transform)
@@ -246,10 +258,22 @@ class Stack:
             return
         self.refinement = {'state': 'processing'}
         try:
+            if stopped():
+                self.refinement = {'state': 'cancelled'}
+                return
+            progress('Checking persistent detector sites in accepted exposures')
+            self.detector_sites = detector_defects.identify(self.registrations, self.retained_raw, stopped)
+            if stopped():
+                self.refinement = {'state': 'cancelled'}
+                return
             self.refinement = robust_integration.refine(self, stopped, progress)
+            if self.detector_sites is not None and self.refinement['state'] == 'complete':
+                self.detector_correction = self.detector_sites.provenance()
         except (OSError, ValueError, IndexError, OverflowError, MemoryError, cv2.error):
             self.refinement = {'state': 'unavailable'}
             raise
+        finally:
+            self.detector_sites = None
 
     def add(self, exposure, stage, metrics, *, reserve=None):
         stage('Decoding FITS')
@@ -267,7 +291,11 @@ class Stack:
                 try:
                     raster = camera_raster(hdu)
                 except ValueError:
-                    pass  # Report no nominal time for an unidentifiable sample.
+                    pass  # An unidentifiable sample earns no nominal time.
+                if raster in self.nominal_samples and (
+                        not exposure.observed or exposure.seconds is None
+                        or exposure.observed in self.camera_timestamps):
+                    raise UnusableFrame('The camera returned a raster already in this stack.')
             raw = _unsigned_image(hdu)
         if identity is not None and self.identity(exposure.path) != identity:
             raise UnusableFrame('The FITS original changed during decoding.')
@@ -359,6 +387,8 @@ class Stack:
             self.requested_integration += exposure.requested_seconds
         if raster is not None:
             self.nominal_samples.setdefault(raster, exposure.requested_seconds)
+            if exposure.observed and exposure.seconds is not None:
+                self.camera_timestamps.add(exposure.observed)
 
     def display_snapshot(self):
         # Downsample sums and coverage separately so uncovered pixels carry no weight.
@@ -423,8 +453,16 @@ class Stack:
             if self.reject_clouds:
                 header['HISTORY'] = exposure_quality.CLOUD_METHOD
         header['HISTORY'] = 'No calibration applied by Asterielle; input calibration unknown.'
+        if self.detector_correction:
+            header['HOTMETH'] = self.detector_correction['method']
+            header['HOTSITES'] = self.detector_correction['sites']
+            header['HOTSAMP'] = self.detector_correction['corrected_samples']
+            header['HOTHASH'] = self.detector_correction['sites_sha256']
+            header['HISTORY'] = 'Isolated persistent photosites corrected before demosaicing during final integration.'
         header['HISTORY'] = 'NaN indicates no valid samples. COVERAGE gives contributors per pixel.'
-        extensions = [fits.ImageHDU(self.coverage, name='COVERAGE')]
+        # Both running stacks and retained replays publish unscaled FITS counts.
+        coverage = self.coverage.astype(np.int32, copy=False)
+        extensions = [fits.ImageHDU(coverage, name='COVERAGE')]
         if self.pixel_rejection is not None:
             header['HISTORY'] = robust_integration.ALGORITHM
             header['HISTORY'] = 'Running previews use the unnormalized arithmetic mean.'

@@ -44,7 +44,7 @@ body.app-shell .target-card>.target-visibility{grid-column:1/-1;grid-row:4;min-w
   touch-action: none;
   cursor: grab;
 }
-#sky-dome-canvas:active { cursor: grabbing; }
+#sky-dome-canvas.dragging { cursor: grabbing; }
 #sky-dome-stats { display:flex; flex-wrap:wrap; gap:.45rem .8rem; margin-block: .6rem; }
 #sky-dome-stats span { border-left: .35rem solid #797fa5; padding-left:.45rem; }
 #sky-dome-stats [data-state=clear] { border-color:#389e89; }
@@ -55,3 +55,28 @@ body.app-shell .target-card>.target-visibility{grid-column:1/-1;grid-row:4;min-w
 #sky-dome-time { display:block;width:100%; }
 #sky-dome-readout ul { margin-block:.5rem; }
 #sky-dome-dialog :focus-visible { outline:2px solid var(--accent);outline-offset:3px; }
+
+.observing-intervals{padding-inline-start:1rem;overflow-wrap:anywhere}
+.observing-intervals li{padding:.4rem .55rem;margin-block:.35rem;border-inline-start:3px solid var(--border)}
+.observing-intervals li[data-state=usable]{border-color:var(--good)}
+.observing-intervals li[data-state=obstructed]{border-color:var(--warn);border-inline-start-style:dashed}
+.observing-intervals li[data-state=unknown]{border-color:var(--muted);border-inline-start-style:dotted}
+.observing-intervals li div{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.35rem}
+.observing-intervals button{min-height:44px;max-width:100%;white-space:normal;text-align:start}
+
+.survey-band-editor{min-inline-size:0;margin-block:.75rem;padding:.6rem;border:1px solid var(--border);border-radius:.5rem}
+.survey-band-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:.5rem}
+.survey-band-fields label{display:grid;gap:.3rem;margin:0;min-width:0}
+.survey-band-fields input,.survey-band-fields select{width:100%;box-sizing:border-box;min-height:44px}
+.survey-band-editor .button-row{margin-block-start:.6rem}
+
+.sky-dome-time-controls{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:.55rem}
+#sky-dome-context,#sky-dome-target-status{overflow-wrap:anywhere}
+#sky-dome-dialog>details{margin-block:.55rem}
+@media(max-width:600px){
+ #sky-dome-canvas{height:clamp(15rem,39vh,24rem)}
+ #sky-dome-dialog>p{margin-block:.5rem}
+}
+@media(min-width:900px){
+ .survey-layout section[aria-label="Survey review"]{align-self:start;position:sticky;top:4rem}
+}

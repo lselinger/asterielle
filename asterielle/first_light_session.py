@@ -167,7 +167,8 @@ class FirstLightSession:
                 client.use_verified_inventory((device,), tuple(record['alpaca']['api_versions']))
                 for member in MEMBERS:
                     check()
-                    response = client.read_property(device, member)
+                    from .alpaca_connection import read_interface_property
+                    response = read_interface_property(self.service, record, client, device, member)
                     check()
                     if response.error_number:
                         raise alpaca_error(response.error_number)
@@ -230,6 +231,7 @@ class FirstLightSession:
             from .observatory_session import SessionTransport
             raw = HTTPTransport()
             run = QualificationRun(endpoint, number, 'frame', transport=SessionTransport(self.service, raw),
+                                   connection_context=(self.service, record),
                                    image=BoundedImage(endpoint, number, cancel=budget.cancel),
                                    cancel=budget.cancel, ownership=owns, camera_name=next(d['name'] for d in record['alpaca']['interfaces']
                                    if (d['device_type'], d['number']) == ('camera', number)))

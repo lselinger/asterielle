@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import time
 
 from .alpaca import AlpacaClient, AlpacaDevice, ReadPermit, confirmation_token, property_path, switch_path
+from .alpaca_connection import read_interface_property
 from .camera_observation import project_camera_groups,wide_camera_identity
 
 MAX_GETS = 20
@@ -84,7 +85,7 @@ def groups_for(record, *, dashboard=False, equipment=False, observatory=False):
     return groups
 
 
-def collect(record, *, client_factory=AlpacaClient, previous=None, cancel, deadline,
+def collect(record, *, service=None, observations=None, client_factory=AlpacaClient, previous=None, cancel, deadline,
             progress, clock=time.monotonic, dashboard=False, equipment=False, observatory=False,
             include_static=False, skip_paths=(), retry_connected=False):
     """One serialized read cycle, with an optional fresh check of an owned link."""
@@ -142,8 +143,7 @@ def collect(record, *, client_factory=AlpacaClient, previous=None, cancel, deadl
                 client.timeout = min(5, max(.001, deadline - clock()))
                 progress(f'Reading {reading["label"].lower()} · {group["name"]}', snapshot['requests'])
                 reading['attempted_at'] = utc()
-                result = (client.read_switch(device, prop.split(':')[0], int(prop.split(':')[1]))
-                          if ':' in prop else client.read_property(device, prop))
+                result = read_interface_property(service, record, client, device, prop, observations=observations)
                 snapshot['requests'] += int(result.network_attempted)
                 if (observatory and retry_connected and prop=='connected'
                         and result.outcome in ('timeout','connection_refused','transport_error',
@@ -159,7 +159,7 @@ def collect(record, *, client_factory=AlpacaClient, previous=None, cancel, deadl
                     with client_factory(endpoint, permit=verify) as recheck:
                         recheck.use_verified_inventory(inventory, versions)
                         recheck.timeout = min(5,max(.001,deadline-clock()))
-                        result = recheck.read_property(device, prop)
+                        result = read_interface_property(service, record, recheck, device, prop, observations=observations)
                     snapshot['requests'] += int(result.network_attempted)
                 reading.update(outcome=result.outcome, error_number=result.error_number, source=result.source,
                                network_attempted=result.network_attempted,

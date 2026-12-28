@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 export const active = new Set(['waiting','connecting','running','reassessing','pausing','stopping','stowing']);
 export const resumable = new Set(['paused','interrupted']);
 export const modes = {
@@ -15,7 +16,7 @@ export function programmeTime(value, zone='UTC') {
   if (!programmeClocks.has(zone)) {
     if (programmeClocks.size>=16) programmeClocks.clear();
     try {
-      programmeClocks.set(zone,new Intl.DateTimeFormat(undefined,{timeZone:zone,month:'short',day:'numeric',
+      programmeClocks.set(zone,siteClock(zone, {month:'short',day:'numeric',
         hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}));
     } catch {
       return programmeTime(value,'UTC');

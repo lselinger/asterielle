@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 /* Forecast presentation only; optional values remain absent, never zero-filled. */
 const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 export function observingWeather(host,weather,zone,{compact=false,showHours=true}={}){
@@ -11,7 +12,7 @@ export function observingWeather(host,weather,zone,{compact=false,showHours=true
  }
  for(const [key,label,digits]of fields){const p=values[key];if(p?.availability!=='available')continue;const item=node('div');item.append(node('strong',`${p.value.toFixed(digits)}${p.unit}`),node('small',label));host.append(item);}
  const hours=(weather.series||[]).slice(0,12);if(!showHours||!hours.length)return;
- const time=at=>new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:'2-digit',minute:'2-digit'}).format(new Date(at));
+ const time=at=>siteClock(zone, {hour:'2-digit',minute:'2-digit'}).format(new Date(at));
  const wrap=node('div');wrap.className='weather-hourly';wrap.append(node('h4','Next hours · cloud-cover forecast'),node('p',`Times in ${zone}. Missing values are left blank; all values are model forecasts.`));
  if(hours.some(h=>Number.isFinite(h.cloud_cover))){
   const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 600 165');svg.setAttribute('role','img');svg.setAttribute('aria-label',`Hourly cloud-cover forecast, 0 to 100 percent, times in ${zone}; exact values in the forecast table`);

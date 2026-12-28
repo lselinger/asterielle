@@ -56,8 +56,8 @@ class AxisSteering(AxisPulse):
     STOP_RESERVE = 3.4
     HISTORY_LIMIT = 400
 
-    def __init__(self, endpoint, *, stop, intent, owned, position, keep_idle_camera=False, keep_idle_wide=False, readback=None):
-        super().__init__(endpoint, factory=MotionTransport, stop=stop)
+    def __init__(self, endpoint, *, stop, intent, owned, position, keep_idle_camera=False, keep_idle_wide=False, readback=None, connection_context=None):
+        super().__init__(endpoint, factory=MotionTransport, stop=stop, connection_context=connection_context)
         self.intent = intent
         self.owned = owned
         self.position = position
@@ -121,14 +121,14 @@ class AxisSteering(AxisPulse):
         self.intent.ended.set()
         with self.dispatch:
             stop_axes(self.endpoint, [axis for axis, rate in enumerate(self.active) if rate],
-                      factory=self.factory, owned=self.owned, rows=self.rows)
+                      factory=self.factory, owned=self.owned, rows=self.rows, connection_context=self.connection_context)
 
     def settle(self):
         return stationary_pose(self.pose_checked, deadline=monotonic() + 6,
                                error='The mount has not confirmed a stop. Keep clear of the telescope.')
 
     def preflight_stop(self, axes, origin):
-        if not stop_axes(self.endpoint, axes, factory=self.factory, owned=self.owned, rows=self.rows):
+        if not stop_axes(self.endpoint, axes, factory=self.factory, owned=self.owned, rows=self.rows, connection_context=self.connection_context):
             raise PermissionError('Stop could not be verified. Steering was left stationary.')
 
         def encoders():

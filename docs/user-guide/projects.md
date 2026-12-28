@@ -1,6 +1,6 @@
 # Photographic Projects
 
-[Knowledge Base](../index.md) · Alpha.4 workflow with unreleased development additions identified below
+[Knowledge Base](../index.md) · Alpha.5 workflow with Alpha.4 differences identified below
 
 ## What and why
 
@@ -22,9 +22,23 @@ A project keeps a photographic objective and its pinned composition available ac
 
 Separate panel and filter goals make a multi-night intention easier to resume. Holodeck progress is simulated and kept separate from physical evidence. Eligible, explicitly linked and finalized Holodeck receipts contribute simulated goal progress. Physical credit requires separately verified original exposure timing, filter and field evidence. Scheduled wall time and accepted exposure time are distinct from finalized project credit. Historical physical imports add zero goal credit. Physical project acquisition and credit remain unqualified.
 
+### Project outlook
+
+**Unreleased development build.** Open an active project and choose **Project outlook**. Select a site, a pinned field or mosaic panel objective, and the first evening in the site's time zone. Check seven consecutive nights or one night per week for seven weeks. The view uses the saved site window and applicable planning limits when available. The defaults are local noon to noon, 30° minimum altitude and all directions.
+
+The site list identifies the configured default from Settings and saved alternatives by source and coordinates. Choose a saved alternative deliberately to use its pinned location. A configured-site plan follows Settings. Changing its location invalidates prior windows and incompatible obstruction measurements. Review the new site and dates before continuing.
+
+When an open review no longer matches its site or night, Outlook clears its visibility result and asks you to review the night again. Any saved visits remain in the plan. If a confirmation was interrupted, restore the original review inputs and reopen that review to confirm the saved link.
+
+The outlook compares usable time under astronomical darkness with obstruction and uncertainty. Expand **Intervals and reasons** for the exact site-local boundaries and UTC offsets. Clearance can change when a survey expires or no longer applies to the site. The field centre is the reference for the calculation. A complete camera frame can encounter different obstructions. Review weather separately before observing.
+
+The first and last instants of a night must both fall within the offline astronomy data range. Dates past its exclusive end show an unavailable result. The weekly option samples seven individual nights.
+
+Choose **Review this night in planner** to open a separate plan and review the pinned objective with its saved filter and exposure. A night with unconfirmed clearance may offer **Review night with unknown clearance**. Check the latest evidence in Mission Control before allocating time. The handoff preserves existing plans and project goals. Visits remain unscheduled until reviewed, and adding them grants no device authority or integration credit.
+
 ### Physical integration in manual planning
 
-**Unreleased development build.** The nominal project estimate and its reviewed planning handoff were added after Alpha.4.
+**Alpha.5.** The nominal project estimate and its reviewed planning handoff were added after Alpha.4.
 
 Projects shows nominal accepted integration alongside device-verified integration. Nominal time uses the requested durations of unique accepted originals from a finalized visit with matching field, panel and filter evidence. In **Continue project**, choose **Use nominal estimate** to prefill a request for the remaining time, or leave the objective out of this plan when nominal time meets it. Review the whole-minute request and add the selected visits before using SMART.
 

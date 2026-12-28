@@ -55,8 +55,16 @@ export function createSurvey({getSite,onChange}){
  const regions=$('survey-regions'),enabled=$('survey-use'),instrument=$('survey-instrument');
  const message=$('survey-status'),images=$('survey-images'),preview=$('survey-image');
  const editor=$('survey-editor'),measured=$('survey-measured'),expiry=$('survey-expiry');
+ const bandEditor=$('survey-band-editor'), bandList=$('survey-band-list'), bandStatus=$('survey-band-status');
+ const bandInputs=Object.fromEntries(fields.map(key=>[key,$('survey-band-'+key)]));
+ const bandApply=$('survey-band-apply'), reloadDraft=$('survey-draft-reload'), applyPlacement=$('survey-placement-apply');
+ let editingBand=null, pendingBand=false, draftConflict=false, loadedDraft='', shownScope='', baseMeasurement=null;
+ const regionLine=row=>fields.map(key=>row[key]).join(', ');
+ const draftValue=()=>JSON.stringify([instrument.value,measured.value,expiry.value,regions.value]);
+ const wrongPlacement=()=>baseMeasurement&&(baseMeasurement.instrument!==instrument.value.trim()||
+  JSON.stringify(baseMeasurement.location)!==JSON.stringify(location()));
  let stored={},revision=null,latest=0,problem='',shown='',imageRows=[],controller,csrf,reading,writing=false;
- let evidence=null;
+ let evidence=null, readEpoch=0, rejectedRevision=-1;
  const assistance=surveyAssistance({getSite,getCsrf:()=>revision!==null&&!problem&&!reading?csrf:null,getPlacement:()=>instrument.value.trim(),
   getTimes:()=>({measured:time(measured),expires:time(expiry)}),
   setRegion(region,state,model,id){
@@ -65,12 +73,11 @@ export function createSurvey({getSite,onChange}){
    const next=Object.fromEntries(fields.map(key=>[key,key==='state'?state:region[key]]));
    // A ceiling keeps the entered uncertainty at least as large as the computed bound.
    next.uncertainty=Math.ceil(next.uncertainty*10000)/10000;
-   const line=fields.map(key=>next[key]).join(', ');
-   const updated=[regions.value.trim(),line].filter(Boolean).join('\n');
+   const updated=[regions.value.trim(),regionLine(next)].filter(Boolean).join('\n');
    readRegions(updated);
    regions.value=updated;
    evidence={calibration:model,frames:[...new Set([...(evidence?.frames||[]),id])]};
-   readPlot();
+   redrawDraft();
   },
  });
  function openWorkflow(review=false,load=true){
@@ -83,6 +90,10 @@ export function createSurvey({getSite,onChange}){
   else if(!instrument.value.trim())instrument.focus();
   else $('survey-preset').focus({preventScroll:true});
  }
+ $('survey-primary-map').onclick=()=>{
+  editor.open=true;
+  (instrument.value.trim()?bandInputs.azimuth:instrument).focus();
+ };
  $('survey-primary-capture').onclick=()=>openWorkflow();
  $('survey-primary-review').onclick=()=>openWorkflow(true);
  const key=()=>getSite()?.id||'';
@@ -108,10 +119,14 @@ export function createSurvey({getSite,onChange}){
  }
  function adopt(value){
   if(value.revision<latest)throw Error('Survey history was replaced or removed. Review the observatory profile and reload Mission Control.');
+  if(value.revision<=rejectedRevision)throw Error(recheck);
   latest=value.revision;
   if(revision!==value.revision){
    const selected=key();
-   if(JSON.stringify(stored[selected])!==JSON.stringify(value.entries[selected]))shown='';
+   if(JSON.stringify(stored[selected])!==JSON.stringify(value.entries[selected])){
+    if(!writing&&shown===selected&&(pendingBand||draftValue()!==loadedDraft))draftConflict=true;
+    else shown='';
+   }
    revision=value.revision;
    stored=value.entries;
   }
@@ -142,12 +157,26 @@ export function createSurvey({getSite,onChange}){
   if(writing)return Promise.resolve();
   if(!reading){
    const initial=revision, initialProblem=problem;
-   reading=read().then(adopt).catch(fail).finally(()=>{
+   const epoch=readEpoch;
+   reading=read().then(value=>{
+    if(epoch===readEpoch)adopt(value);
+   }).catch(error=>{
+    if(epoch===readEpoch)fail(error);
+   }).finally(()=>{
     reading=null;
-    if(revision!==initial||problem!==initialProblem)onChange();
+    if(epoch===readEpoch&&(revision!==initial||problem!==initialProblem))onChange();
    });
   }
   return reading;
+ }
+ function rejectEvidence(expected,error,conflict=false){
+  if(expected===null||revision!==expected||writing)return;
+  if(conflict)rejectedRevision=Math.max(rejectedRevision,expected);
+  // A read started before the rejection cannot re-establish authority.
+  readEpoch++;
+  fail(error);
+  onChange();
+  if(conflict)void Promise.resolve(reading).then(refresh);
  }
  async function verify(expected){
   if(expected===null||revision!==expected||problem||writing)throw Error(problem||recheck);
@@ -164,15 +193,22 @@ export function createSurvey({getSite,onChange}){
   if(reading)await reading;
   if(revision!==expected||problem||writing)throw Error(problem||recheck);
  }
- async function persist(row){
+ async function persist(row,{preserveDraft=false}={}){
   const expected=revision;
-  const selected=key();
-  if(expected===null||reading||writing)throw Error(problem||recheck);
+  const selected=key(), expectedScope=shownScope, expectedDraft=draftValue(), hadPendingBand=pendingBand;
+  if(expected===null||writing)throw Error(problem||recheck);
+  // A focus refresh can overlap a click. Complete that read without letting
+  // the click apply to a replacement revision or different editor context.
+  await reading;
+  if(draftConflict)throw Error('Load and review the current saved survey before changing it.');
+  if(revision!==expected||writing||reading||key()!==selected||shownScope!==expectedScope||
+    draftValue()!==expectedDraft||pendingBand!==hadPendingBand)throw Error(problem||recheck);
   writing=true;
   onChange();
   try {
    const value=await write({...stored,[selected]:row},expected);
    adopt(value);
+   if(preserveDraft&&key()===selected)shown=selected;
    try{localStorage.setItem(CHANGED,String(value.revision));}catch{/* Server remains authoritative. */}
   } catch (error) {
    fail(error);
@@ -181,31 +217,110 @@ export function createSurvey({getSite,onChange}){
    writing=false;
   }
  }
- function readPlot(){try{plot(readRegions(regions.value));}catch{plot([]);}}
+ function resetBand(){
+  pendingBand=false;
+  editingBand=null;
+  bandStatus.textContent='';
+  for(const [key,input] of Object.entries(bandInputs))input.value=key==='state'?'obstructed':'';
+  bandApply.textContent='Add band to draft';
+ }
+ function draftRows(){return regions.value.trim()?readRegions(regions.value):[];}
+ function redrawDraft(){
+  let rows=[];
+  let invalid=false;
+  try{rows=draftRows();}catch{invalid=true;}
+  plot(rows);
+  bandEditor.disabled=Boolean(evidence)||invalid||draftConflict||writing;
+  bandList.replaceChildren();
+  if(invalid)bandStatus.textContent='Correct the invalid rows in the numerical editor to continue.';
+  else if(evidence)bandStatus.textContent='This draft uses calibrated frames. Use the advanced image workflow or start an empty manual draft to keep that evidence separate.';
+  else if(!pendingBand)bandStatus.textContent=rows.length?`${rows.length} draft band(s). The plot previews this draft. Planning uses the last saved survey until you save.`:
+    'Add measured clear and blocked regions. The unmeasured sky is unknown.';
+  rows.forEach((row,index)=>{
+   const item=document.createElement('li');
+   item.dataset.state=row.state==='clear'?'usable':'obstructed';
+   item.append(`${row.state==='clear'?'Clear':'Obstructed'} · ${row.azimuth}° + ${row.span}° clockwise · elevation ${row.lower}°–${row.upper}° · ±${row.uncertainty}°`);
+   const buttons=document.createElement('div');
+   const edit=document.createElement('button'), remove=document.createElement('button');
+   edit.type=remove.type='button';edit.textContent='Edit band';remove.textContent='Remove from draft';
+   edit.setAttribute('aria-label',`Edit band ${index+1}`);remove.setAttribute('aria-label',`Remove band ${index+1} from draft`);
+   edit.disabled=remove.disabled=bandEditor.disabled||pendingBand;
+   edit.onclick=()=>{
+    editingBand=index;pendingBand=true;
+    for(const key of fields)bandInputs[key].value=row[key];
+    bandApply.textContent='Update draft band';
+    bandStatus.textContent='Apply the band edit to the draft or cancel.';
+    redrawDraft();bandInputs.azimuth.focus();
+   };
+   remove.onclick=()=>{
+    regions.value=rows.filter((_,i)=>i!==index).map(regionLine).join('\n');
+    redrawDraft();$('survey-band-azimuth').focus();
+   };
+   buttons.append(edit,remove);item.append(buttons);bandList.append(item);
+  });
+  regions.disabled=pendingBand||writing||draftConflict;
+  $('survey-save').disabled=revision===null||writing||!getSite()||draftConflict||pendingBand||invalid||wrongPlacement()||!rows.length;
+ }
+ function readPlot(){redrawDraft();}
+ bandEditor.addEventListener('input',()=>{
+  if(pendingBand)return;
+  pendingBand=true;
+  bandStatus.textContent='Add this band to the draft before saving the survey.';
+  redrawDraft();
+ });
+ $('survey-band-cancel').onclick=()=>{resetBand();redrawDraft();bandInputs.azimuth.focus();};
+ bandApply.onclick=()=>{
+  if(bandEditor.disabled)return;
+  try{
+   const rows=draftRows();
+   const input=Object.fromEntries(fields.map(key=>[key,bandInputs[key].value]));
+   const row=readRegions(regionLine(input))[0];
+   if(editingBand===null)rows.push(row);else rows[editingBand]=row;
+   const draft=rows.map(regionLine).join('\n');
+   readRegions(draft);
+   regions.value=draft;
+   const focusIndex=editingBand??rows.length-1;
+   resetBand();redrawDraft();bandList.children[focusIndex]?.querySelector('button')?.focus();
+  }catch(error){bandStatus.textContent=error.message;}
+ };
+ reloadDraft.onclick=()=>{
+  if(!draftConflict||revision===null||writing)return;
+  if(!confirm('Discard the unsaved survey draft and load the current saved survey?'))return;
+  shown='';controls();
+ };
  function clearPhoto(){controller?.abort();controller=null;imageRows=[];images.replaceChildren(new Option('Choose a saved frame',''));preview.hidden=true;preview.removeAttribute('src');$('survey-image-label').textContent='';}
  function controls(){
-  const site=getSite(),entry=current(),siteKey=key();
-  if(siteKey!==shown){
-   shown=siteKey;clearPhoto();assistance.reset();
+  const site=getSite(),entry=current(),siteKey=key(),keyWithLocation=JSON.stringify([scope(),location()]);
+  if(shown===siteKey&&shownScope!==keyWithLocation&&(pendingBand||draftValue()!==loadedDraft))draftConflict=true;
+  if(siteKey!==shown||(!draftConflict&&shownScope!==keyWithLocation)){
+   shown=siteKey;shownScope=keyWithLocation;draftConflict=false;baseMeasurement=entry;clearPhoto();assistance.reset();resetBand();
    evidence=entry?.evidence || null;assistance.restore(evidence?.calibration);
    instrument.value=stored[siteKey]?.placement||'';
    measured.value=entry?.measured_utc||'';expiry.value=entry?.expires_utc||'';
-   regions.value=entry?.regions?.map(row=>fields.map(key=>row[key]).join(', ')).join('\n')||'';
-   readPlot();
+   regions.value=entry?.regions?.map(regionLine).join('\n')||'';
+   loadedDraft=draftValue();readPlot();
   }
   assistance.redraw();
   enabled.checked=!!profile();
   const locked=revision===null||writing;
-  enabled.disabled=locked||!entry;
+  enabled.disabled=locked||!entry||draftConflict;
+  for(const input of [instrument,measured,expiry,regions,$('survey-new-map'),$('survey-load-demo')])
+   input.disabled=writing||draftConflict;
   $('survey-load-demo').hidden=!site?.simulation_site;
-  $('survey-save').disabled=locked||!site;
-  $('survey-invalidate').disabled=locked||!entry?.valid;
+  reloadDraft.hidden=!draftConflict;
+  reloadDraft.disabled=locked;
+  applyPlacement.hidden=!entry||stored[siteKey].placement===instrument.value.trim();
+  $('survey-placement-hint').hidden=applyPlacement.hidden;
+  applyPlacement.disabled=locked||draftConflict;
+  redrawDraft();
+  $('survey-invalidate').disabled=locked||draftConflict||!entry?.valid;
   $('survey-export').disabled=!entry;
   if(locked){message.textContent=problem||'Checking the observatory survey…';return;}
-  const scope=entry&&JSON.stringify(entry.location)===JSON.stringify(location())&&entry.instrument===stored[siteKey]?.placement;
-  message.textContent=!site?'Choose an observing site.':!entry?'No angular survey saved for this site.':
+  if(draftConflict){message.textContent='The saved survey or site changed. This draft was held. Load and review the current survey before changing it.';return;}
+  const samePlacement=entry&&JSON.stringify(entry.location)===JSON.stringify(location())&&entry.instrument===stored[siteKey]?.placement;
+  message.textContent=wrongPlacement()?'This draft belongs to a different placement or site position. Start an empty map for new measurements.':!site?'Choose an observing site.':!entry?'No angular survey saved for this site.':
    !entry.valid?'Survey invalidated. Active survey guidance is unknown until updated.':
-   !scope?'Survey placement or site changed. Review and measure again.':
+   !samePlacement?'Survey placement or site changed. Review and measure again.':
    (entry.source==='controlled_fixture'?'Controlled Holodeck example':'Observer-entered measurements')+
      ' · '+entries().length+' saved revision(s) · valid through '+entry.expires_utc+'.';
  }
@@ -219,9 +334,15 @@ export function createSurvey({getSite,onChange}){
      new Date(value).toISOString().replace('.000','')!==value)throw Error('Enter a UTC time such as 2026-12-17T03:30:00Z.');
   return value;
  }
- regions.addEventListener('input',readPlot);
+ regions.addEventListener('input',()=>{resetBand();redrawDraft();});
+ instrument.addEventListener('input',()=>{
+  applyPlacement.hidden=!current()||stored[key()].placement===instrument.value.trim();
+  $('survey-placement-hint').hidden=applyPlacement.hidden;
+  redrawDraft();
+ });
  $('survey-save').onclick=()=>attempt(async ()=>{
   const site=getSite();if(!site)return;
+  if(draftConflict||pendingBand||wrongPlacement()||shownScope!==JSON.stringify([scope(),location()]))throw Error('Review the current site and complete the band draft before saving.');
   const identity=placement(),at=time(measured),until=time(expiry);
   if(until<=at)throw Error('Expiry must be after measurement.');
   const record={schema_version:evidence?3:2,valid:true,site_id:key(),instrument:identity,location:location(),
@@ -230,16 +351,21 @@ export function createSurvey({getSite,onChange}){
  });
  enabled.onchange=()=>attempt(async ()=>{
   const entry=current();if(!entry)return;
-  await persist({...stored[key()],placement:placement(),enabled:enabled.checked});
+  await persist({...stored[key()],enabled:enabled.checked},{preserveDraft:true});
  });
- instrument.addEventListener('change',()=>{
-  if(revision!==null&&current()&&stored[key()].placement!==instrument.value.trim()){
-   attempt(()=>persist({...stored[key()],placement:placement()}));
-  }
+ applyPlacement.onclick=()=>attempt(async()=>{
+  if(!current()||draftConflict)return;
+  const identity=placement();
+  if(identity===stored[key()].placement)return;
+  // This is an explicit equipment-placement change. Keep the existing map
+  // enabled but mismatched, so planning cannot fall back to a clear skyline.
+  await persist({...stored[key()],placement:identity},{preserveDraft:true});
  });
  $('survey-invalidate').onclick=()=>attempt(async ()=>{
-  if(!current()?.valid)return;
-  await persist({...stored[key()],history:[...entries(),{...current(),valid:false}]});
+  const entry=current(), site=getSite();
+  if(draftConflict||revision===null||writing||!entry?.valid||!site)return;
+  if(!confirm(`Invalidate the saved survey for ${site.name}, profile revision ${revision}? Planning will treat its measurements as unknown. Draft edits and earlier revisions will be kept.`))return;
+  await persist({...stored[key()],history:[...entries(),{...entry,valid:false}]},{preserveDraft:true});
  });
  $('survey-export').onclick=()=>{
   if(!current())return;
@@ -249,11 +375,11 @@ export function createSurvey({getSite,onChange}){
  };
  $('survey-new-map').onclick=()=>{
   if(regions.value.trim()&&!confirm('Start an empty map draft? Earlier saved revisions will be retained.'))return;
-  evidence=null;regions.value='';assistance.restore(null);readPlot();
+  baseMeasurement=null;evidence=null;regions.value='';assistance.restore(null);resetBand();readPlot();
  };
  $('survey-load-demo').onclick=()=>{
-  evidence=null;assistance.restore(null);
   if(!getSite()?.simulation_site)return;
+  baseMeasurement=null;evidence=null;assistance.restore(null);
   instrument.value='Controlled ridge, building and tree fixture';
   const sample=getSite().simulated_at||'2026-12-17T03:30:00Z';
   const tick=Date.parse(sample);
@@ -264,7 +390,7 @@ export function createSurvey({getSite,onChange}){
   regions.value=['175, 70, 64, 89, 1, clear','247, 16, 0, 85, 1, obstructed',
    '265, 29, 16, 42, 1, clear','265, 29, 44, 64, 1, obstructed',
    '265, 29, 66, 85, 1, clear'].join('\n');
-  readPlot();message.textContent='Example entered. Review or edit the regions, then save to use this controlled fixture.';
+  resetBand();readPlot();message.textContent='Example entered. Review or edit the regions, then save to use this controlled fixture.';
  };
  $('survey-list-images').onclick=async()=>{
   clearPhoto();const source=key(),request=new AbortController();controller=request;
@@ -299,7 +425,7 @@ export function createSurvey({getSite,onChange}){
  window.addEventListener('focus',()=>{if(!writing)void refresh();});
  window.addEventListener('pageshow',event=>{if(event.persisted&&!writing)void refresh();});
  plot([]);
- return {profile,controls,refresh,verify,scope,
+ return {profile,controls,refresh,verify,scope,rejectEvidence,
   revision:()=>problem||writing?null:revision,problem:()=>problem,csrf:()=>csrf,
   reviewFrame:id=>{openWorkflow(true,false);void assistance.selectFrame(id);},
  };

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {hasSiteZone} from '/observing-time.js';
 import {acquisitionCadence,acquisitionCapacity} from '/acquisition-budget.js';
 import {newBrowserId} from '/browser-id.js';
 // Plan intent, storage and reviewed UI handoff. Catalogue/geometry requests only; no device adapters or execution methods.
@@ -209,8 +210,7 @@ export function validateSite(site) {
       || !string(site.name, 80, true) || !Number.isFinite(site.latitude) || Math.abs(site.latitude) > 90
       || !Number.isFinite(site.longitude) || Math.abs(site.longitude) > 180
       || !string(site.timezone, 80, true)) fail('Site needs a name, latitude −90…90, longitude −180…180 and a valid timezone.');
-  try { new Intl.DateTimeFormat('en', {timeZone: site.timezone}); }
-  catch { fail('Timezone is not recognized. Use an IANA name such as America/Regina or UTC.'); }
+  if (!hasSiteZone(site.timezone)) { fail('Timezone is not recognized. Use an IANA name such as America/Regina or UTC.'); }
   return site;
 }
 
@@ -407,16 +407,64 @@ export function formatDuration(seconds){
  return [h?`${h} h`:'',m?`${m} min`:'',s||!h&&!m?`${s} s`:''].filter(Boolean).join(' ');
 }
 
+export function configuredPlanningSite(config) {
+  return config?.sites.find(site=>site.id===config.active_site_id)??null;
+}
+
+export function planningSiteSelection(plan, sites, configured, virtual=null) {
+  if(virtual)return {source:'holodeck',site:virtual};
+  if(plan?.site_id)return {source:'alternative',site:sites.find(site=>site.id===plan.site_id)??null};
+  return {source:'configured',site:configured};
+}
+
+export function planningSiteIdentity(site) {
+  return site ? [site.id,site.latitude,site.longitude,site.elevation_m??0,site.timezone,site.simulation_site??null] : null;
+}
+
+export function planningSiteLabel(site,source) {
+  const kind=source==='configured'?'Configured default':source==='alternative'?'Saved alternative':'Holodeck';
+  return `${kind} · ${site.name} · ${site.timezone} · ${site.latitude}°, ${site.longitude}° · ${site.elevation_m??0} m`;
+}
+
 // Browser-local planning context only. Never execution permission or device state.
 export const WINDOW_KEY='openseestar.observing-windows.v1';
 export const windowIntentKey=(id,site)=>id&&site?.simulation_site?id+'@holodeck:'+site.simulation_site:id;
-const signature=site=>{
- if(!site?.simulation_site)return JSON.stringify(site??null);
- const {simulated_at,...location}=site;return JSON.stringify(location);
-};
+const signature=site=>JSON.stringify(planningSiteIdentity(site));
 function windows(){try{const raw=localStorage.getItem(WINDOW_KEY);if(raw?.length>200000)return {};const v=JSON.parse(raw);return v?.version===1&&v.plans&&typeof v.plans==='object'?v.plans:{};}catch{return {};}}
-export function readWindowIntent(planId,site){const v=windows()[planId];return v&&v.site===signature(site)&&v.intent&&typeof v.intent==='object'?v.intent:null;}
-export function saveWindowIntent(planId,site,intent){if(!planId)return false;try{const plans=windows();const next={site:signature(site),intent};if(JSON.stringify(plans[planId])===JSON.stringify(next))return true;plans[planId]=next;localStorage.setItem(WINDOW_KEY,JSON.stringify({version:1,plans:Object.fromEntries(Object.entries(plans).slice(-30))}));return true;}catch{/* Existing plans are never modified by optional window preferences. */return false;}}
+export const hasWindowIntent=planId=>Object.hasOwn(windows(),planId);
+function windowRecord(planId,site){
+ const value=windows()[planId];
+ if(!value)return null;
+ // Older saves serialized the complete site. Compare its physical identity.
+ try{
+  const stored=JSON.parse(value.site);
+  return (Array.isArray(stored)?JSON.stringify(stored):signature(stored))===signature(site)?value:null;
+ }catch{return null;}
+}
+export function readWindowIntent(planId,site){
+ const intent=windowRecord(planId,site)?.intent;
+ return intent&&typeof intent==='object'?intent:null;
+}
+export const OBSERVING_DIRECTIONS=Object.freeze(['N','NE','E','SE','S','SW','W','NW']);
+export const DEFAULT_OBSERVING_CONSTRAINTS=Object.freeze({minimum_altitude:30,sectors:OBSERVING_DIRECTIONS});
+export function readWindowConstraints(planId,site){
+ const value=windowRecord(planId,site)?.constraints;
+ if(!value||!Number.isFinite(value.minimum_altitude)||value.minimum_altitude<0||value.minimum_altitude>90||
+    !Array.isArray(value.sectors)||new Set(value.sectors).size!==value.sectors.length||
+    !value.sectors.every(s=>OBSERVING_DIRECTIONS.includes(s)))return null;
+ return value;
+}
+export function saveWindowIntent(planId,site,intent,constraints=readWindowConstraints(planId,site)){
+ if(!planId)return false;
+ try{
+  const plans=windows();
+  const next={site:signature(site),intent,...(constraints?{constraints}:{})};
+  if(JSON.stringify(plans[planId])===JSON.stringify(next))return true;
+  plans[planId]=next;
+  localStorage.setItem(WINDOW_KEY,JSON.stringify({version:1,plans:Object.fromEntries(Object.entries(plans).slice(-30))}));
+  return true;
+ }catch{return false;}
+}
 export function captureHref(plan,item){return '/imaging?plan='+encodeURIComponent(plan.id)+'&entry='+encodeURIComponent(item.id)+'&target='+encodeURIComponent(item.target_id)+'#capture';}
 export function windowSummary(window,minutes){
  if(!window||!Number.isFinite(window.duration_minutes))return 'Observing window unavailable. Set a site and window in the originating plan; no target time was shortened.';
@@ -447,12 +495,19 @@ export function scheduleContext(site,start,end,constraints){
    start_utc:iso(start),end_utc:iso(end),minimum_altitude:constraints.minimum_altitude,sectors:constraints.sectors};
 }
 
+// The chart belongs to the resolved window. Existing blocks keep their own
+// site until the observer reviews and shifts them to that window.
+export function scheduleZones(windowContext, allocationContext){
+ const allocation=allocationContext?.site?.timezone??'UTC';
+ return {axis:windowContext?.site?.timezone??allocation,allocation};
+}
+
 // Schedule blocks are proposals. They do not issue telescope commands.
 export function validateSchedule(schedule,items){
  const iso=value=>typeof value==='string'&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(value)&&Number.isFinite(Date.parse(value));
  const c=schedule?.context;
  if(!exact(schedule,['version','context','blocks'])||schedule.version!==1||!exact(c,['site','start_utc','end_utc','minimum_altitude','sectors'])||!iso(c.start_utc)||!iso(c.end_utc)||Date.parse(c.end_utc)<=Date.parse(c.start_utc)||Date.parse(c.end_utc)-Date.parse(c.start_utc)>2880*60000||!Number.isFinite(c.minimum_altitude)||c.minimum_altitude<0||c.minimum_altitude>90||!list(c.sectors,8)||new Set(c.sectors).size!==c.sectors.length||c.sectors.some(s=>!['N','NE','E','SE','S','SW','W','NW'].includes(s))||!list(schedule.blocks,100))fail('Invalid proposed schedule context.');
- if(c.site!==null){if(!object(c.site)||Object.keys(c.site).some(k=>!['latitude','longitude','timezone','elevation_m'].includes(k))||!Number.isFinite(c.site.latitude)||Math.abs(c.site.latitude)>90||!Number.isFinite(c.site.longitude)||Math.abs(c.site.longitude)>180||!string(c.site.timezone,80,true)||('elevation_m'in c.site&&(!Number.isFinite(c.site.elevation_m)||c.site.elevation_m< -500||c.site.elevation_m>9000)))fail('Invalid schedule site binding.');try{new Intl.DateTimeFormat('en',{timeZone:c.site.timezone});}catch{fail('Invalid schedule timezone.');}}
+ if(c.site!==null){if(!object(c.site)||Object.keys(c.site).some(k=>!['latitude','longitude','timezone','elevation_m'].includes(k))||!Number.isFinite(c.site.latitude)||Math.abs(c.site.latitude)>90||!Number.isFinite(c.site.longitude)||Math.abs(c.site.longitude)>180||!string(c.site.timezone,80,true)||('elevation_m'in c.site&&(!Number.isFinite(c.site.elevation_m)||c.site.elevation_m< -500||c.site.elevation_m>9000)))fail('Invalid schedule site binding.');if(!hasSiteZone(c.site.timezone))fail('Invalid schedule timezone.');}
  const ids=new Set(items.map(i=>i.id)),used=new Set();
  for(const b of schedule.blocks){if(!exact(b,['entry_id','start_utc','end_utc'])||!ids.has(b.entry_id)||used.has(b.entry_id)||!iso(b.start_utc)||!iso(b.end_utc)||Date.parse(b.end_utc)-Date.parse(b.start_utc)<60000||Date.parse(b.end_utc)-Date.parse(b.start_utc)>2880*60000)fail('Invalid schedule block or plan-entry reference.');used.add(b.entry_id);}
  const problems=scheduleConflicts(schedule);

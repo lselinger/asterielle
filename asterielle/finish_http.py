@@ -255,3 +255,54 @@ def post(handler):
         handler.reply(200,data,'image/jpeg')
     finally:
         WORKER.release()
+
+
+def post_finalization(handler):
+    """Recover a saved integration using the same single offline imaging slot as Photon."""
+    if not handler.post_authorized():
+        handler.reject_operation_csrf('Sign in before refining retained exposures.')
+        return
+    try:
+        size = int(handler.headers.get('Content-Length', '0'))
+        if not 0 < size <= MAX_REQUEST or handler.headers.get('Content-Type') != 'application/json':
+            raise ValueError()
+        request = json.loads(handler.rfile.read(size), object_pairs_hook=_unique)
+        if (not isinstance(request, dict) or set(request) != {'session'}
+                or not isinstance(request['session'], str) or not ID.fullmatch(request['session'])):
+            raise ValueError()
+    except (ValueError, TypeError, RecursionError):
+        handler.reply(400, {'error':'Choose a retained imaging session.'})
+        return
+    if not WORKER.acquire(blocking=False):
+        handler.reply(429, {'error':'An offline image operation is already running.'})
+        return
+    try:
+        from .recorded_finalization import recover
+        observation = handler.immediate_observing()
+        root = observation.product_root()
+        virtual = root != observation.recorded_root
+
+        def check():
+            if (root != observation.product_root() or observation.state.get('phase') not in IDLE
+                    or observation.recorded_source is not None):
+                raise Busy('Stop observing before refining retained exposures. The saved inputs are available.')
+
+        check()
+        clear_cache()
+        receipt = recover(root, request['session'], virtual=virtual, check=check)
+        with observation.lock:
+            observation.recorded_history = None
+    except FileNotFoundError:
+        handler.reply(404, {'error':'The retained exposure journal or an accepted original is unavailable.'})
+    except Busy as error:
+        handler.reply(423, {'error':str(error)})
+    except ImportError:
+        handler.reply(503, {'error':'The local image processing runtime is unavailable.'})
+    except ValueError as error:
+        handler.reply(422, {'error':str(error)})
+    except (OSError, TypeError, KeyError, IndexError, OverflowError, MemoryError, RecursionError):
+        handler.reply(422, {'error':'The saved integration could not be completed. Its journal and originals are available.'})
+    else:
+        handler.reply(200, receipt)
+    finally:
+        WORKER.release()

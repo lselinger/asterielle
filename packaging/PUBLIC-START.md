@@ -75,4 +75,4 @@ Search **Explore Sky** to discover an offline target, then choose **Add to Plan*
 
 See [LICENSE](LICENSE) and [notices and attribution](NOTICE.md).
 
-See the [Alpha.4 release notes](docs/alpha-4-release.md) for features and qualification limits.
+See the [Alpha.6 release notes](docs/reference/alpha-6-release.md) for features and qualification limits.

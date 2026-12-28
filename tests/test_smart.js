@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {previewOptimization} from '/smart-optimize.js';
-import {validateSchedule,validateState,emptyState,createStore,mergeImport,STORAGE_KEY,observingObjectives,programmePlanItem,splitVisit,appendVisit,acceptedVisits,acquisitionTargetId,planWithAcquisitionTargets,scheduleIntervals,reviewAcquisitionWindow} from '/planner-model.js';
+import {siteClock} from '/observing-time.js';
+import {scheduleZones,validateSchedule,validateState,emptyState,createStore,mergeImport,STORAGE_KEY,observingObjectives,programmePlanItem,splitVisit,appendVisit,acceptedVisits,acquisitionTargetId,planWithAcquisitionTargets,scheduleIntervals,reviewAcquisitionWindow} from '/planner-model.js';
 import {coversOpportunity} from '/celestial-trajectory.js';
 import sky from '/sky.js';
 import {imagingGuide,reconcileImaging} from '/guided-workflows.js';
@@ -67,6 +68,16 @@ function checked(input) {
 function cases() {
   const passed=[];
   const test=(name,fn)=>{fn();passed.push(name);};
+  test('the observing axis follows the current window while saved allocations keep their zone',()=>{
+    const retained={site:{timezone:'America/Edmonton'}}, active={site:{timezone:'America/Toronto'}};
+    const zones=scheduleZones(active,retained);
+    const local=(zone,instant)=>siteClock(zone,{hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'shortOffset'}).format(new Date(instant));
+    assert(local(zones.axis,'2027-03-14T01:00Z')==='20:00 UTC−5','Toronto start');
+    assert(local(zones.axis,'2027-03-14T08:00Z')==='04:00 UTC−4','Toronto DST end of window');
+    assert(local(zones.allocation,'2027-03-14T09:15Z')==='03:15 UTC−6','Edmonton allocation');
+    assert(scheduleZones(null,retained).axis===retained.site.timezone,'unresolved current window');
+    assert(scheduleZones(active,null).axis===active.site.timezone,'first window');
+  });
   test('live SMART budgets complete frames using measured and fallback cadence',()=>{
     for(const [seconds,ceiling,overhead] of [[10,30,7],[20,40,8],[30,30,8],[60,0,8],[null,30,8]]){
       const input=example([2],1);

@@ -1,6 +1,6 @@
 # Offline pointing support
 
-**Unreleased development build.** The published Alpha.4 release does not include this provisioning workflow. Use a compatible development bundle with the optional pointing engine and follow its own instructions.
+**Experimental Alpha.5.** The published Linux archives include the offline pointing engine and accept observer-supplied indexes. Use the instructions for the build and profile you will take into the field. Alpha.4 uses near-target verification.
 
 On a Linux bundle that includes the offline pointing engine, three additional index files let Observe identify a field outside the near-target search. You can prepare them ahead of time and use them offline. The telescope can stay disconnected during setup.
 

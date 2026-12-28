@@ -1,6 +1,8 @@
 # Changelog
 
-- [v0.1.0-alpha.5 · Photographic Intelligence](https://github.com/lselinger/asterielle/releases/tag/v0.1.0-alpha.5) is an experimental prerelease covering photographic presentation and stabilization. [Approved notes](https://github.com/lselinger/asterielle/blob/bb50bafd57edeae7ac7e9c573ebc300a82df295b/docs/reference/alpha-5-release.md).
+- [v0.1.0-alpha.6](docs/reference/alpha-6-release.md) includes guarded observing recovery, retained-photograph finalization, connection readback, site-local planning and direct Sky Dome manipulation.
+
+- [v0.1.0-alpha.5 · Photographic Intelligence](docs/reference/alpha-5-release.md) adds photographic finishing and stabilization.
 
 - [v0.1.0-alpha.4 · Intelligent Observing](docs/alpha-4-release.md) adds WISH, Night Choreographer, MAGIC, Weather Intelligence, Clear Horizon and Photon Finish.
 

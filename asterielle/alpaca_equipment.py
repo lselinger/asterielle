@@ -24,10 +24,13 @@ class Equipment:
         if kind not in KINDS or type(number) is not int or not 0 <= number <= 255:
             raise ValueError('Unsupported equipment interface')
         identity = (kind, number)
-        if identity not in self.owners:
-            self.owners[identity] = LiveDashboard(self.service, transport_factory=self.factory,
-                                                kind=kind, number=number)
-        return self.owners[identity]
+        # Construction reads the filesystem. A simultaneous dashboard
+        # snapshot and recovery must retain the same object and lease table.
+        with self.service.lock:
+            if identity not in self.owners:
+                self.owners[identity] = LiveDashboard(self.service, transport_factory=self.factory,
+                                                    kind=kind, number=number)
+            return self.owners[identity]
 
     def unsafe(self):
         return any(owner.unsafe() for owner in self.owners.values())

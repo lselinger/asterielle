@@ -110,8 +110,14 @@ def save_receipt(path, receipt):
         stream.write('\n')
 
 
+FIELD_IMAGE_TRANSFER_SECONDS = 8
+
+
 class ImageTransport(HTTPTransport):
     """One GET, one pinned camera, header-first validation and a bounded raster."""
+    # A verified raster remains useful when its socket cannot be verified closed.
+    retain_completed_response = True
+
     def __init__(self, endpoint, number, *, cancel=None, encoding=None, channels=None, **options):
         super().__init__(**options)
         if type(endpoint) is not AlpacaEndpoint:
@@ -123,8 +129,14 @@ class ImageTransport(HTTPTransport):
         self.channels = channels
         self.attempted = False
         self.media_type = None
+        self.image_acknowledged = False
 
-    def get_image(self, endpoint, path, timeout, *, client_id, transaction):
+    def _timeout_limit(self, method, path):
+        if method == 'GET' and path.partition('?')[0] == self.path:
+            return FIELD_IMAGE_TRANSFER_SECONDS
+        return super()._timeout_limit(method, path)
+
+    def get_image(self, endpoint, path, timeout, *, client_id, transaction, before_send=None, write_guard=None):
         if (endpoint != self.endpoint or path != self.path or self.attempted
                 or any(type(value) is not int or not 1 <= value <= 2**32 - 1
                        for value in (client_id, transaction))):
@@ -134,7 +146,7 @@ class ImageTransport(HTTPTransport):
         return self._request(endpoint, 'GET', path + '?' + query, timeout, None,
                              accept='application/imagebytes, application/json',
                              consume=lambda response: self._image_response(response, transaction),
-                             cancel=self.cancel)
+                             cancel=self.cancel, before_send=before_send, write_guard=write_guard)
 
     def _image_response(self, response, transaction):
         if len(response.headers.get_all('Content-Type', [])) != 1:
@@ -154,7 +166,9 @@ class ImageTransport(HTTPTransport):
             if length is not None and length >= MAX_RESPONSE_BYTES:
                 raise PreviewError('unsupported_format')
             try:
-                return decode_image('application/json', self._json_response(response), transaction)
+                image = decode_image('application/json', self._json_response(response), transaction)
+                self.image_acknowledged = True
+                return image
             except AlpacaError as error:
                 if str(error) == 'response_limit':
                     raise PreviewError('unsupported_format') from None
@@ -166,6 +180,7 @@ class ImageTransport(HTTPTransport):
 
         header = response.read(IMAGE_HEADER.size)
         offset, size, width, height, element = image_layout(header, transaction, length)
+        self.image_acknowledged = True
         channels=3 if IMAGE_HEADER.unpack_from(header)[7]==3 else 1
         if self.channels is not None and channels!=self.channels:raise PreviewError('qualification_changed')
         if self.encoding is not None and element.format != self.encoding:

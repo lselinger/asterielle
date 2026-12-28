@@ -3,6 +3,10 @@
 .gitignore
 LICENSE
 NOTICE.md
+CONTRIBUTING.md
+docs/roadmap.md
+.github/FUNDING.yml
+.github/ISSUE_TEMPLATE/*.yml
 CATALOGUE-CREDITS.md
 packaging/PUBLIC-README.md
 asterielle/*.py
@@ -39,12 +43,14 @@ data/sources/open-skies.sha256
 data/sources/open-skies-records.json
 docs/open-skies.md
 scripts/build_open_skies.py
+scripts/build_observing_timezones.py
 data/discovery-cautions.json
 data/sources/atlas.json
 data/holodeck/*
 data/library-manifest.json
 data/catalogue-provenance.json
 data/astronomy/manifest.json
+data/observing-tzdata.zip
 data/installation/wheels-*.json
 data/installation/pointing-support.json
 docs/offline-pointing.md

@@ -87,13 +87,13 @@ with patch('asterielle.settings.os.replace', side_effect=lambda *a, **kw: os._ex
         current = store.save(stale)
         original = store.path.read_bytes()
         stage = self.root / store.stage
-        stage.write_bytes(b'Astra sentinel; non-application data')
+        stage.write_bytes(b'Existing observer sentinel; non-application data')
         stage.chmod(0o600)
         with self.assertRaisesRegex(Conflict, 'changed elsewhere'):
             store.save(stale)
         with self.assertRaisesRegex(Conflict, 'ownership could not be verified'):
             store.save(current)
-        self.assertEqual(stage.read_bytes(), b'Astra sentinel; non-application data')
+        self.assertEqual(stage.read_bytes(), b'Existing observer sentinel; non-application data')
         self.assertEqual(store.path.read_bytes(), original)
         stage.rename(self.root / 'preserved-sentinel')
         self.assertEqual(store.save(current)['revision'], 2)

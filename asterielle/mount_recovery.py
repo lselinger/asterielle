@@ -1,15 +1,65 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Stop an owned mount and verify its physical state independently of the reply."""
+from dataclasses import dataclass
+from math import isfinite
 from time import monotonic, sleep
 from urllib.parse import urlencode
 
 from .alpaca import S30_ALPACA_DRIVERS
-from .alpaca_connection import BASE, ack
+from .alpaca_connection import BASE, command_ack
 from .first_light import DRIVER, INTERFACE
 from .survey import difference, stamp
 
 # The newer driver admission applies to manual Alt/Az only.
 UPDATED_MANUAL_DRIVER = '1.3.4'
+S30_AUX_INTERFACES = (('camera', 0), ('camera', 1), ('focuser', 0), ('focuser', 1),
+                      ('filterwheel', 0), ('switch', 0))
+# Bound the gap between the last in-queue pose read and motion transmission.
+STATIONARY_DISPATCH_SECONDS = 1.0
+STATIONARY_FLAGS = ('tracking', 'slewing', 'athome', 'atpark', 'alignmentmode')
+
+
+@dataclass(frozen=True)
+class DispatchPose:
+    values: dict
+    sampled_since: float
+    sampled_until: float
+
+    @classmethod
+    def read(cls, getter):
+        started = monotonic()
+        values = {name: getter(name) for name in ('altitude', 'azimuth', *STATIONARY_FLAGS)}
+        return cls(values, started, monotonic())
+
+    @property
+    def expires_at(self):
+        return self.sampled_since + STATIONARY_DISPATCH_SECONDS
+
+
+def same_encoder_pose(first, second, *, altitude_tolerance=.02, azimuth_tolerance=.02):
+    return (abs(first['altitude'] - second['altitude']) <= altitude_tolerance
+            and abs(difference(first['azimuth'], second['azimuth'])) <= azimuth_tolerance)
+
+
+def same_stationary_pose(first, second):
+    return (all(first[member] == second[member] for member in STATIONARY_FLAGS)
+            and same_encoder_pose(first, second))
+
+
+def stationary_span(*samples):
+    """Keep total observed drift within tolerance on both axes, across north."""
+    if not samples:
+        return False
+    first = samples[0]
+    if any(any(sample.get(name) is None or sample[name] != first.get(name)
+               for name in STATIONARY_FLAGS) for sample in samples):
+        return False
+    if any(type(sample.get(axis)) not in (int, float) or not isfinite(sample[axis])
+           for sample in samples for axis in ('altitude', 'azimuth')):
+        return False
+    altitude = [sample['altitude'] for sample in samples]
+    azimuth = [difference(sample['azimuth'], first['azimuth']) for sample in samples]
+    return max(altitude)-min(altitude) <= .02 and max(azimuth)-min(azimuth) <= .02
 
 
 def manual_mount_driver(driver, interface):
@@ -53,7 +103,7 @@ def verify_manual_driver(worker, *, verify_identity=False):
     return driver
 
 
-def stop_axes(endpoint, axes, *, factory, owned, rows):
+def stop_axes(endpoint, axes, *, factory, owned, rows, connection_context=None):
     """Use a dedicated command stream. No command here can initiate motion."""
     missing = False
     for transaction, axis in enumerate(axes, 1):
@@ -65,7 +115,8 @@ def stop_axes(endpoint, axes, *, factory, owned, rows):
         try:
             raw = factory()
             body = urlencode(dict(ClientID=41022, ClientTransactionID=transaction, Axis=axis, Rate=0))
-            result = ack(raw._exchange(endpoint, 'PUT', BASE+'moveaxis', 1, body), transaction)
+            result = command_ack(connection_context, 'telescope', 0, lambda:
+                raw._exchange(endpoint, 'PUT', BASE+'moveaxis', 1, body), transaction)
             row['error_number'] = result['ErrorNumber']
             acknowledged = raw.closed is True and result['ErrorNumber'] == 0
         except (OSError, RuntimeError, ValueError):
@@ -80,7 +131,8 @@ def stop_axes(endpoint, axes, *, factory, owned, rows):
         rows.append(row)
         try:
             raw = factory()
-            result = ack(raw.pointing_command(endpoint, 'abortslew', {}, transaction, 1), transaction)
+            result = command_ack(connection_context, 'telescope', 0, lambda:
+                raw.pointing_command(endpoint, 'abortslew', {}, transaction, 1), transaction)
             row['error_number'] = result['ErrorNumber']
             acknowledged = raw.closed is True and result['ErrorNumber'] == 0
         except (OSError, RuntimeError, ValueError):
@@ -121,9 +173,8 @@ def stationary_pose(read_pose, *, deadline, error, altitude_tolerance=.02, azimu
                 previous = None
             if pose['slewing']:
                 previous = None
-            elif (previous is not None
-                  and abs(pose['altitude'] - previous['altitude']) <= altitude_tolerance
-                  and abs(difference(pose['azimuth'], previous['azimuth'])) <= azimuth_tolerance):
+            elif previous is not None and same_encoder_pose(
+                    previous, pose, altitude_tolerance=altitude_tolerance, azimuth_tolerance=azimuth_tolerance):
                 return pose
             else:
                 previous = pose

@@ -188,6 +188,7 @@ ASSETS = {
     "/planner": ("planner.html", "text/html; charset=utf-8"),
     "/plan-navigation.js": ("plan-navigation.js", "text/javascript; charset=utf-8"),
     "/framing": ("framing.html", "text/html; charset=utf-8"),
+    "/project-outlook.js": ("project-outlook.js", "text/javascript; charset=utf-8"),
     "/photographic-projects.js": ("photographic-projects.js", "text/javascript; charset=utf-8"),
     "/photographic-projects.css": ("photographic-projects.css", "text/css; charset=utf-8"),
     "/framing.js": ("framing.js", "text/javascript; charset=utf-8"),
@@ -213,6 +214,8 @@ ASSETS = {
     "/night-timeline.css": ("night-timeline.css", "text/css; charset=utf-8"),
     "/planner-window.js": ("planner-window.js", "text/javascript; charset=utf-8"),
     "/planner-visibility.js": ("planner-visibility.js", "text/javascript; charset=utf-8"),
+    "/observing-time.js": ("observing-time.js", "text/javascript; charset=utf-8"),
+    "/observing-time-data.js": ("observing-time-data.js", "text/javascript; charset=utf-8"),
     "/planner-model.js": ("planner-model.js", "text/javascript; charset=utf-8"),
     "/planner.css": ("planner.css", "text/css; charset=utf-8"),
     "/personal-targets.js": ("personal-targets.js", "text/javascript; charset=utf-8"),
@@ -241,6 +244,7 @@ TELESCOPE_SERVICE_LOCK = Lock()
 def visibility_response(encoded, personal_targets=None):
     # Cache serialized read-only results, never user plans or execution state.
     from .visibility import calculate
+    from .observing_time import version
     request = json.loads(encoded)
     ids = request['target_ids']
     if (not isinstance(ids, list) or len(ids)>20 or any(not isinstance(key,str) for key in ids)
@@ -248,7 +252,8 @@ def visibility_response(encoded, personal_targets=None):
         raise ValueError('Choose at most 20 unique catalogue target IDs')
     targets = catalogue.lookup(ids) if personal_targets is None else json.loads(personal_targets)
     if len(targets)!=len(ids): raise ValueError('Unknown catalogue target')
-    return json.dumps(calculate(request['site'],request['session'],targets,horizon=request.get('horizon')), allow_nan=False).encode()
+    result=calculate(request['site'],request['session'],targets,horizon=request.get('horizon'))
+    return json.dumps(dict(result,timezone_rules=version()), allow_nan=False).encode()
 
 
 def wish_geometry(site, session, targets, horizon):
@@ -260,10 +265,11 @@ def wish_geometry(site, session, targets, horizon):
 @lru_cache(maxsize=32)
 def observing_response(action, encoded):
     from .observing import resolve_window, solar_events
+    from .observing_time import version
     request=json.loads(encoded)
     result=(solar_events(request['site'],request['date']) if action=='solar'
             else resolve_window(request['site'],request['window']))
-    return json.dumps(result,allow_nan=False).encode()
+    return json.dumps(dict(result,timezone_rules=version()),allow_nan=False).encode()
 
 
 def local_session_conflicts(server):
@@ -1107,6 +1113,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self.guard():return
+        if self.path == '/api/recorded-finalization/v1':
+            from .finish_http import post_finalization
+            post_finalization(self)
+            return
         if self.path == '/api/finish/v1':
             from .finish_http import post
             post(self)

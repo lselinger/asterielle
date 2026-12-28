@@ -14,14 +14,16 @@ import secrets
 import stat
 from threading import RLock
 import uuid
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfoNotFoundError
+
+from .observing_time import site_zone
 
 ROOT=Path(__file__).resolve().parent.parent
 
 
 def timezone_name(value):
     if not isinstance(value,str) or not 1<=len(value)<=80: raise ValueError('IANA timezone required')
-    try: ZoneInfo(value)
+    try: site_zone(value)
     except (ValueError,ZoneInfoNotFoundError): raise ValueError('Unknown IANA timezone') from None
     return value
 

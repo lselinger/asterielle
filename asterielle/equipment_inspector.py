@@ -7,6 +7,11 @@ import time
 from .alpaca import AlpacaEndpoint,AlpacaDevice,ReadPermit,confirmation_token,property_path,switch_path,MAX_SWITCH_CHANNELS
 from .camera_observation import camera_role,project_camera_groups
 
+# These seven standard GETs responded after release and during native tracking
+# on the S30 Pro with onboard driver 1.3.4. Explicit snapshots are diagnostic.
+PASSIVE_MOUNT_FIELDS=('athome','atpark','tracking','slewing','altitude','azimuth','alignmentmode')
+PASSIVE_MOUNT_TTL=30
+
 META=('interfaceversion','driverinfo','driverversion','supportedactions')
 SUMMARY={
  'telescope':('slewing','tracking','rightascension','declination','altitude','azimuth','equatorialsystem','atpark'),
@@ -16,10 +21,11 @@ SUMMARY={
 DETAILS={
  'telescope':('supportedactions','canpark','canunpark','canslew','canslewasync','canslewaltaz','canslewaltazasync','cansettracking','alignmentmode','aperturediameter','focallength'),
  'camera':('supportedactions','sensorname','sensortype','cangetcoolerpower','cansetccdtemperature','cooleron','coolerpower','heatsinktemperature','pixelsizex','pixelsizey','exposuremin','exposuremax','exposureresolution','maxbinx','maxbiny','binx','biny','gain','canabortexposure'),
- 'focuser':('supportedactions','ismoving','tempcompavailable','tempcomp'),
+ 'focuser':('supportedactions','absolute','position','ismoving','maxstep','maxincrement','tempcompavailable','tempcomp'),
  'filterwheel':('supportedactions',), 'switch':('supportedactions','getswitchdescription:0','getswitchdescription:1')}
+MOUNT_STATE_CAPABILITIES=('canpark','canunpark','canfindhome','canslewasync','canslewaltazasync','cansettracking')
 STATIC=set(META)|{'name','description','supportedactions','cameraxsize','cameraysize','sensorname','sensortype','pixelsizex','pixelsizey','exposuremin','exposuremax','exposureresolution','maxbinx','maxbiny','gainmin','gainmax','gains','absolute','names','maxswitch','equatorialsystem','alignmentmode','aperturediameter','focallength','tempcompavailable'}
-LABELS={'cooleron':'Cooler enabled (reported)','coolerpower':'Cooler power','cangetcoolerpower':'Can report cooler power','cansetccdtemperature':'Can set sensor temperature','heatsinktemperature':'Heat sink temperature','connected':'Connection','interfaceversion':'Interface version','driverinfo':'Driver information','driverversion':'Driver version','camerastate':'Camera state','ccdtemperature':'Camera sensor temperature','rightascension':'Right ascension','declination':'Declination','atpark':'Park state (reported)','cameraxsize':'Sensor width','cameraysize':'Sensor height','pixelsizex':'Pixel width','pixelsizey':'Pixel height','exposuremin':'Minimum exposure','exposuremax':'Maximum exposure','focallength':'Focal length','aperturediameter':'Aperture'}
+LABELS={'cooleron':'Cooler enabled (reported)','coolerpower':'Cooler power','cangetcoolerpower':'Can report cooler power','cansetccdtemperature':'Can set sensor temperature','heatsinktemperature':'Heat sink temperature','connected':'Connection','interfaceversion':'Interface version','driverinfo':'Driver information','driverversion':'Driver version','camerastate':'Camera state','ccdtemperature':'Camera sensor temperature','rightascension':'Right ascension','declination':'Declination','athome':'Home switch (reported)','atpark':'Park state (reported)','maxstep':'Maximum focus position','maxincrement':'Maximum focus increment','cameraxsize':'Sensor width','cameraysize':'Sensor height','pixelsizex':'Pixel width','pixelsizey':'Pixel height','exposuremin':'Minimum exposure','exposuremax':'Maximum exposure','focallength':'Focal length','aperturediameter':'Aperture'}
 UNITS={'ccdtemperature':'°C','heatsinktemperature':'°C','coolerpower':'%','temperature':'°C','rightascension':'h','declination':'°','altitude':'°','azimuth':'°','cameraxsize':'px','cameraysize':'px','pixelsizex':'µm','pixelsizey':'µm','exposuremin':'s','exposuremax':'s','exposureresolution':'s','aperturediameter':'m','focallength':'m','position':'reported steps/index'}
 def utc():return datetime.now(timezone.utc).isoformat()
 def _identity(record):
@@ -32,6 +38,19 @@ def reading(kind,number,member):
  return dict(label=LABELS.get(member,member.replace(':',' · ')),unit=UNITS.get(member,''),path=path(kind,number,member),
   outcome='not_read',error_number=None,attempted_at=None,source='not_observed',network_attempted=False,last_success=None,
   cache_policy='static' if static(member) else 'dynamic',requires_connection=member not in ('connected',*META,'supportedactions'))
+
+def reconcile_connection(group,member,stamp,value,error):
+ """A newer direct read supersedes loss evidence, while an older read stays historical."""
+ stamp=stamp or utc()
+ loss=group.get('connection_lost_at')
+ if member=='connected' and error is None and (not loss or stamp>=loss):
+  group['connection_lost']=False
+  group.pop('connection_lost_at',None)
+  if value is True:group.pop('passive_mount',None)
+ elif error==1031 and group['properties'][member]['requires_connection']:
+  observed=group['properties'].get('connected',{}).get('last_success')
+  if (not observed or observed['value'] is True and stamp>=observed['received_at']) and (not loss or stamp>=loss):
+   group.update(connection_lost=True,connection_lost_at=stamp)
 
 class EquipmentInspector:
  def __init__(self,service):self.service=service;self.snapshots={};self.generation=0;self.slow_due={};self.backoff={};self.optional_cursor={};self.identities={}
@@ -62,6 +81,7 @@ class EquipmentInspector:
    self.record_readback(record,kind,number,'connected',link['connected'],link['observed_at'],link['source'])
  def record_readback(self,record,kind,number,member,value,stamp,source,*,error=None,client_tx=None,server_tx=None):
   """Merge a typed, correlated GET without adding a wire request. Caller holds the service lock."""
+  stamp=stamp or utc()
   group=self._sample_group(record,kind,number)
   if group is None:return
   sample=group['properties'].setdefault(member,reading(kind,number,member))
@@ -71,7 +91,7 @@ class EquipmentInspector:
                 network_attempted=True,client_transaction_id=client_tx,server_transaction_id=server_tx)
   if error is None:
    sample['last_success']=dict(value=value,received_at=stamp,source=source)
-   if member=='connected':group['connection_lost']=False
+  reconcile_connection(group,member,stamp,value,error)
  def property_readback(self,record,kind,number,member,result):
   if result.outcome=='success' or result.error_number in (1024,1031):
    self.record_readback(record,kind,number,member,result.value,result.received_utc,result.source,
@@ -101,13 +121,23 @@ class EquipmentInspector:
      p['state']='stale' if age>=ttl else 'cached' if p['cache_policy']=='static' else 'available'
      if p['state'] in ('cached','available'):p['value']=sample['value']
    connection=g['properties'].get('connected',{})
-   g['device_connected']=connection.get('value') if connection.get('state')=='available' and not g['connection_lost'] else None
+   if g['connection_lost'] and connection:
+    connection.update(value=None,state='connection_unknown',invalidated_at=g.get('connection_lost_at'))
+   g['device_connected']=connection.get('value') if connection.get('state')=='available' else None
    for p in g['properties'].values():
     if p['requires_connection'] and g['device_connected'] is not True and p['state'] in ('available','cached'):
      p.update(value=None,state='connection_required')
    g['status']='checking' if snapshot['state']=='running' and not g['properties'] else 'responding' if g['device_connected'] is True else 'disconnected' if g['device_connected'] is False else 'unavailable'
    g['availability']='connection_required' if g['device_connected'] is False else 'responding' if g['device_connected'] is True else 'stale' if connection.get('state')=='stale' else 'unavailable' if connection.get('network_attempted') else 'advertised'
    g['read_only_observation']=g['device_connected'] is True
+   passive=g.get('passive_mount')
+   if passive:
+    last_link=(connection.get('last_success') or {}).get('value')
+    if g['device_connected'] is not False and not (connection.get('state')=='stale' and last_link is False):
+     g.pop('passive_mount')
+    else:
+     age=max(0,(now-datetime.fromisoformat(passive['observed_at'])).total_seconds())
+     passive.update(age_seconds=round(age,1),stale=age>=PASSIVE_MOUNT_TTL)
   project_camera_groups(record,snapshot['groups'])
   return snapshot
  def run(self,record,*,mode,cancel,budget,target=None):
@@ -123,6 +153,7 @@ class EquipmentInspector:
    groups=[g for g in deepcopy(old.get('groups',[])) if g['key'] in advertised];bykey={g['key']:g for g in groups}
    for g in groups:
     g['name']=advertised[g['key']]['name']
+    if mode=='state':g.pop('passive_mount',None)
     for p in g['properties'].values():p['network_attempted']=False
    for d in record['alpaca']['interfaces']:
     identity=f"{d['device_type']}:{d['number']}"
@@ -157,8 +188,12 @@ class EquipmentInspector:
    dynamic=tuple(m for m in SUMMARY.get(kind,()) if not static(m))
    if mode=='poll' and (kind,number)==('telescope',0) and not slow:dynamic=('slewing','tracking','atpark','rightascension','declination','altitude','azimuth')
    members=('connected',)+(DETAILS.get(kind,()) if mode=='details' else META+SUMMARY.get(kind,()) if mode in ('summary','state') or mode=='poll' and slow else dynamic)
+   passive_check=mode=='state' and (kind,number,record.get('model_key'))==('telescope',0,'s30-pro')
    if mode=='state' and (kind,number)==('telescope',0):
-    members+=('athome','canpark','canunpark','canfindhome','canslewasync','canslewaltazasync','cansettracking')
+    # Put current state and the capabilities shown beside it ahead of
+    # descriptive metadata in the bounded first inspection.
+    pose=PASSIVE_MOUNT_FIELDS if passive_check else ('athome',)
+    members=tuple(dict.fromkeys(('connected','driverversion',*pose,*SUMMARY[kind],*MOUNT_STATE_CAPABILITIES,*META)))
    if kind=='camera' and number==1 and record.get('model_key')=='s30-pro' and camera_role(record,number)=='wide_angle':
     if mode in ('summary','details') or slow:members=members[:1]+('name','description')+members[1:]
    if kind=='switch':
@@ -174,7 +209,8 @@ class EquipmentInspector:
     p=g['properties'].setdefault(member,reading(kind,number,member));p['network_attempted']=False
     sample=p['last_success'];age=(datetime.now(timezone.utc)-datetime.fromisoformat(sample['received_at'])).total_seconds() if sample else None
     if mode=='poll' and time.monotonic()<self.backoff.get((key,g['key'],member),0):continue
-    if p['outcome']=='not_implemented' or p['cache_policy']=='static' and p['outcome']=='success' and age is not None and age<600:continue
+    fresh_check=passive_check and member in ('driverversion',*PASSIVE_MOUNT_FIELDS)
+    if not fresh_check and (p['outcome']=='not_implemented' or p['cache_policy']=='static' and p['outcome']=='success' and age is not None and age<600):continue
     planned.append(member)
    if mode=='capabilities' and len(planned)>20:
     fixed=[m for m in planned if m in ('connected',*META)]
@@ -187,14 +223,16 @@ class EquipmentInspector:
    if not planned:continue
    paths=tuple(g['properties'][m]['path'] for m in planned)
    permit=ReadPermit(endpoint,paths,True,confirmation_token(endpoint,paths,20),20)
-   failures=0;connected=None;g['connection_lost']=False
+   failures=0;connected=None
+   passive=None
    with self.service._setup.client_factory(endpoint,permit=permit) as client:
     client.use_verified_inventory(tuple(AlpacaDevice(d['device_type'],d['number'],d['name']) for d in record['alpaca']['interfaces']),tuple(record['alpaca']['api_versions']))
     device=next(d for d in client.devices if (d.device_type,d.number)==(kind,number))
     for member in planned:
      if retired or self.generation!=generation or cancel.is_set() or time.monotonic()>=budget.deadline or snapshot['requests']>=count_limit or budget.requests>=budget.limit:break
      p=g['properties'][member]
-     if p['requires_connection'] and connected is not True:
+     passive_member=passive is not None and member in PASSIVE_MOUNT_FIELDS
+     if p['requires_connection'] and connected is not True and not passive_member:
       p['outcome']='disconnected' if connected is False else 'connection_unknown';publish();continue
      if kind=='camera' and member=='coolerpower':
       cap=g['properties'].get('cangetcoolerpower',{});sample=cap.get('last_success') if cap.get('outcome')=='success' else None
@@ -209,13 +247,25 @@ class EquipmentInspector:
       count=g['properties'].get('maxswitch',{});sample=count.get('last_success') if count.get('outcome')=='success' else None
       if not sample:p['outcome']='capability_unavailable';publish();continue
       if int(member.split(':')[1])>=sample['value']:p['outcome']='channel_not_advertised';publish();continue
-     client.timeout=min(5,max(.001,budget.deadline-time.monotonic()));p['attempted_at']=utc()
+     client.timeout=min(5,max(.001,budget.deadline-time.monotonic()))
+     if not passive_member:p['attempted_at']=utc()
      before=budget.requests
-     result=client.read_switch(device,member.split(':')[0],int(member.split(':')[1])) if ':' in member else client.read_property(device,member)
+     from .alpaca_connection import read_interface_property
+     result = read_interface_property(self.service, record, client, device, member)
      if result.network_attempted and budget.requests==before:
       snapshot['outcome']='bounded_partial';break # Local budget refusal is not a failed device read.
      snapshot['requests']+=int(result.network_attempted)
      if cancel.is_set() or self.generation!=generation:break
+     if passive_member:
+      passive['outcomes'][member]=result.outcome
+      if result.outcome=='success':
+       passive['values'][member]=result.value
+      elif result.outcome not in ('not_implemented','alpaca_error','invalid_value'):
+       failures+=1
+       if failures>=2:break
+      # Do not feed unowned pose values into the connected telemetry,
+      # capability cache, or the acquisition and motion state machines.
+      continue
      if kind=='switch' and ':' in member:g['channel_cursor']=(channels.index(member)+1)%len(channels)
      p.update(outcome=result.outcome,error_number=result.error_number,source=result.source,network_attempted=result.network_attempted,
       client_transaction_id=result.client_transaction_id,server_transaction_id=result.server_transaction_id)
@@ -229,15 +279,24 @@ class EquipmentInspector:
         if name not in ('connected',*META):
          old_reading.update(outcome='not_read',last_success=None,error_number=None,source='not_observed',network_attempted=False)
       p['last_success']=dict(value=result.value,received_at=result.received_utc,source=result.source)
-      if member=='connected':connected=result.value
+      if member=='connected':
+       reconcile_connection(g,member,result.received_utc,result.value,None)
+       connected=None if g['connection_lost'] else result.value
+      if member=='driverversion' and passive_check and connected is False and result.value=='1.3.4':
+       passive=dict(driver=result.value,observed_at=result.received_utc,source=result.source,
+                    values={},outcomes={})
       if member=='slewing' and result.value is True or member=='camerastate' and result.value in (1,2,3,4,5) or member=='ismoving' and result.value is True:
        snapshot['outcome']='activity_detected';publish();break
      elif result.error_number==1031:
-      if p['requires_connection'] and connected is True:g['connection_lost']=True;connected=None;failures+=1
+      if p['requires_connection'] and connected is True:
+       reconcile_connection(g,member,result.received_utc,None,1031)
+       connected=None;failures+=1
      elif result.outcome not in ('not_implemented','alpaca_error','invalid_value'):failures+=1
      if member!='connected' and result.outcome not in ('success','not_implemented'):self.backoff[(key,g['key'],member)]=time.monotonic()+60
      if not publish():break
      if failures>=2 or member=='connected' and failures:break
+   if passive and not cancel.is_set() and not retired:
+    g['passive_mount']=passive
    if connected is None or failures>=2 or g['connection_lost']:self.backoff[(key,g['key'])]=time.monotonic()+60
    else:self.backoff.pop((key,g['key']),None)
    if snapshot['outcome']=='activity_detected' or cancel.is_set() or retired:break

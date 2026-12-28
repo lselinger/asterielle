@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 import {observingWeather} from '/observing-weather.js';
 import {continuousIntervals, intersectIntervals, scheduleIntervals} from '/planner-model.js';
 
@@ -38,7 +39,7 @@ export function createPlannerWeather({getSite,getGeometry,getTarget,getWindow,cs
  const context=()=>JSON.stringify(siteSpec(getSite()));
  const slotSet=()=>forecast?.forecast_state==='available'?forecast.slots:[];
  const favourable=()=>continuousIntervals(slotSet().filter(slot=>slot.state==='favourable').map(bounds));
- const time=instant=>new Intl.DateTimeFormat(undefined,{timeZone:getSite()?.timezone||'UTC',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}).format(new Date(instant));
+ const time=instant=>siteClock(getSite()?.timezone||'UTC', {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'}).format(new Date(instant));
  const reasonText=slot=>slot.reasons.map(code=>labels[code]||code.replaceAll('_',' ')).join(' · ');
  const mode=()=>strict.checked?validLimits()&&forecast?.forecast_state==='available'?
    {revision:forecast.revision,limits:forecast.limits,intervals:favourable()}:

@@ -108,7 +108,7 @@ export function installTaskWorkspace(){
   beginWish.type='button';
   beginWish.onclick=()=>document.querySelector('[data-desk-tool="desk-wish"]')?.click();
   pageHeading.append(beginWish);
-  toolWindow('desk-target-inspector','Target inspector',node('div','desk-inspector-content'));
+  const visitInspector=toolWindow('desk-target-inspector','Target inspector',node('div','desk-inspector-content'));
   const scheduleDialog=toolWindow('desk-schedule-editor','Acquisition window editor',node('div','desk-schedule-content'));
   const scheduleButton=toolButton('Edit windows',scheduleDialog,tools,'↔');
   scheduleButton.onclick=()=>{
@@ -122,6 +122,19 @@ export function installTaskWorkspace(){
    else if(!timelineDialog.open)timelineDialog.showModal();
   }).observe(timeline,{attributes:true,attributeFilter:['hidden']});
   timelineDialog.addEventListener('close',()=>{timeline.hidden=true;});
+
+  function deferDismissal(covered,covering){
+   // One close request can dismiss a group of stacked dialogs. Disable native
+   // dismissal of the covered layer until the active dialog's close event.
+   covering.addEventListener('beforetoggle',event=>{
+    if(event.newState==='open'&&covered.open)covered.setAttribute('closedby','none');
+   });
+   covering.addEventListener('close',()=>{
+    if(!covering.open)covered.removeAttribute('closedby');
+   });
+  }
+  deferDismissal(visitInspector,timelineDialog);
+  deferDismissal(timelineDialog,$('sky-dome-dialog'));
 
   document.addEventListener('openseestar:imaging-mode',()=>{
    if(document.body.dataset.task==='plan'){

@@ -4,7 +4,7 @@ labels: [enhancement]
 body:
   - type: markdown
     attributes:
-      value: Ideas are welcome. A submission does not imply an implementation commitment or release date. The current feature lock prioritizes stabilization.
+      value: Ideas are welcome. A submission does not imply an implementation commitment or release date.
   - type: textarea
     id: need
     attributes:

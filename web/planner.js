@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 import {returnDestination} from '/observatory-preferences.js';
 import {guideState,guidePlan} from '/observatory-preferences.js';
 import {formatDuration, visitGoalSeconds, programmePlanItem, observingObjectives, appendVisit, splitVisit, splitVisitGoals, visitSettingsLabel, observeVisitHref, acceptedVisits} from '/planner-model.js';
@@ -10,7 +11,7 @@ import {installPlanNavigation} from '/plan-navigation.js';
 import {createVisibility} from '/planner-visibility.js';
 import {
   ASSIGNMENTS, STORAGE_KEY, WINDOW_KEY, SELECTION_KEY, withPlanWrite, createStore, exportJSON, importJSON,
-  mergeImport, newId, newPlanItem, saveWindowIntent, windowIntentKey, scheduleContext, validateLibraryManifest, validateSite, appendTarget, acquisitionTargetId, planWithAcquisitionTargets, missingPreviousCentre, MISSING_PREVIOUS_CENTRE,
+  configuredPlanningSite, planningSiteSelection, planningSiteIdentity, planningSiteLabel, mergeImport, newId, newPlanItem, saveWindowIntent, windowIntentKey, scheduleContext, validateLibraryManifest, validateSite, appendTarget, acquisitionTargetId, planWithAcquisitionTargets, missingPreviousCentre, MISSING_PREVIOUS_CENTRE,
 } from '/planner-model.js';
 
 import {getProject,projectWrite,reviewProjectVisits} from '/photographic-projects.js';
@@ -28,10 +29,34 @@ let catalogue = [], store, state, pendingImport = null, editingSiteId = null, sh
 let importGeneration = 0, searchGeneration = 0, page = 0, total = 0;
 let configuredSite=null,discovery=null,personalTools=null;
 let virtualSites=null, virtualSite=null, virtualClock=null;
-function planningSite(){
-  if(virtualSite)return {...virtualSites[virtualSite],id:'holodeck-'+virtualSite,simulation_site:virtualSite,simulated_at:virtualClock};
-  return state.sites.find(site=>site.id===activePlan()?.site_id)??configuredSite;
+function selectedPlanningSite(){
+  const virtual=virtualSite?{...virtualSites[virtualSite],id:'holodeck-'+virtualSite,simulation_site:virtualSite,simulated_at:virtualClock}:null;
+  return planningSiteSelection(activePlan(),state.sites,configuredSite,virtual);
 }
+const planningSite=()=>selectedPlanningSite().site;
+const planningIdentity=()=>[selectedPlanningSite().source,planningSiteIdentity(planningSite())];
+
+let siteRead=Promise.resolve();
+function refreshConfiguredSite() {
+  const next=siteRead.then(async()=>{
+    const prior=JSON.stringify(configuredSite);
+    try{
+      const response=await fetch('/api/settings/v1',{cache:'no-store',signal:AbortSignal.timeout(5000)});
+      if(!response.ok)throw Error('Configured site unavailable.');
+      configuredSite=configuredPlanningSite((await response.json()).config);
+    }catch{configuredSite=null;}
+    if(JSON.stringify(configuredSite)!==prior&&visibility)render();
+    $('configured-site-state').textContent=configuredSite?
+      planningSiteLabel(configuredSite,'configured')+'. Used when the plan has no saved alternative.':
+      'Configured site unavailable. Select a saved alternative or check Settings.';
+  });
+  siteRead=next.catch(()=>{});
+  return next;
+}
+function checkPlanningSite(){
+  return selectedPlanningSite().source==='configured'?refreshConfiguredSite():Promise.resolve();
+}
+
 function updatePlanningMode(context, redraw=true){
   if(!context)return;
   const prior=virtualSite;
@@ -309,10 +334,22 @@ function renderItems(plan) {
         editStructure(p=>{p.items=p.items.filter(i=>i.id!==item.id);},'Visit removed and plan saved.');
       },locked);
       remove.id = `remove-${item.id}`;
-      const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>{inspector.close();visibility.openTimeline(objectCache.get(acquisitionTargetId(item)),visitGoalSeconds(item)/60,()=>{
-          const visit=activePlan()?.items.find(i=>i.id===item.id);
-          return visit?visitGoalSeconds(visit)/60:null;
-        });},!objectCache.has(acquisitionTargetId(item)));timeline.dataset.timelineTarget=target.id;const observe=el('a','Observe visit in Holodeck','button');
+      const capture=el('a','Configure Capture','button');capture.href=captureHref(plan,item);capture.dataset.guideId='plan.capture';capture.dataset.guideEntry=item.id;capture.setAttribute('aria-label',`Configure Capture for ${target.name}`);const timeline=button('Night timeline',()=>{
+          const currentVisit=()=>activePlan()?.id===plan.id?activePlan().items.find(i=>i.id===item.id):null;
+          const getTarget=()=>{const visit=currentVisit();return visit?objectCache.get(acquisitionTargetId(visit)):null;};
+          const field=getTarget();
+          if(!field)return;
+          visibility.openTimeline(field,visitGoalSeconds(item)/60,()=>{
+            const visit=currentVisit();return visit?visitGoalSeconds(visit)/60:null;
+          },null,{id:item.id,label:`Visit ${number+1} · ${composition}`,getTarget,
+            onReturn:()=>{
+              if(inspector.open&&inspector.dataset.entryId===item.id&&currentVisit()){
+                inspector.querySelector('[data-visit-timeline]')?.focus({preventScroll:true});
+              }
+            }});
+        },!objectCache.has(acquisitionTargetId(item)));
+      timeline.dataset.visitTimeline='';
+      const observe=el('a','Observe visit in Holodeck','button');
       observe.href=observeVisitHref(plan,item);
       controls.append(timeline,capture);
       if(virtualSite&&!historicalMissing)controls.append(observe);
@@ -452,11 +489,12 @@ function renderItems(plan) {
     };
     if(inspector?.open&&inspector.dataset.entryId===item.id&&!inspector.querySelector('.visit-split:not([hidden])'))showInspector();
     const choice=button(visits.length===1?'Edit visit':`Visit ${number+1}`,()=>{visibility?.focusTarget(item.id);showInspector();});
+    choice.dataset.openVisit=item.id;
     choice.dataset.guideId='plan.inspect';choice.dataset.guideEntry=item.id;
     choice.setAttribute('aria-label',`Inspect ${target.name}, visit ${number+1}`);
     const visitRow=el('li',undefined,'objective-visit');visitRow.dataset.visitId=item.id;
     const savedWindow=plan.schedule?.blocks.find(block=>block.entry_id===item.id);
-    const local=new Intl.DateTimeFormat('en',{timeZone:plan.schedule?.context.site?.timezone||'UTC',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const local=siteClock(plan.schedule?.context.site?.timezone||'UTC', {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
     const allocation=el('span',savedWindow?`${local.format(Date.parse(savedWindow.start_utc))}–${local.format(Date.parse(savedWindow.end_utc))} · Allocated`:'Unscheduled','card-allocation');
     allocation.dataset.cardAllocation=item.id;
     const allocate=button('Allocate',()=>visibility.selectEntry(item.id));
@@ -546,7 +584,7 @@ function render() {
   if (!plan) $('plan-select').append(option('', 'Create a plan to begin'));
   $('plan-select').value = plan?.id ?? '';
   $('plan-name').value = plan?.name ?? '';
-  $('site-select').replaceChildren(option('', configuredSite ? `Configured default: ${configuredSite.name} · ${configuredSite.timezone}` : 'No observing site selected'), ...state.sites.map(s => option(s.id, s.name)));
+  $('site-select').replaceChildren(option('', configuredSite ? planningSiteLabel(configuredSite,'configured') : 'Configured default unavailable'), ...state.sites.map(s => option(s.id, planningSiteLabel(s,'alternative'))));
   $('site-select').value = plan?.site_id ?? '';
   if (shownSiteId !== (plan?.site_id ?? null)) { siteFields(state.sites.find(s => s.id === plan?.site_id)); shownSiteId = plan?.site_id ?? null; }
   renderCatalogue(); renderItems(plan);visibility?.controls();
@@ -598,18 +636,17 @@ async function start() {
       state.plans.push(plan); state.selected_plan_id = plan.id;
       try { state = await withPlanWrite(()=>store.save(state)); } catch { store=createStore(storage,catalogue);state=store.state; }
     }
-    try {
-      const response=await fetch('/api/settings/v1',{signal:AbortSignal.timeout(5000)});if(!response.ok)throw new Error('Settings unavailable');
-      const settings=await response.json();configuredSite=settings.config?.sites.find(s=>s.id===settings.config.active_site_id)??null;
-      $('configured-site-state').textContent=configuredSite?`Service default: ${configuredSite.name} · ${configuredSite.timezone} · ${configuredSite.elevation_m} m. Used when this plan has no browser-local site. Copy explicitly to retain a plan association.`:'No service default. Select/create a browser-local site, or open Settings. Existing sites are preserved.';
-      $('copy-configured-site').disabled=!configuredSite||!store.writable;
-      $('copy-configured-site').addEventListener('click',()=>act(s=>{
-        const site=structuredClone(configuredSite);const collision=s.sites.find(old=>old.id===site.id);
+    await refreshConfiguredSite();
+    $('copy-configured-site').addEventListener('click',()=>guardPlan(async()=>{
+      await refreshConfiguredSite();
+      if(!configuredSite){message('Configured site unavailable. Check Settings.',true);return;}
+      return act(s=>{
+        const site=structuredClone(configuredSite), collision=s.sites.find(old=>old.id===site.id);
         if(collision&&!['name','latitude','longitude','timezone','elevation_m'].every(k=>collision[k]===site[k]))site.id=newId();
         if(!s.sites.some(old=>old.id===site.id))s.sites.push(site);
         s.plans.find(p=>p.id===s.selected_plan_id).site_id=site.id;
-      },'Configured site copied/selected explicitly; existing browser sites retained.'));
-    }catch{$('configured-site-state').textContent='Service settings unavailable; browser-local sites remain usable.';}
+      },'Configured site copied as a saved alternative. Existing browser sites retained.');
+    }));
     const initialQuery=new URLSearchParams(location.search).get('q');if(initialQuery&&initialQuery.length<=100)$('target-search').value=initialQuery;
     const resetSearch = () => { page = 0; renderCatalogue(); };
     $('target-search').placeholder='Search a name or designation · Teddy Bear, M31, Sh2-157';
@@ -768,7 +805,7 @@ async function start() {
         externalPending:externalPending||!store.writable||storage.getItem(STORAGE_KEY)!==(store.original()??null)}),
       getPageState:()=>document.body.dataset.task==='plan'?
         (activePlan()?.items.some(i=>missingPreviousCentre(catalogue,i))?'historical-unavailable':
-          activePlan()?.items.every(i=>objectCache.has(acquisitionTargetId(i)))?'ready':'loading'):catalogueStatus,getSite:planningSite, getPlanId: () => activePlan()?.id,getPlan:()=>planWithAcquisitionTargets(activePlan()),getTarget:id=>objectCache.get(id),saveSchedule:(schedule,order,planId,check,verify)=>act(s=>{
+          activePlan()?.items.every(i=>objectCache.has(acquisitionTargetId(i)))?'ready':'loading'):catalogueStatus,getSite:planningSite, getSiteIdentity:planningIdentity, refreshSite:checkPlanningSite, getPlanId: () => activePlan()?.id,getPlan:()=>planWithAcquisitionTargets(activePlan()),getTarget:id=>objectCache.get(id),saveSchedule:(schedule,order,planId,check,verify)=>act(s=>{
         const p=s.plans.find(p=>p.id===planId);
         if(!p||s.selected_plan_id!==planId)throw new Error('The selected plan changed. Review the draft and save again.');
         check?.();
@@ -812,6 +849,16 @@ async function start() {
     document.addEventListener('asterielle:operating-context',updatePopout);
     document.addEventListener('asterielle:operating-context',event=>updatePlanningMode(event.detail));
     visibility.init();
+    let refreshingSite=false;
+    async function refreshWhileVisible(){
+      if(document.hidden||refreshingSite||virtualSite)return;
+      refreshingSite=true;
+      try{await refreshConfiguredSite();}finally{refreshingSite=false;}
+    }
+    window.addEventListener('focus',refreshWhileVisible);
+    window.addEventListener('pageshow',refreshWhileVisible);
+    document.addEventListener('visibilitychange',refreshWhileVisible);
+    setInterval(refreshWhileVisible,5000);
     const origin=new URLSearchParams(location.search);const selected=state.plans.find(p=>p.id===origin.get('plan'));
     if(selected&&selected.id!==state.selected_plan_id)await act(s=>{s.selected_plan_id=selected.id;});
     render(); $('planner').hidden = false;
@@ -854,11 +901,27 @@ async function start() {
         },
       });
     }
+    let outlookError='';
     const project=origin.get('project');
     if(project){
-      const url=new URL(location.href);url.searchParams.delete('project');url.hash='plan';
-      history.replaceState(null,'',url);
-      openProjectReview(project);
+      function clearReviewLocation(){
+        const url=new URL(location.href);url.searchParams.delete('project');url.searchParams.delete('outlook');url.hash='plan';
+        history.replaceState(null,'',url);
+      }
+      if(origin.get('outlook')==='1'){
+        try{
+          if(!selected||activePlan()?.id!==selected.id)throw Error('Select the originating Outlook plan before reviewing this visit.');
+          const {outlookReview}=await import('/project-outlook.js');
+          const review=await outlookReview({id:selected.id,project,selection:()=>{
+            if(activePlan()?.id!==selected.id||externalPending||storage.getItem(STORAGE_KEY)!==store.original())return null;
+            return selectedPlanningSite();
+          },refreshSite:checkPlanningSite,visibility:visibility.wishInputs,surveyRevision:visibility.surveyRevision,
+          getProject:()=>getProject({id:project})});
+          const finish=()=>{review.finish();clearReviewLocation();};
+          openProjectReview(project,{...review,finish});
+        }catch(error){outlookError=error.message;}
+      }else{clearReviewLocation();openProjectReview(project);}
+
     }
 
     const wishContext=()=>({...visibility.wishInputs(),site:planningSite(),
@@ -1011,6 +1074,7 @@ async function start() {
     });
     document.addEventListener('asterielle:visibility-status',()=>atlas?.updateOpportunity());
     if (!store.writable) message(store.problem, true);
+    else if(outlookError)message(outlookError,true);
     else message('Saved locally · offline catalogue · plan intent only. No telescope connection.', false, {atlasFeedback:false});
   } catch (error) { message(`Planner unavailable: ${error.message}. Existing saved data has not been replaced.`, true); }
 }

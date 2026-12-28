@@ -31,12 +31,15 @@ data/holodeck/*
 data/library-manifest.json
 data/catalogue-provenance.json
 data/astronomy/manifest.json
+data/observing-tzdata.zip
 data/licenses/**
 data/sources/manifest.json
 data/sources/astronexus-LICENSE.html
 data/sources/astronexus-README.md
 data/sources/openngc-.reuse-dep5.gz
 README.md
+CONTRIBUTING.md
+docs/roadmap.md
 docs/branding.md
 docs/alpha-1.2.md
 docs/catalogue.md

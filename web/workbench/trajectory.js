@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 import {trajectoryPlot, observingMarker, sampleAltitude, planTargetStyles} from '/celestial-trajectory.js';
 import {altitudeShape as shape} from '/night-timeline.js';
 import {formatDuration,visitGoalSeconds,acquisitionTargetId,observingDesignation,observingObjectives,acceptedVisits} from '/planner-model.js';
@@ -41,7 +42,7 @@ export function createTrajectoryWidget(root, request) {
     const next=JSON.stringify([site,start,end,ids]);
     state.textContent=active?`${active.stage} · ${active.target.name} · ${sim?'Holodeck':'Observatory'}`:'No verified active target';
     if(site&&Number.isFinite(now)){
-      const clock=new Intl.DateTimeFormat('en',{timeZone:site.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'shortOffset'});
+      const clock=siteClock(site.timezone, {hour:'2-digit',minute:'2-digit',hourCycle:'h23',timeZoneName:'shortOffset'});
       state.textContent+=` · Now ${clock.format(now)}`;
     }
     const counts=active?.stage==='Tracking confirmed'?snapshot.stats:null;
@@ -233,7 +234,7 @@ export function createTonightPlan(root, request, pictures, catalogueNames) {
       return group?.visits.length>1?title+' · Visit '+(group.visits.indexOf(item)+1):title;
     };
     if(activeId)names.set(activeId,session.target.name||observingDesignation(session.target));
-    const time=site?new Intl.DateTimeFormat('en',{timeZone:site.timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):null;
+    const time=site?siteClock(site.timezone, {hour:'2-digit',minute:'2-digit',hourCycle:'h23'}):null;
     set(next,upcoming?'Next scheduled · '+name(upcoming.item)+' · '+time.format(upcoming.start):
       blocks.length?(Number.isFinite(clock)?'No upcoming scheduled window':'Schedule clock unavailable for this site'):'No saved acquisition windows');
 
@@ -307,8 +308,7 @@ export function createTonightPlan(root, request, pictures, catalogueNames) {
     }
     if(clock>=start&&clock<=end){
       const x=chart.x(clock);
-      const plottedTime=new Intl.DateTimeFormat('en',{
-        timeZone:site.timezone,hour:'2-digit',minute:'2-digit',second:'2-digit',
+      const plottedTime=siteClock(site.timezone, {hour:'2-digit',minute:'2-digit',second:'2-digit',
         hourCycle:'h23',timeZoneName:'short',
       }).format(clock);
       const now=shape('g');

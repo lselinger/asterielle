@@ -11,7 +11,10 @@ from unittest.mock import patch
 from uuid import uuid4
 
 from asterielle.compositions import Compositions, Conflict, as_target
+from asterielle.outlook_review import OutlookChanged
 from asterielle.projects import Projects
+from asterielle.settings import SettingsStore
+from asterielle.survey_store import SurveyStore
 from asterielle import visit_revisions
 
 
@@ -58,6 +61,67 @@ class ProjectTests(TestCase):
     def confirm(self, batch, detail):
         return self.write('confirm',dict(batch=batch['batch'],plan=self.plan,visits=batch['visits'],
                             version=detail['version'],generation=detail['generation']))
+
+    def outlook_handoff(self, source='configured'):
+        detail = self.detail(self.create(mode='physical'))
+        settings = SettingsStore(self.root)
+        site = dict(id=str(uuid4()), name='Bench', latitude=50.45, longitude=-104.62,
+                    elevation_m=500, timezone='America/Regina')
+        settings.save(dict(settings.read()[0], sites=[site], active_site_id=site['id']))
+        context = dict(site=[source, [site['id'], 50.45, -104.62, 500, 'America/Regina', None]],
+                       window=['2027-01-15', '20:00', '04:00', True, None, None],
+                       constraints=dict(minimum_altitude=30, sectors=['N', 'NE']), survey_revision=0)
+        revision = dict(version=detail['version'], generation=detail['generation'])
+        prepared = self.projects.mutate('prepare', uuid4().hex, dict(
+            project=detail['id'], mode='physical', plan=self.plan, **revision,
+            rows=[dict(goal=detail['goals'][0]['id'], minutes=1, excess=False)],
+            outlook=context), settings=settings)
+        confirm = dict(batch=prepared['batch'], plan=self.plan, visits=prepared['visits'], **revision)
+        return settings, site, detail, context, confirm
+
+    def test_outlook_binding_pins_pending_actions_and_preserves_receipts(self):
+        settings, site, detail, reviewed, confirm = self.outlook_handoff()
+        project = detail['id']
+        self.assertTrue(self.projects.handoff(project, self.plan)[0]['outlook'])
+        resume = {key: item for key, item in confirm.items() if key != 'visits'}
+        resume.update(mode=detail['mode'], excess=False)
+        later = {**reviewed, 'window': ['2027-01-16', *reviewed['window'][1:]]}
+        for action, body in (('confirm', confirm), ('resume', resume)):
+            with self.subTest(action=action):
+                for supplied in ({}, {'outlook': later}):
+                    with self.assertRaises(OutlookChanged):
+                        self.projects.mutate(action, uuid4().hex, body | supplied, settings=settings)
+
+        def place(record):
+            settings.save(dict(settings.read()[0], sites=[record]))
+
+        moved = dict(site, latitude=54.70, longitude=-107.1)
+        place(moved)
+        key = uuid4().hex
+        for action, args in (('resume', resume), ('confirm', confirm)):
+            with self.assertRaises(OutlookChanged):
+                self.projects.mutate(action, key, dict(args, outlook=reviewed), settings=settings)
+        self.assertEqual(self.projects.handoff(project, self.plan)[0]['visits'], confirm['visits'])
+        place(dict(site, name='Updated label'))
+        receipt = self.projects.mutate('confirm', key, dict(confirm, outlook=reviewed), settings=settings)
+        place(moved)
+        self.assertEqual(receipt, self.projects.mutate('confirm', key, dict(confirm, outlook=reviewed),
+                                                       settings=settings))
+        self.assertEqual(self.projects.handoff(project, self.plan), [])
+        self.assertEqual(self.detail(project)['goals'], detail['goals'])
+
+    def test_outlook_alternative_survives_configured_site_change(self):
+        settings, site, detail, reviewed, confirm = self.outlook_handoff('alternative')
+        settings.save(dict(settings.read()[0], sites=[dict(site, latitude=54.70, longitude=-107.1)]))
+        self.projects.mutate('confirm', uuid4().hex, dict(confirm, outlook=reviewed), settings=settings)
+        self.assertEqual(self.projects.handoff(detail['id'], self.plan), [])
+
+    def test_outlook_survey_change_retires_old_pending_review(self):
+        settings, _, detail, reviewed, confirm = self.outlook_handoff()
+        SurveyStore(self.root).save(dict(revision=0, entries={}))
+        with self.assertRaises(OutlookChanged):
+            self.projects.mutate('confirm', uuid4().hex, dict(confirm, outlook=reviewed), settings=settings)
+        self.assertEqual(self.projects.handoff(detail['id'], self.plan)[0]['visits'], confirm['visits'])
 
     def pin(self, visit):
         [field] = self.compositions.fields([visit['target_id']])

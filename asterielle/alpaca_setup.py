@@ -169,7 +169,7 @@ class AlpacaSetup:
         with self.lock:
             previous = deepcopy(self.telemetry.get(key))
         try:
-            result = collect(record, client_factory=self.client_factory, previous=previous,
+            result = collect(record, service=self.service, client_factory=self.client_factory, previous=previous,
                              cancel=cancel, deadline=time.monotonic() + 45,
                              progress=lambda stage, requests: self._publish(job_id, stage=stage, requests=requests))
             error = result['outcome'] if result['outcome'] not in ('complete', 'no_interfaces') else None

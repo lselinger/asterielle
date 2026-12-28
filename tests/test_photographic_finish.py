@@ -101,6 +101,31 @@ class FinishTests(TestCase):
     def request(self,action='preview',settings=None,revision=None):
         return Handler(self.root,dict(session=SESSION,action=action,settings=settings or {},revision=revision))
 
+    def test_legacy_unsigned_coverage_preserves_support_and_count_checks(self):
+        with fits.open(self.fits_path, do_not_scale_image_data=True) as hdus:
+            expected = finish.Raster(hdus)
+        self.coverage = self.coverage.astype(np.uint16)
+        self.write_fits()
+        with fits.open(self.fits_path, do_not_scale_image_data=True) as hdus:
+            self.assertEqual(hdus['COVERAGE'].header['BZERO'], 32768)
+            actual = finish.Raster(hdus)
+            self.assertEqual(expected.cropped, actual.cropped)
+            self.assertTrue(np.array_equal(expected.valid, actual.valid))
+            for field, value in [('BZERO', 1), ('BSCALE', 2), ('BLANK', 0)]:
+                with self.subTest(field=field):
+                    header = hdus['COVERAGE'].header
+                    header[field] = value
+                    with self.assertRaisesRegex(ValueError, 'unsupported'):
+                        finish.Raster(hdus)
+                    del header[field]
+                    header['BZERO'] = 32768
+                    header['BSCALE'] = 1
+        self.coverage[10, 10] = 65535
+        self.write_fits()
+        with fits.open(self.fits_path, do_not_scale_image_data=True) as hdus:
+            with self.assertRaisesRegex(ValueError, 'invalid counts'):
+                finish.Raster(hdus)
+
     def test_round_trip_preview_export_reset_and_provenance(self):
         before=hashlib.sha256(self.fits_path.read_bytes()).hexdigest()
         first=self.request()

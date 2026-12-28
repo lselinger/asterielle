@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 import {altitudeShape as shape, altitudeX, altitudeSolarBands} from '/night-timeline.js';
 import {scheduleIntervals} from '/planner-model.js';
 
@@ -57,7 +58,7 @@ export function trajectoryPlot({start, end, timezone, solar, minimum, title, tic
     text(altitude+'°',{x:48,y:y(altitude)+4,'text-anchor':'end'});
   }
   if (Number.isFinite(minimum)) svg.append(shape('line',{x1:58,x2:878,y1:y(minimum),y2:y(minimum),class:'nt-limit'}));
-  const format = new Intl.DateTimeFormat('en',{timeZone:timezone,hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+  const format = siteClock(timezone, {hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
   for (let i=0; i<=ticks; i++) {
     const time=start+(end-start)*i/ticks;
     svg.append(shape('line',{x1:x(time),x2:x(time),y1:28,y2:240,class:'nt-grid'}));

@@ -14,7 +14,7 @@ from uuid import uuid4
 from .compositions import Compositions, Conflict, FIELD, encoded
 from .evidence_revision import EvidenceRevision
 from .personal_targets import text
-from . import visit_revisions
+from . import visit_revisions, outlook_review
 
 LOG = logging.getLogger(__name__)
 FILTERS = {'lp', 'ircut'}
@@ -47,6 +47,8 @@ SCHEMA = (
         version INTEGER NOT NULL, generation INTEGER NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0)""",
     """CREATE TABLE IF NOT EXISTS project_handoff_reviews (
         batch TEXT PRIMARY KEY, nominal TEXT NOT NULL)""",
+    """CREATE TABLE IF NOT EXISTS project_outlook_reviews (
+        batch TEXT PRIMARY KEY, review TEXT NOT NULL)""",
     """CREATE TABLE IF NOT EXISTS project_links (
         plan TEXT NOT NULL, entry TEXT NOT NULL, revision TEXT NOT NULL, batch TEXT NOT NULL,
         document TEXT NOT NULL, PRIMARY KEY(plan, entry, revision))""",
@@ -446,9 +448,14 @@ class Projects:
                for goal, seconds in reviewed.items()):
             raise Conflict(NOMINAL_CHANGED)
 
-    def mutate(self, action, request_id, value):
+    def mutate(self, action, request_id, value, *, settings=None):
         uuid(request_id)
         signature = digest([action, value])
+        review = None
+        if 'outlook' in value:
+            require(action in ('prepare', 'resume', 'confirm') and settings is not None)
+            review = outlook_review.validate_review(value['outlook'])
+            value = {key: item for key, item in value.items() if key != 'outlook'}
         # Geometry reads use their own snapshot. Composition rows are immutable.
         record = self.root(value.get('field')) if action in ('create','adopt') else None
         split = None
@@ -457,7 +464,9 @@ class Projects:
             anchor = visit_revisions.visit_key(value['plan'],value['entry'],value['revision'])
             split = visit_revisions.split_history(self.virtual_root,anchor[0]),anchor
         checked = self.refresh_nominal_handoff(action, request_id, value, signature)
-        with self.db(True) as db:
+        # Settings and survey writes use the same directory lock. Hold it
+        # until the project transaction commits, after nominal preflight.
+        with (settings.writer() if review is not None else nullcontext()), self.db(True) as db:
             old = db.execute('SELECT digest,receipt FROM project_requests WHERE key=?', (request_id,)).fetchone()
             if old:
                 if old['digest'] != signature:
@@ -466,10 +475,24 @@ class Projects:
                 self.check_nominal_handoff(db, action, request_id, value, checked)
             if old:
                 return json.loads(old['receipt'])
+            pending = True
+            if action in ('resume', 'confirm'):
+                binding = db.execute(
+                    'SELECT r.review,b.confirmed FROM project_outlook_reviews r '
+                    'JOIN project_batches b ON b.id=r.batch WHERE b.id=? AND b.plan=?',
+                    (uuid(value['batch']), identifier(value['plan']))).fetchone()
+                if binding is not None:
+                    if json.loads(binding['review']) != review:
+                        raise outlook_review.OutlookChanged()
+                    pending = not binding['confirmed']
+            if review is not None and pending:
+                outlook_review.check_current(settings, review)
             if action in ('create','edit','adopt','archive'):
                 result = self.create_or_edit(db, action, value, record)
             elif action == 'prepare':
                 result = self.prepare(db, request_id, value)
+                if review is not None:
+                    db.execute('INSERT INTO project_outlook_reviews VALUES (?,?)', (result['batch'], encoded(review)))
             elif action == 'bind-programme':
                 result = self.bind_programme(db, value)
             elif action == 'resume':
@@ -628,9 +651,14 @@ class Projects:
         """Recover unconfirmed writes even if this browser lost its request state."""
         with self.db() as db:
             self.project(db, uuid(key))
-            return [dict(batch=r[0], visits=self.batch_visits(db,r[0])) for r in db.execute(
+            pending = [dict(batch=r[0], visits=self.batch_visits(db, r[0])) for r in db.execute(
                 'SELECT id FROM project_batches WHERE project=? AND plan=? AND confirmed=0 ORDER BY rowid DESC LIMIT 20',
-                (key,identifier(plan)))]
+                (key, identifier(plan)))]
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='project_outlook_reviews'").fetchone():
+                for batch in pending:
+                    if db.execute('SELECT 1 FROM project_outlook_reviews WHERE batch=?', (batch['batch'],)).fetchone():
+                        batch['outlook'] = True
+            return pending
 
     def binding(self, db, key, allow_pending=False):
         row = db.execute("""SELECT b.project,b.version,b.confirmed,l.document,p.mode,p.name

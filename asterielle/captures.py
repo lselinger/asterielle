@@ -24,7 +24,7 @@ MAX_ENTRIES=4096
 DETAIL_FIELDS={'source','model','requested_exposure_seconds','actual_exposure_seconds','gain',
                'captured_at','received_at','command_sent_at','bayer_pattern','bayer_offset_x','bayer_offset_y','bayer_source',
                'imaging_mode','sequence_id','sequence_index','sequence_count','target','filter_name',
-               'offset','readout_mode','bin_x','bin_y','start_x','start_y','driver_version','survey'}
+               'offset','readout_mode','bin_x','bin_y','start_x','start_y','driver_version','survey','attribution'}
 
 class CaptureError(ValueError):pass
 
@@ -32,6 +32,8 @@ def details(value):
     if type(value) is not dict or set(value)-DETAIL_FIELDS:raise CaptureError('Capture metadata has an unsupported schema')
     out=dict(value)
     if out.get('source','unknown') not in ('unknown','native_alpaca','synthetic_fixture'):raise CaptureError('Capture source is invalid')
+    if 'attribution' in out and out['attribution'] != 'unverified':
+        raise CaptureError('Unknown exposure attribution state')
     if out.get('filter_name') is not None:
         name=out['filter_name']
         if type(name) is not str or not 0<len(name)<=32 or not name.isascii() or not name.isprintable():
@@ -135,6 +137,8 @@ class CaptureStore:
             meta=details({k:v for k,v in extra.items() if k not in ('schema_version','source_sha256')})
         except FileNotFoundError:pass
         except (CaptureError,OSError):meta={};warning='Enriched metadata is damaged or mismatched; original data is preserved'
+        if meta.get('attribution') == 'unverified':
+            warning = 'Raster retained. Exposure identity and equipment readiness were unverified.'
         meta=dict(meta,camera=value['camera'])
         saved=os.stat(identifier+'.json',dir_fd=fd,follow_symlinks=False).st_mtime
         return value,meta,warning,datetime.fromtimestamp(saved,timezone.utc).isoformat()

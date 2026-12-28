@@ -8,3 +8,11 @@
 
 .nt-chart-wrap{overflow-x:auto;overscroll-behavior-x:contain}.nt-stale .nt-chart{opacity:.35}.nt-chart :focus-visible{outline:none;stroke:var(--focus);stroke-width:3;fill-opacity:.4}
 @media(max-width:600px){.night-instrument{scroll-margin-top:150px}.nt-chart{min-width:720px;min-height:230px;touch-action:none}.nt-chart-wrap{margin-inline:-4px}.nt-chart text{font-size:16px}}
+
+.nt-interval{stroke-width:5;pointer-events:none}
+.nt-interval-usable{stroke:var(--good)}
+.nt-interval-obstructed{stroke:var(--warn);stroke-dasharray:8 3}
+.nt-interval-unknown{stroke:var(--muted);stroke-dasharray:2 4}
+.nt-interval-outside{stroke:var(--border)}
+.nt-cursor{stroke:var(--focus);stroke-width:1;stroke-dasharray:3 3}
+.nt-stale .nt-interval,.nt-stale .nt-cursor{visibility:hidden}

@@ -4,7 +4,9 @@
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
 from pathlib import Path
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfoNotFoundError
+
+from .observing_time import site_zone
 import hashlib
 import importlib.metadata
 import json
@@ -81,7 +83,7 @@ def site_inputs(site):
     lon = number(site['longitude'], -180, 180, 'Longitude')
     if not isinstance(site['timezone'], str) or len(site['timezone']) > 80:
         raise ValueError('Invalid IANA timezone')
-    try: zone = ZoneInfo(site['timezone'])
+    try: zone = site_zone(site['timezone'])
     except (ValueError, ZoneInfoNotFoundError): raise ValueError('Unknown IANA timezone') from None
     return lat, lon, zone
 
@@ -296,7 +298,7 @@ def _cached_target_geometry(sky_key, ra, dec, frame, minimum, sectors, zone_key,
     lat, lon, start, duration, elevation = sky_key
     track = Track(dict(ra_hours=ra, dec_degrees=dec, frame=frame),
                   lat, lon, start, duration, minimum, sectors, elevation)
-    zone = ZoneInfo(zone_key)
+    zone = site_zone(zone_key)
     site, horizon = json.loads(site_json), json.loads(horizon_json)
     simulated = isinstance(horizon, dict) and set(horizon) == {'simulation_site'}
     lunar, darkness = _night_conditions(*sky_key)

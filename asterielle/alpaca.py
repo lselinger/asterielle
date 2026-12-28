@@ -19,7 +19,7 @@ from threading import RLock
 import time
 from urllib.parse import urlencode, parse_qsl
 
-from .alpaca_schedule import RequestCancelled, device_queue, request_priority
+from .alpaca_schedule import RequestCancelled, RequestNotDispatched, device_queue, request_priority
 from .pulse_wire import measured_exchange
 from .wire_json import _check_depth, _integer, _float, _object, _reject_constant
 
@@ -220,14 +220,29 @@ class _DeadlineReader(io.RawIOBase):
         return count
 
 
+@dataclass
+class ExchangeProgress:
+    """Transport milestones. A failed send may have written a partial request."""
+    queued: bool = False
+    admitted: bool = False
+    write_started: bool = False
+    transmitted: bool = False
+    response_started: bool = False
+    completed: bool = False
+
+
 class _DeadlineSocket:
     def __init__(self, transport, raw, deadline, before_send=None):
         self.transport, self.raw, self.deadline = transport, raw, deadline
         self.before_send = before_send
+        self.authority = None
 
     def prepare_write(self):
         self.transport.check_cancel()
-        remaining = self.deadline - self.transport.now()
+        deadline = self.deadline
+        if self.authority is not None:
+            deadline = min(deadline, self.authority())
+        remaining = deadline - self.transport.now()
         if remaining <= 0:
             raise TimeoutError()
         self.raw.settimeout(remaining)
@@ -239,10 +254,8 @@ class _DeadlineSocket:
         else:
             admit, self.before_send = self.before_send, None
             admit(self.prepare_write)
+        self.transport.progress.write_started = True
         self.raw.sendall(data)
-        self.transport.check_cancel()
-        if self.transport.now() >= self.deadline:
-            raise TimeoutError()
 
     def makefile(self, mode):
         if mode != 'rb':
@@ -259,10 +272,12 @@ class _DeadlineSocket:
 class HTTPTransport:
     """Fresh local HTTP connection per GET; total headers+body <=64KiB, <=5s."""
     fixture_only = False
+    retain_completed_response = False
 
     def __init__(self, *, clock=time.monotonic):
         self.clock, self.received = clock, 0
         self._last = None
+        self.progress = ExchangeProgress()
         self.closed = None
         self._wire_limit = MAX_RESPONSE_BYTES
         self._cancel = None
@@ -299,22 +314,51 @@ class HTTPTransport:
                 raise ValueError('Only fixed transaction and bounded read indices allowed')
         return self._exchange(endpoint, 'GET', path, timeout)
 
-    def _exchange(self, endpoint, method, path, timeout, body=None, *, before_send=None, cancel=None, write_guard=None):
+    def dispatch(self, operation, args, write_guard, cancel, *, before_send=None):
+        """Use the wire guard on native transport and the same admission in peers."""
+        if self.fixture_only:
+            with write_guard():
+                if before_send is not None:
+                    before_send(lambda: None)
+                return operation(*args)
+        return operation(*args, write_guard=write_guard, before_send=before_send, cancel=cancel)
+
+    def _exchange(self, endpoint, method, path, timeout, body=None, *, before_send=None, cancel=None, write_guard=None, before_connect=None):
         """Shared bounded HTTP framing; callers own their exact command allowlists."""
         return self._request(endpoint, method, path, timeout, body,
                              accept='application/json', consume=self._json_response,
-                             before_send=before_send, cancel=cancel, write_guard=write_guard)
+                             before_send=before_send, cancel=cancel, write_guard=write_guard,
+                             before_connect=before_connect)
 
-    def _request(self, endpoint, method, path, timeout, body, *, accept, consume, cancel=None, before_send=None, write_guard=None):
-        if type(timeout) not in (int, float) or not isfinite(timeout) or not 0 < timeout <= 5:
-            raise ValueError('Timeout must be <=5 seconds')
+    def _timeout_limit(self, method, path):
+        return 5
+
+    def _request(self, endpoint, method, path, timeout, body, *, accept, consume, cancel=None, before_send=None, write_guard=None, before_connect=None):
+        limit = self._timeout_limit(method, path)
+        if type(timeout) not in (int, float) or not isfinite(timeout) or not 0 < timeout <= limit:
+            raise ValueError(f'Timeout must be <={limit} seconds')
+        self.progress = ExchangeProgress()
         self.received = 0
         self.closed = True
         if path.startswith('/api/v1/'):
             stop, can_start = request_priority(method, path, body)
             queue = device_queue(endpoint)
+            self.progress.queued = True
             try:
                 with queue.slot(stop=stop, can_start=can_start, timeout=timeout, cancel=cancel) as remaining:
+                    if before_connect is not None:
+                        deadline = self.now() + remaining
+
+                        def time_left():
+                            if cancel is not None and cancel.is_set():
+                                raise RequestCancelled()
+                            remaining = deadline - self.now()
+                            if remaining <= 0:
+                                raise RequestNotDispatched('device_preflight_timeout')
+                            return remaining
+
+                        before_connect(time_left)
+                        remaining = time_left()
                     return self._request_wire(endpoint, method, path, remaining, body, accept, consume, cancel, before_send, write_guard)
             except RequestCancelled:
                 raise AlpacaError('cancelled') from None
@@ -325,6 +369,7 @@ class HTTPTransport:
 
     @measured_exchange('Alpaca HTTP')
     def _request_wire(self, endpoint, method, path, timeout, body, accept, consume, cancel, before_send=None, write_guard=None):
+        self.progress.admitted = True
         self.closed = None
         self._wire_limit = MAX_RESPONSE_BYTES
         self._cancel = cancel
@@ -340,13 +385,12 @@ class HTTPTransport:
                     self.connect()
                 # Cover both header and form body writes. Connecting, queueing
                 # and waiting for the reply are outside the caller's guard.
-                with write_guard() as admission_deadline:
-                    original_deadline = self.sock.deadline
-                    self.sock.deadline = min(original_deadline, admission_deadline)
+                with write_guard() as validate:
+                    self.sock.authority = validate if callable(validate) else lambda: validate
                     try:
                         return super().endheaders(message_body, encode_chunked=encode_chunked)
                     finally:
-                        self.sock.deadline = original_deadline
+                        self.sock.authority = None
 
             def connect(self):
                 transport.check_cancel()
@@ -367,16 +411,20 @@ class HTTPTransport:
             headers={'Accept': accept, 'Connection': 'close'}
             if body is not None:headers['Content-Type']='application/x-www-form-urlencoded'
             connection.request(method, path, body=body, headers=headers)
+            self.progress.transmitted = True
             response = connection.getresponse()
+            self.progress.response_started = True
             with response:
                 if response.status != 200:
                     raise AlpacaError('redirect_refused' if 300 <= response.status < 400 else 'http_error')
                 if response.headers.get('Content-Encoding', 'identity').lower() != 'identity':
                     raise AlpacaError('unsupported_content_encoding')
                 result = consume(response)
-                self.check_cancel()
-                if self.now() >= deadline:
-                    raise TimeoutError()
+                if not self.retain_completed_response:
+                    self.check_cancel()
+                    if self.now() >= deadline:
+                        raise TimeoutError()
+                self.progress.completed = True
                 return result
         finally:
             try:
@@ -386,7 +434,15 @@ class HTTPTransport:
                 self.closed = True
             except OSError:
                 self.closed = False
-                raise AlpacaError('cleanup_failed') from None
+                if not (self.retain_completed_response and self.progress.completed):
+                    raise AlpacaError('cleanup_failed') from None
+
+    def guarded_get(self, endpoint, path, timeout, cancel):
+        """Read inside the current device queue slot, on a separate transport."""
+        self.progress = ExchangeProgress()
+        self.received = 0
+        return self._request_wire(endpoint, 'GET', path, timeout, None,
+                                  'application/json', self._json_response, cancel)
 
     def _json_response(self, response):
         if response.headers.get_content_type() != 'application/json':

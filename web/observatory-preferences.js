@@ -16,6 +16,10 @@ export function guideState(kind,provider){
 export function guidePlan(plan){return plan?{id:plan.id,name:plan.name,items:plan.items.map(i=>({id:i.id,target_id:i.target_id,duration_minutes:visitGoalSeconds(i)/60}))}:null;}
 // One destination vocabulary; Workbench instruments remain a separate rail.
 export const DESTINATIONS=[['observatory','Workbench','/','workbench'],['observe','Observe','/observe','home'],['explore','Explore Sky','/planner#explore','targets'],['framing','Picture Perfect','/framing','targets'],['projects','Projects','/framing?view=projects','gallery'],['plan','Mission Control','/planner#plan','plan'],['wish','WISH','/planner?tool=wish#plan','targets'],['magic','MAGIC','/magic','plan'],['equipment','Equipment','/?classic=1#equipment','telescope'],['terrestrial','Terrestrial','/?view=terrestrial&standalone=1','camera'],['storage','Storage','/?tool=equipment#observatory-storage','storage'],['capture','Capture Planning','/imaging#capture','camera'],['control','Remote Control','/?view=remote&standalone=1','alignment'],['images','Sessions & Images','/imaging#images','gallery'],['setup','Setup & Alignment','/?classic=1#setup','alignment'],['pulse','Pulse','/?tool=pulse','pulse'],['settings','Settings','/settings','settings'],['diagnostics','Diagnostics','/?classic=1#diagnostics','connection']];
+export function uncertainConnection(profile){
+ const fields=profile?.device_telemetry?.fields;
+ return ['telescope:0/connected','camera:0/connected'].some(key=>fields?.[key]?.state==='connection_unknown');
+}
 export function telescopeStatus(profile,view){
  if(!profile)return 'No telescope selected';
  if(profile.source==='simulated')return 'Simulated telescope';
@@ -25,6 +29,7 @@ export function telescopeStatus(profile,view){
  if(['uncertain','action_required'].includes(active?.phase)||session?.safety_stop||(session?.control_state||session?.state)==='attention')return 'Action required';
  if(active?.phase==='reconnecting')return 'Reconnecting';
  if(active?.preview_stowing||active?.phase==='stowing')return 'Stowing';
+ if(uncertainConnection(profile))return 'Connection uncertain';
  if(active?.camera_link==='verified'&&active?.mount_link==='verified')return 'Connected';
  if(session?.job?.state==='running'&&!['session_poll','session_observe_poll','session_refresh','session_read_state'].includes(session.job.action)||['starting','stopping','capturing'].includes(active?.phase))return 'Busy';
  if(active?.attached||session?.state==='connected')return 'Connected';

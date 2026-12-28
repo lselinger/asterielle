@@ -3,12 +3,27 @@
 // Browser-local manual measurements only. No device calls or astronomical calculations.
 const STORAGE='openseestar.horizons.v1';
 const $=id=>document.getElementById(id);
+export function readSkylines(){
+ try{
+  const raw=localStorage.getItem(STORAGE);
+  if(!raw)return {};
+  if(raw.length>262144)throw Error();
+  const records=JSON.parse(raw);
+  if(!records||Array.isArray(records)||typeof records!=='object'||Object.keys(records).length>64||
+     Object.values(records).some(p=>!p||p.schema_version!==1||typeof p.valid!=='boolean'||
+      !Array.isArray(p.location)||p.location.length!==3||!p.location.every(Number.isFinite)||
+      !Array.isArray(p.points)||p.points.length>72||
+      p.points.some(x=>!x||![x.azimuth,x.altitude,x.uncertainty].every(Number.isFinite))))throw Error();
+  return records;
+ }catch{throw Error('Saved skyline profiles could not be read. Existing storage was preserved.');}
+}
+export const skylineFor=(site,records)=>site?.simulation_site?{simulation_site:site.simulation_site}:records[site?.id]||null;
+
 export function createHorizon({getSite,onChange}){
  let records={},error='',shown='';
- try{const raw=localStorage.getItem(STORAGE);if(raw){if(raw.length>262144)throw Error();records=JSON.parse(raw);if(!records||Array.isArray(records)||typeof records!=='object'||Object.keys(records).length>64||Object.values(records).some(p=>!p||p.schema_version!==1||typeof p.valid!=='boolean'||!Array.isArray(p.location)||p.location.length!==3||!p.location.every(Number.isFinite)||!Array.isArray(p.points)||p.points.length>72||p.points.some(x=>!x||![x.azimuth,x.altitude,x.uncertainty].every(Number.isFinite))))throw Error();}}
- catch{error='Saved skyline profiles could not be read. Existing storage was preserved.';records={};}
+ try{records=readSkylines();}catch(e){error=e.message;}
  const key=()=>getSite()?.id||'';
- const profile=()=>getSite()?.simulation_site?{simulation_site:getSite().simulation_site}:error?null:records[key()]||null;
+ const profile=()=>skylineFor(getSite(),error?{}:records);
  const location=()=>{const s=getSite();return s?[s.latitude,s.longitude,s.elevation_m??0]:null;};
  function controls(){
   const s=getSite(),p=profile(),context=JSON.stringify([key(),location(),p]);

@@ -6,7 +6,7 @@ from time import monotonic, sleep
 from urllib.parse import urlencode
 
 from .alpaca import AlpacaEndpoint, AlpacaError, HTTPTransport, COMMON, PROPERTIES, S30_ALPACA_DRIVERS, _envelope, _property
-from .alpaca_connection import ack
+from .alpaca_connection import command_ack, read_interface_envelope
 from .first_light import DRIVER
 from .immediate_observing import ObservingCancelled
 
@@ -41,7 +41,8 @@ class Accessory:
         tx = self.transaction()
         raw = HTTPTransport()
         path = f'/api/v1/{kind}/{number}/{member}?'+urlencode({'ClientID':41021,'ClientTransactionID':tx})
-        value = _envelope(raw.get(self.endpoint,path,3),tx)
+        value = read_interface_envelope((self.service, self.camera.record), kind, number, member, raw,
+            lambda: _envelope(raw.get(self.endpoint, path, 3), tx))
         if not raw.closed or value['ErrorNumber']:
             raise AlpacaError(f'Accessory reading unavailable for {member} (driver {value["ErrorNumber"]}).')
         prop = (COMMON|PROPERTIES[kind]).get(member)
@@ -156,12 +157,14 @@ class Accessory:
         raw=HTTPTransport()
         path=f'/api/v1/{self.kind}/0/{member}'
         body=urlencode({'ClientID':41021,'ClientTransactionID':tx,'Position':target})
-        if self.kind in ('focuser','filterwheel'):
-            reply = ack(raw._exchange(self.endpoint, 'PUT', path, 3, body,
-                                      before_send=self.mark_sent, write_guard=self.focus_write_guard), tx)
-        else:
-            self.sent=True
-            reply=ack(raw._exchange(self.endpoint,'PUT',path,3,body),tx)
+        def send():
+            if self.kind in ('focuser','filterwheel'):
+                return raw._exchange(self.endpoint, 'PUT', path, 3, body,
+                                     before_send=self.mark_sent, write_guard=self.focus_write_guard)
+            self.sent = True
+            return raw._exchange(self.endpoint,'PUT',path,3,body)
+
+        reply = command_ack((self.service, self.camera.record), self.kind, 0, send, tx)
         if reply['ErrorNumber'] or not raw.closed:
             raise RuntimeError('Accessory command result unverified. Inspect Equipment.')
         for _ in range(10):
@@ -269,7 +272,8 @@ class DewHeater(Accessory):
         raw = HTTPTransport()
         path = '/api/v1/switch/0/' + member + '?' + urlencode(
             dict(ClientID=41021, ClientTransactionID=tx, Id=0))
-        packet = _envelope(raw.get(self.endpoint, path, 3), tx)
+        packet = read_interface_envelope((self.service, self.camera.record), 'switch', 0, member, raw,
+            lambda: _envelope(raw.get(self.endpoint, path, 3), tx))
         if not raw.closed or packet['ErrorNumber']:
             raise AlpacaError('Heater device readback unavailable.')
         return _property(packet['Value'], SWITCH_READS[member])
@@ -325,8 +329,9 @@ class DewHeater(Accessory):
                                           ClientID=41021, ClientTransactionID=tx))
                     write_error = None
                     try:
-                        packet = ack(raw._exchange(self.endpoint,'PUT','/api/v1/switch/0/setswitch',3,body,
-                            before_send=self.mark_sent, write_guard=self.focus_write_guard),tx)
+                        packet = command_ack((self.service, self.camera.record), 'switch', 0, lambda:
+                            raw._exchange(self.endpoint,'PUT','/api/v1/switch/0/setswitch',3,body,
+                                before_send=self.mark_sent, write_guard=self.focus_write_guard), tx)
                         if packet['ErrorNumber'] or not raw.closed:
                             raise RuntimeError('Heater command acknowledgement unavailable.')
                     except (OSError, ValueError, RuntimeError) as error:

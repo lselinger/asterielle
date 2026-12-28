@@ -3,11 +3,10 @@ __pycache__/
 .venv/
 .wheelhouse/
 
+# Application profiles and private local engineering work areas.
 .openseestar/
 .asterielle/
 .venv-build-*/
-/.venv
-/.openseestar
 /.acceptance-profiles/
 
 # Local review/configuration and generated packaging output.

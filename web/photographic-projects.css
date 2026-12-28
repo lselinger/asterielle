@@ -68,3 +68,39 @@ dialog.continue-project-dialog[open] {
 .project-exposure-meta {white-space:pre-wrap; overflow-wrap:anywhere; max-height:18rem; overflow:auto;}
 .photographic-project-dialog fieldset > label {display:flex; flex-direction:row-reverse; justify-content:flex-end; gap:.55rem; overflow-wrap:anywhere; padding:.2rem;}
 .photographic-project-dialog td {overflow-wrap:anywhere;}
+
+.project-outlook-description {overflow-wrap:anywhere;}
+.project-outlook-form {
+ display:grid;
+ grid-template-columns:repeat(auto-fit,minmax(min(100%, 15rem),1fr));
+ gap:.6rem;
+ align-items:end;
+}
+.project-outlook-form label {min-width:0;}
+.project-outlook-form input, .project-outlook-form select {display:block;width:100%;min-width:0;}
+.project-outlook-night {
+ border-block-start:1px solid currentColor;
+ padding:.7rem 0;
+ overflow-wrap:anywhere;
+}
+.project-outlook-night h3,.project-outlook-night p {margin:.2rem 0 .5rem;}
+.project-outlook-night h3 small {font-weight:normal;}
+.project-outlook-night details {margin:.5rem 0;}
+.project-outlook-bar {
+ display:flex;
+ height:.45rem;
+ background:#485669;
+ border-radius:.25rem;
+ overflow:hidden;
+}
+.project-outlook-bar span {flex-basis:0;}
+.project-outlook-bar [data-state="usable"] {background:#399785;}
+.project-outlook-bar [data-state="obstructed"] {background:#ad594d;}
+.project-outlook-bar [data-state="unknown"] {background:#a18352;}
+dialog.project-outlook-dialog[open] {
+ display:flex;
+ flex-direction:column;
+ overflow:hidden;
+}
+.project-outlook-dialog > .project-dialog-heading {flex:none;}
+.project-outlook-body {min-height:0;overflow:auto;}

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 // Cached Weather Intelligence assessments, without fetching a remote forecast.
 const SVG='http://www.w3.org/2000/svg';
 const node=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text)e.textContent=text;return e;};
@@ -31,7 +32,7 @@ export function opportunityGauge(){
   body.append(top,when,controls,detail,explanation);element.append(dial,body);
   let data=null,due=0,closed=false,controller=null,offset=0;
   const clock=value=>{
-    try{return new Intl.DateTimeFormat(undefined,{timeZone:data?.timezone||undefined,hour:'2-digit',minute:'2-digit',timeZoneName:'short'}).format(new Date(value));}
+    try{return siteClock(data?.timezone||undefined, {hour:'2-digit',minute:'2-digit',timeZoneName:'short'}).format(new Date(value));}
     catch{return new Date(value).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'});}
   };
   function paint(){

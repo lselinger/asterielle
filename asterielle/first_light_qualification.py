@@ -37,7 +37,8 @@ def request_path(path, slot):
 
 class QualificationRun:
     """Ordered slots. Reads may skip disconnected dependents but never repeat."""
-    def __init__(self, endpoint, number, stage, *, transport=None, image=None, cancel=None, ownership=None, camera_name=None):
+    def __init__(self, endpoint, number, stage, *, transport=None, image=None, cancel=None, ownership=None, camera_name=None, connection_context=None):
+        self.connection_context = connection_context
         if type(endpoint) is not AlpacaEndpoint:
             raise ValueError('Explicit numeric endpoint required')
         self.endpoint, self.number, self.stage = endpoint, number, stage
@@ -78,10 +79,19 @@ class QualificationRun:
         started = time.monotonic()
         try:
             if phase == 'image':
-                value = transport.get_image(self.endpoint, path, seconds, client_id=CLIENT_ID, transaction=transaction)
+                from .alpaca_connection import observe_interface
+                value = observe_interface(self.connection_context, 'camera', self.number, lambda:
+                    transport.get_image(self.endpoint, path, seconds, client_id=CLIENT_ID, transaction=transaction))
                 row.update(width=value.width, height=value.height, encoding=value.element.format)
             else:
-                response = _envelope(transport.get(self.endpoint, request_path(path, slot), seconds), transaction)
+                def read():
+                    return _envelope(transport.get(self.endpoint, request_path(path, slot), seconds), transaction)
+                if path in MANAGEMENT:
+                    response = read()
+                else:
+                    from .alpaca_connection import read_interface_envelope
+                    kind, index, member = path.split('/')[3:]
+                    response = read_interface_envelope(self.connection_context, kind, int(index), member, transport, read)
                 row['error_number'] = response['ErrorNumber']
                 if response['ErrorNumber']:
                     raise alpaca_error(response['ErrorNumber'])
@@ -92,7 +102,6 @@ class QualificationRun:
                     if type(value) is not list or not value or any(type(v) is not int or v <= 0 for v in value) or 1 not in value:
                         raise PreviewError('unsupported_api_version')
                 else:
-                    kind, _, member = path.split('/')[3:]
                     value = _property(value, (COMMON | PROPERTIES[kind])[member])
                     # Do not copy camera names, remote messages or arbitrary text to evidence.
                     if type(value) in (int, bool):

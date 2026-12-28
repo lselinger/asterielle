@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {hasSiteZone} from '/observing-time.js';
 import {validateSite,newId} from '/planner-model.js';
 
 const $=id=>document.getElementById(id);
@@ -92,8 +93,7 @@ function options(){
 }
 function validSite(){
   if(!$('site-form').reportValidity())return false;
-  try{new Intl.DateTimeFormat('en',{timeZone:$('setup-timezone').value.trim()}).format();}
-  catch{message('Enter a valid IANA timezone and confirm it.');$('setup-timezone').focus();return false;}
+  if(!hasSiteZone($('setup-timezone').value.trim())){message('Enter a valid IANA timezone and confirm it.');$('setup-timezone').focus();return false;}
   return true;
 }
 function openReview(scope){

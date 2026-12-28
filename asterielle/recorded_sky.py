@@ -225,6 +225,15 @@ def acquisition_intent(folder, source):
     return value
 
 
+def _has_accepted_frames(folder):
+    """When no durable count is available, a torn first line earns no action."""
+    from .recorded_finalization import accepted_journal
+    try:
+        return bool(accepted_journal(folder))
+    except (OSError, ValueError):
+        return False
+
+
 def interrupted_session(folder, source, active=None):
     """Read an interrupted run without modifying its evidence or issuing a receipt."""
     if folder.name == active or folder.is_symlink() or not folder.is_dir():
@@ -243,20 +252,24 @@ def interrupted_session(folder, source, active=None):
     has_originals = not exposures.is_symlink() and exposures.is_dir() and bool(original_names(exposures))
     if intent is None and not has_originals:
         return None
-    return dict(id=folder.name, dataset=intent['dataset'] if intent else {'name':'Unfinished Holodeck session'},
+    dataset=dict(intent['dataset']) if intent else {'name':'Unfinished Holodeck session'}
+    dataset.setdefault('id', folder.name)
+    return dict(id=folder.name, dataset=dataset,
                 source=source, outcome='interrupted', stats={}, products=[],
                 ended_at='', has_originals=has_originals,
+                recoverable=has_originals and _has_accepted_frames(folder),
                 error='Session interrupted. Saved exposures are available for inspection or offline processing.',
                 association_unknown=intent is None)
 
 
 def session_originals(folder, *, virtual=False, active=None):
     """Return originals for a committed receipt or an interrupted virtual run."""
+    from .recorded_finalization import read_receipt
+
     if folder.is_symlink():
         raise FileNotFoundError()
     try:
-        with open_registered(folder / 'session.json') as stream:
-            report = json.loads(stream.read(65536))
+        report = read_receipt(folder)
     except FileNotFoundError:
         report = interrupted_session(folder, 'synthetic_fixture' if virtual else 'alpaca', active)
     directory = folder / 'exposures'
@@ -281,6 +294,8 @@ def history(root, *, virtual=False, active=None):
             if row['id'] != report.parent.name:
                 continue
             row['source'] = value.get('source','recorded')
+            if value.get('derived_from'):
+                row.update(derived_from=value['derived_from'], acquisition_outcome=value.get('acquisition_outcome'))
             if isinstance(value.get('error'), str):
                 row['error'] = value['error']
             row['qualification'] = row['id'] in qualifications
@@ -291,6 +306,13 @@ def history(root, *, virtual=False, active=None):
                     row['has_originals'] = bool(original_names(session_originals(report.parent)))
                 except (OSError, ValueError):
                     row['has_originals'] = False
+                if 'provisional_stack_accepted' in value:
+                    row['provisional_stack_accepted'] = value['provisional_stack_accepted']
+                row['recoverable'] = bool(row['has_originals'] and row['outcome'] in ('stopped', 'failed')
+                    and (row['stats'].get('accepted', 0) or
+                         (value.get('pending_acceptance') and _has_accepted_frames(report.parent)))
+                    and (row['stats'].get('final_integration') != 'complete'
+                         or not (report.parent/'integrated.fits').is_file()))
             try:
                 with (report.parent / 'frames.jsonl').open() as frames:
                     first = json.loads(frames.readline(65536))
@@ -328,6 +350,7 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
 
     import cv2
     from . import exposure_quality, robust_integration
+    from .recorded_finalization import original_digest
     from .recorded_stack import (ALGORITHM, MAX_FWHM, MAX_RMS, MIN_MATCHES, MIN_OVERLAP,
                                  MIN_STARS, DisplayRenderer, Stack, UnusableFrame)
 
@@ -348,16 +371,27 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
     preview = None
     error = None
     products = []
+
+    def membership():
+        values = dict(accepted=stack.accepted, integration_seconds=stack.integration)
+        if provenance == 'alpaca':
+            values.update(nominal_integration_seconds=sum(stack.nominal_samples.values()),
+                          nominal_accepted=len(stack.nominal_samples))
+        if stack.requested_integration:
+            values['requested_integration_seconds'] = stack.requested_integration
+        return values
+
+    # The running mean can be one exposure ahead of the durable journal.
+    committed = membership()
+    pending_acceptance = None
+
     def counters():
         elapsed = monotonic() - started
-        return dict(source.snapshot(), processed=processed, accepted=stack.accepted,
+        return dict(source.snapshot(), processed=processed, **committed,
                     rejected=sum(rejected.values()), reasons=dict(rejected),
                     trail_rejected=rejected[exposure_quality.TRAIL_REASON] if reject_trails else None,
                     cloud_rejected=rejected[exposure_quality.CLOUD_REASON] if reject_clouds else None,
-                    integration_seconds=stack.integration,
-                    **({'nominal_integration_seconds':sum(stack.nominal_samples.values()),
-                        'nominal_accepted':len(stack.nominal_samples)} if provenance=='alpaca' else {}),
-                    **({'requested_integration_seconds':stack.requested_integration} if stack.requested_integration else {}), elapsed_seconds=round(elapsed, 3),
+                    elapsed_seconds=round(elapsed, 3),
                     processing_mean_seconds=round(sum(durations)/len(durations), 4) if durations else None,
                     processing_max_seconds=round(max(durations), 4) if durations else None,
                     final_integration=stack.refinement['state'], **{key:value for key,value in
@@ -454,13 +488,31 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
                         pending = queue_preview()
                 processed += 1
                 durations.append(monotonic() - t0)
-                current = dict(file=frame.path.name, observed_at=frame.observed, exposure_seconds=frame.seconds,
+                row = dict(file=frame.path.name, observed_at=frame.observed, exposure_seconds=frame.seconds,
                                **({'requested_seconds':frame.requested_seconds, 'commanded_at':frame.commanded_at} if frame.requested_seconds is not None else {}),
                                **({'verified_field':frame.verified_field} if frame.verified_field else {}),
                                filter=frame.filter, accepted=not reason, rejection=reason,
                                processing_seconds=round(durations[-1], 4), **metrics)
-                journal.write(json.dumps(current, allow_nan=False) + '\n')
+                retained = not reason and provenance in ('alpaca','synthetic_fixture')
+                if retained:
+                    path, matched_identity, transform, _ = stack.registrations[-1]
+                    row['fits_sha256'] = original_digest(path)
+                    if stack.identity(path) != matched_identity:
+                        raise RuntimeError('A retained exposure changed before its accepted record was committed.')
+                    row['registration_matrix'] = None if transform is None else transform.tolist()
+                line = json.dumps(row, allow_nan=False) + '\n'
+                # A write or sync error can leave either a torn tail or the
+                # complete line. Only the latter can be verified on replay.
+                if retained:
+                    pending_acceptance = row
+                if journal.write(line) != len(line):
+                    raise OSError('Incomplete frame record.')
                 journal.flush()
+                if retained:
+                    os.fsync(journal.fileno())
+                committed = membership()
+                pending_acceptance = None
+                current = row
                 observe.recorded_frame(preview, rendered_revision, counters(), current)
                 publish_preview()
                 if pulse:
@@ -550,6 +602,7 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
                        for record,count in zip(stack.registrations, stack.pixel_rejection_counts or [])
                    ],
                    normalizable_exposures=stack.normalized_frames,
+                   detector_correction=stack.detector_correction,
                    calibration='Unconfirmed; no calibration applied',
                    parameters=dict(min_stars=MIN_STARS, min_matches=MIN_MATCHES, max_rms_px=MAX_RMS,
                                    max_fwhm_px=MAX_FWHM, min_overlap=MIN_OVERLAP,
@@ -569,6 +622,10 @@ def integrate(observe, key, name, source, destination, reject_trails=True, rejec
                                 modes={mode:dict(mean_seconds=sum(values)/len(values),
                                                  max_seconds=max(values))
                                        for mode, values in mode_times.items() if values}))
+    if stack.accepted != committed['accepted']:
+        summary['provisional_stack_accepted'] = stack.accepted
+    if pending_acceptance is not None:
+        summary['pending_acceptance'] = pending_acceptance
     try:
         _replace(destination / 'session.json', json.dumps(summary, indent=2, allow_nan=False).encode())
     except OSError:

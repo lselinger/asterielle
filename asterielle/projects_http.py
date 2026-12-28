@@ -7,6 +7,8 @@ import sqlite3
 from urllib.parse import parse_qs
 
 from .compositions import Conflict
+from .settings import Conflict as SettingsConflict
+from .outlook_review import OutlookChanged
 from .device_registry import _unique
 from .observatory_context import ObservatoryContext, virtual_data_root
 from .projects import Projects, exact, integer, require, uuid
@@ -30,7 +32,9 @@ def service(handler):
 
 
 def failure(handler, error):
-    if isinstance(error, Conflict):
+    if isinstance(error, OutlookChanged):
+        handler.reply(409, {'error':str(error), 'code':'outlook_changed'})
+    elif isinstance(error, (Conflict, SettingsConflict)):
         handler.reply(409, {'error':str(error)})
     elif isinstance(error,(OSError,sqlite3.Error)):
         handler.reply(503, {'error':'Project storage is unavailable. Keep your draft and retry.'})
@@ -38,7 +42,7 @@ def failure(handler, error):
         handler.reply(400, {'error':str(error)[:240]})
 
 
-ERRORS = (Conflict, OSError, sqlite3.Error, ValueError, TypeError, KeyError, RecursionError, OverflowError)
+ERRORS = (Conflict, SettingsConflict, OSError, sqlite3.Error, ValueError, TypeError, KeyError, RecursionError, OverflowError)
 
 
 def widget(projects, query):
@@ -162,7 +166,7 @@ def post(handler):
                 context = ObservatoryContext.read_saved(handler.settings().directory)
                 mode = 'simulator' if context['mode']=='simulator' else 'physical'
                 require(value.get('mode')==mode, 'Switch to the project’s observing mode before continuing.')
-            result = projects.mutate(action,request_id,value)
+            result = projects.mutate(action, request_id, value, settings=handler.settings())
         handler.reply(200,result)
     except ERRORS as error:
         failure(handler,error)

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {hasSiteZone} from '/observing-time.js';
 import {newBrowserId} from '/browser-id.js';
 import {renderReady} from '/ready-screen.js';
 import {rememberMode} from '/observatory-preferences.js';
@@ -38,7 +39,7 @@ function siteChoice(){
  if(kind==='saved')return config.sites.find(s=>s.id===$('welcome-saved-site').value)||null;
  const lat=$('welcome-latitude'),lon=$('welcome-longitude'),zone=$('welcome-timezone').value.trim();
  if(!lat.value||!lon.value||!lat.checkValidity()||!lon.checkValidity())throw new Error('Enter a latitude and longitude, use your location, or choose Later.');
- try{new Intl.DateTimeFormat('en',{timeZone:zone});if(!zone)throw new Error();}catch{throw new Error('Choose a valid timezone for your observing site.');}
+ if(!hasSiteZone(zone)){throw new Error('Choose a valid timezone for your observing site.');}
  return {id:draftSiteId,name:$('welcome-site-name').value.trim()||'Observing site',latitude:lat.valueAsNumber,longitude:lon.valueAsNumber,elevation_m:0,timezone:zone};
 }
 function locationFields(){

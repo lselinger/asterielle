@@ -3,7 +3,7 @@
 from threading import Event, Lock, Thread
 from time import monotonic
 
-from .alpaca_connection import ack
+from .alpaca_connection import command_ack
 from .alpaca_motion import MotionTransport
 from .mount_recovery import UPDATED_MANUAL_DRIVER, stationary_pose, stop_axes, verify_manual_driver
 from .survey import AxisPulse, difference, stamp
@@ -22,8 +22,8 @@ class ArmDeployment(AxisPulse):
     PROGRESS_TIMEOUT = 2.
     STOP_RESERVE = 2.
 
-    def __init__(self, endpoint, *, stop, owned, progress):
-        super().__init__(endpoint, factory=MotionTransport, stop=stop, progress=progress)
+    def __init__(self, endpoint, *, stop, owned, progress, connection_context=None):
+        super().__init__(endpoint, factory=MotionTransport, stop=stop, progress=progress, connection_context=connection_context)
         self.owned = owned
         self.deadline = monotonic() + 150
         self.moving = False
@@ -95,7 +95,7 @@ class ArmDeployment(AxisPulse):
                     break
             with dispatch:
                 if active:
-                    if not stop_axes(self.endpoint, (1,), factory=self.factory, owned=self.owned, rows=self.rows):
+                    if not stop_axes(self.endpoint, (1,), factory=self.factory, owned=self.owned, rows=self.rows, connection_context=self.connection_context):
                         stop_unconfirmed.set()
 
         self.checked()
@@ -198,15 +198,15 @@ class ArmDeployment(AxisPulse):
                 raise PermissionError('The mount cannot release logical Park.')
             mark()
             self.tx += 1
-            packet=self.raw.pointing_command(self.endpoint,'unpark',{},self.tx,2)
-            accepted=ack(packet,self.tx)
+            accepted = command_ack(self.connection_context, 'telescope', 0, lambda:
+                self.raw.pointing_command(self.endpoint,'unpark',{},self.tx,2), self.tx)
             if not self.raw.closed or accepted['ErrorNumber'] or self.get('telescope',0,'atpark'):
                 raise RuntimeError('Logical Unpark could not be verified.')
             held=self.stationary(azimuth)
             if not held['home'] or abs(held['altitude']-start['altitude'])>.1:
                 raise RuntimeError('The arm moved unexpectedly during Unpark.')
         if driver == UPDATED_MANUAL_DRIVER:
-            if not stop_axes(self.endpoint, (1,), factory=self.factory, owned=self.owned, rows=self.rows):
+            if not stop_axes(self.endpoint, (1,), factory=self.factory, owned=self.owned, rows=self.rows, connection_context=self.connection_context):
                 raise PermissionError('Stop could not be verified. The arm was left folded.')
             start = self.settled(azimuth)
             if not start['home'] or not -90 <= start['altitude'] <= -89:

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 import {installPlannerPresence} from '/session-presence.js';
 import {cameraLabel,telescopeStatus} from '/observatory-preferences.js';
 import {guideState} from '/observatory-preferences.js';
@@ -425,7 +426,7 @@ async function start(){
   if(context.item.catalogue_centre==='previous')box.append(node('p','This entry uses its original catalogue acquisition centre.'));
   if(context.item.capture)box.append(node('p','Planned observing settings · '+visitSettingsLabel(context.item)+'. Review the equipment settings before starting.'));
   const window=node('p');window.textContent=windowSummary(context.window,integration/60);box.append(window);
-  if(context.allocation){const b=context.allocation,duration=(Date.parse(b.end_utc)-Date.parse(b.start_utc))/60000,allocation=node('p'),zone=context.plan.schedule.context.site?.timezone||'UTC',time=new Intl.DateTimeFormat('en',{timeZone:zone,month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'});allocation.title=`${b.start_utc} → ${b.end_utc}`;allocation.textContent=`Proposed allocated block: ${time.format(new Date(b.start_utc))} → ${time.format(new Date(b.end_utc))} · ${formatDuration(duration*60)} wall time. ${integration>(context.item.wall_budget?visitFrameCapacity(context.item,duration*60):duration*60)?'Integration goal exceeds estimated capacity in this block; unchanged. ':''}Planning only; current site/date/visibility and execution readiness require review.`;box.append(allocation);}
+  if(context.allocation){const b=context.allocation,duration=(Date.parse(b.end_utc)-Date.parse(b.start_utc))/60000,allocation=node('p'),zone=context.plan.schedule.context.site?.timezone||'UTC',time=siteClock(zone, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',timeZoneName:'shortOffset'});allocation.title=`${b.start_utc} → ${b.end_utc}`;allocation.textContent=`Proposed allocated block: ${time.format(new Date(b.start_utc))} → ${time.format(new Date(b.end_utc))} · ${formatDuration(duration*60)} wall time. ${integration>(context.item.wall_budget?visitFrameCapacity(context.item,duration*60):duration*60)?'Integration goal exceeds estimated capacity in this block; unchanged. ':''}Planning only; current site/date/visibility and execution readiness require review.`;box.append(allocation);}
   const updateWindow=()=>{window.textContent=windowSummary(context.window,Number($('imaging-total-minutes').value));};
   $('imaging-total-minutes').addEventListener('input',updateWindow);
   document.addEventListener('openseestar:capture-target',e=>{if(e.detail.id!==acquisitionTargetId(context.item))window.textContent='Different target selected. The originating plan is retained for return, not proof of this target’s visibility.';else updateWindow();});

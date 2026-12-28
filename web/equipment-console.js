@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 import {rememberDisclosure} from '/observatory-preferences.js';
 import {pulseRows} from '/pulse-telemetry.js';
-import {cameraLabel,telescopeStatus} from '/observatory-preferences.js';
+import {cameraLabel,telescopeStatus,uncertainConnection} from '/observatory-preferences.js';
 import {statusWorkbench} from '/status-workbench.js';
 import {weatherWidget} from '/workbench/weather-widget.js';
 import {demoWeather,weatherModel} from '/workbench/weather-data.js';
@@ -23,13 +24,41 @@ try{const saved=JSON.parse(localStorage.getItem(WEATHER_KEY));if(saved?.schema_v
 const savePrefs=()=>{try{localStorage.setItem(WEATHER_KEY,JSON.stringify(prefs));}catch{text('eq-weather-status','Preference could not be saved; weather remains optional.');}};
 function available(p){return ['available','cached'].includes(p?.state)&&p.value!==null&&p.age_seconds+elapsed<(p.fresh_for_seconds??(p.cache_policy==='static'?600:30));}
 function expired(p){return p?.state==='stale'||p?.last_success&&p.age_seconds+elapsed>=(p.fresh_for_seconds??(p.cache_policy==='static'?600:30));}
-function value(p,f=String){return available(p)?f(p.value):p?.state==='unsupported'?'Unsupported':p?.state==='disconnected'?'Disconnected':p?.state==='stale'||p?.value!==null&&p?.value!==undefined&&p?.age_seconds+elapsed>=p?.fresh_for_seconds?'Stale':p?.state==='connection_required'?'Connection required':p?.state==='not_verified'?'Not yet verified':p?.state==='not_exposed'?'Not exposed':'Unavailable';}
+function value(p,f=String){return available(p)?f(p.value):p?.state==='connection_unknown'?'Connection uncertain':p?.state==='unsupported'?'Unsupported':p?.state==='disconnected'?'Disconnected':p?.state==='stale'||p?.value!==null&&p?.value!==undefined&&p?.age_seconds+elapsed>=p?.fresh_for_seconds?'Stale':p?.state==='connection_required'?'Connection required':p?.state==='not_verified'?'Not yet verified':p?.state==='not_exposed'?'Not exposed':'Unavailable';}
 const source=p=>p?.last_success?`${p.source==='synthetic_fixture'?'Synthetic peer':'Onboard Alpaca'} · ${p.last_success.received_at} · ${Math.floor(p.age_seconds+elapsed)}s old${p.error_number!==null?' · ErrorNumber '+p.error_number:''}`:'No verified reading';
 function rows(target,items){
  const signature=JSON.stringify(items);
  if($(target).dataset.rows===signature)return;$(target).dataset.rows=signature;
  $(target).replaceChildren(...items.map(([label,display,origin])=>{const row=node('div'),dt=node('dt',label),dd=node('dd',display);dd.title=origin||'No verified source';if(origin==='Manufacturer specification')dd.append(node('small','SPEC'));row.append(dt,dd);return row;}));
 }
+function paintPassiveMount(snapshot){
+ const section=$('eq-passive-mount');
+ if(!section)return;
+ section.hidden=!snapshot;
+ if(!snapshot)return;
+ const {values,outcomes}=snapshot;
+ const age=Math.floor(snapshot.age_seconds+elapsed);
+ const historical=snapshot.stale||age>=30;
+ const active=values.slewing===true||values.tracking===true;
+ const yesNo=b=>b?'Yes':'No';
+ const degrees=n=>n.toFixed(2)+'°';
+ const modes=['Alt/Az','Polar','German polar'];
+ const readings=[
+  ['Home switch','athome',yesNo],['Logical Park','atpark',yesNo],
+  ['Tracking','tracking',yesNo],['Slewing','slewing',yesNo],
+  ['Altitude','altitude',degrees],['Azimuth','azimuth',degrees],
+  ['Mount mode','alignmentmode',n=>modes[n]??'Unknown ('+n+')']
+ ];
+ text('eq-passive-note',
+  `${historical?'Historical snapshot':'Mount interface reports disconnected'} · ${age} s before now · ${snapshot.source==='synthetic_fixture'?'Synthetic peer':'Alpaca driver '+snapshot.driver}. `+
+  (active&&!historical?'The driver reports activity. Check the controlling app and actual instrument before taking control.':
+   'Check actual arm position and controller ownership before taking control.'));
+ rows('eq-passive-rows',readings.map(([label,key,format])=>[
+  label,Object.hasOwn(values,key)?format(values[key]):outcomes[key]==='not_implemented'?'Unsupported':'Unavailable',
+  snapshot.observed_at+(historical?' · historical':' · read-only')
+ ]));
+}
+
 function group(kind,number=0){return (current?.inspection?.groups?.length&&current.inspection.groups.some(group=>Object.keys(group.properties).length)?current.inspection.groups:current?.observatory?.telemetry?.groups||[]).find(g=>g.device_type===kind&&g.number===number);}
 function properties(kind,number=0){return group(kind,number)?.properties||{};}
 function extra(key){return current?.device_telemetry?.fields?.[key];}
@@ -61,7 +90,7 @@ function weatherPaint(){
  const config=window.OpenSeestarConfig,site=config?.sites?.find(s=>s.id===config.active_site_id),zone=site?.timezone||Intl.DateTimeFormat().resolvedOptions().timeZone||'UTC';
  if($('weather-location'))text('weather-location',site?`Forecast location: ${site.name} · ${zone}`:'No observing site selected.');
  text('eq-site-context',site?`⌖ ${site.name} · ${zone}`:`⌖ Location not selected · browser timezone ${zone}`);
- try{text('eq-local-time',new Intl.DateTimeFormat(undefined,{timeZone:zone,dateStyle:'medium',timeStyle:'short'}).format(new Date()));}catch{text('eq-local-time',new Date().toLocaleString());}
+ try{text('eq-local-time',siteClock(zone, {dateStyle:'medium',timeStyle:'short'}).format(new Date()));}catch{text('eq-local-time',new Date().toLocaleString());}
  const bortle=site&&prefs.bortle[site.id];text('eq-sky-context',bortle?`Bortle ${bortle} · your estimate`:'Sky brightness · not measured');
  $('eq-bortle').disabled=!site;$('eq-save-bortle').disabled=!site;
  if(document.activeElement!==$('eq-bortle'))$('eq-bortle').value=bortle||'';
@@ -82,7 +111,7 @@ function weatherPaint(){
  }
  const last=site&&weatherSuccess.get(site.id);
  const success=last?` · last successful receipt ${new Date(last).toLocaleString()}`:'';
- const forecastTime=valid?new Intl.DateTimeFormat(undefined,{timeZone:zone,hour:'2-digit',minute:'2-digit',timeZoneName:'short'}).format(new Date(weather.forecast_at)):'';
+ const forecastTime=valid?siteClock(zone, {hour:'2-digit',minute:'2-digit',timeZoneName:'short'}).format(new Date(weather.forecast_at)):'';
  if($('weather-brief'))text('weather-brief',weatherPending?'Getting forecast…':valid?`${weather.source} · forecast estimates · ${forecastTime}`:prefs.enabled?'Forecast unavailable or stale':'Optional weather · off');
  text('eq-weather-status',weatherPending?'Getting optional weather…':valid?`${weather.source} · forecast ${forecastTime} · received ${Math.max(0,Math.floor((Date.now()-Date.parse(weather.received_at))/60000))} min ago · forecast estimates${success} · automatic refresh every 20 min while visible`:prefs.enabled?`Weather unavailable or stale${success}. Telescope information remains independent.`:'Optional free weather · your site stays local until you agree to sharing.');
 }
@@ -142,7 +171,7 @@ function cameraPaint(busy){
  const signature=JSON.stringify([current.id,groups,current.hardware_capabilities,current.observatory.optional_camera,current.observatory.telephoto_disconnect_enabled,current.observatory.owned_interfaces,current.observatory.safety_stop,current.observatory.error,busy,Math.floor(elapsed/5)]);if($('eq-cameras').dataset.readings===signature)return;$('eq-cameras').dataset.readings=signature;
  $('eq-cameras').replaceChildren(...groups.map(g=>{
   const p=g.properties,card=node('article'),connected=available(p.connected)&&p.connected.value===true,closed=available(p.connected)&&p.connected.value===false;
-  card.className='camera-summary';card.dataset.number=String(g.number);card.append(node('h4',['wide_angle','telephoto'].includes(g.interface_role)?cameraLabel(g.number):g.name),node('p',connected?(available(p.camerastate)?['Connected · Camera idle','Connected · Waiting','Connected · Exposing','Connected · Reading','Connected · Downloading','Connected · Camera needs attention'][p.camerastate.value]:'Connected · state unavailable'):closed?'Disconnected · select a camera in Live View':expired(p.connected)?'Connection reading is stale':'Connection not checked / unavailable'));
+  card.className='camera-summary';card.dataset.number=String(g.number);card.append(node('h4',['wide_angle','telephoto'].includes(g.interface_role)?cameraLabel(g.number):g.name),node('p',connected?(available(p.camerastate)?['Connected · Camera idle','Connected · Waiting','Connected · Exposing','Connected · Reading','Connected · Downloading','Connected · Camera needs attention'][p.camerastate.value]:'Connected · state unavailable'):closed?'Disconnected · select a camera in Live View':p.connected?.state==='connection_unknown'?'Connection uncertain':expired(p.connected)?'Connection reading is stale':'Connection not checked / unavailable'));
 
   const sensor=node('p',p.ccdtemperature?.state==='not_verified'&&p.ccdtemperature?.measurement_qualification==='unverified'?'Sensor temperature: Not yet verified':available(p.ccdtemperature)?`Camera sensor: ${p.ccdtemperature.value.toFixed(1)} °C`:p.ccdtemperature?.state==='unsupported'?'Sensor temperature unsupported':p.ccdtemperature?.state==='stale'?'Sensor temperature stale':closed?'Connect this camera to read its sensor temperature.':'Sensor temperature unavailable');sensor.title=source(p.ccdtemperature);card.append(sensor);
   const stamp=p.ccdtemperature?.last_success?p.ccdtemperature:p.connected;
@@ -241,6 +270,9 @@ function healthPaint(session,measured){
     state=g.device_type==='camera'&&activity.value===5?'Camera reported error':'Responding';
     category=state==='Responding'?'responding':'camera error';detail=source(activity);
    }else{state=expired(activity)?'Connected · status stale':activity?.state==='unsupported'?'Connected · status unsupported':'Connected · status unavailable';category='connected';detail=source(connected);}
+  }else if(connected?.state==='connection_unknown'){
+   state='Connection uncertain';category='unavailable';
+   detail=connected.last_success?`A later read reported NotConnected. Last confirmed ${connected.last_success.value?'connected':'disconnected'} at ${connected.last_success.received_at}.`:'A read reported NotConnected. No current connection reading.';
   }else if(connected?.state==='unsupported'){
    state='Connection status unsupported';category='unsupported';detail=source(connected);
   }else if(expired(connected)){
@@ -287,6 +319,7 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true,read
  window.dispatchEvent(new Event('openseestar-status'));
  if(!visible)return;
  if(!active){
+  paintPassiveMount(null);
   const key=profile.model_key,spec=modelSpecs[key];
   text('eq-name',spec?.name||profile.model_name||'Configured telescope');
   text('eq-model-line','Configured equipment · Simulator is the acquisition source');
@@ -324,12 +357,13 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true,read
  const responding=[connected&&available(m.slewing),camConnected&&available(c.camerastate)].filter(Boolean).length;
  const measured=(profile.inspection?.groups||[]).filter(g=>g.device_type==='telescope'&&g.number===0||g.device_type==='camera'&&[0,1].includes(g.number)).flatMap(g=>Object.values(g.properties)).filter(p=>available(p)).length;
  const updatesNotStarted=s.owned_interfaces.length>0&&!s.active&&!s.safety_stop;
+ const uncertain=uncertainConnection(profile);
  const expired=!responding&&[m.connected,c.connected].some(p=>p?.state==='stale');
  const armRecovery=false;
  const observe=data?.observe_control?.profile_id===profile.id?data.observe_control:null;
  const working=s.job?.state==='running'||observe?.busy;
- text('eq-status',armRecovery?'Recovery required':working?'Busy':s.safety_stop?'Observation paused':s.control_blocked?'Control needs attention':responding===2?(s.owned_interfaces.includes('telescope:0')&&s.owned_interfaces.includes('camera:0')?'Connected':'Responding · control not connected'):connected&&available(m.slewing)?'Mount responding':camConnected&&available(c.camerastate)?'Camera responding':expired?'Readings expired':updatesNotStarted?'Backend connected':profile.alpaca.service_reachable?'Service reachable':'Connect to your telescope');
- text('eq-status-note',armRecovery?'Check the arm before telescope control.':s.control_blocked?'Open Observe and use Check equipment. If another observatory is connected, disconnect it there first.':working?'Equipment operation in progress.':s.safety_stop?'Equipment safety check required · no physical command sent':expired?(s.polling==='paused'?'Automatic updates are paused · last readings are historical':'Last readings are historical · read device state to check again'):updatesNotStarted?'Observatory telemetry updates have not been started':s.observation_session&&!s.owned_interfaces.length?'Read-only session · existing connections unchanged':'Physical preparation and imaging are not verified');
+ text('eq-status',armRecovery?'Recovery required':working?'Busy':s.safety_stop?'Observation paused':s.control_blocked?'Control needs attention':uncertain?'Connection uncertain':responding===2?(s.owned_interfaces.includes('telescope:0')&&s.owned_interfaces.includes('camera:0')?'Connected':'Responding · control not connected'):connected&&available(m.slewing)?'Mount responding':camConnected&&available(c.camerastate)?'Camera responding':expired?'Readings expired':updatesNotStarted?'Backend connected':profile.alpaca.service_reachable?'Service reachable':'Connect to your telescope');
+ text('eq-status-note',armRecovery?'Check the arm before telescope control.':s.control_blocked?'Open Observe and use Check equipment. If another observatory is connected, disconnect it there first.':working?'Equipment operation in progress.':s.safety_stop?'Equipment safety check required · no physical command sent':uncertain?'A later read reported NotConnected. Read device state again to check the affected interface.':expired?(s.polling==='paused'?'Automatic updates are paused · last readings are historical':'Last readings are historical · read device state to check again'):updatesNotStarted?'Observatory telemetry updates have not been started':s.observation_session&&!s.owned_interfaces.length?'Read-only session · existing connections unchanged':'Physical preparation and imaging are not verified');
  const statusNote=$('eq-status-note');
  const controlLink=node('a',observe?'Manage connection in Observe':armRecovery?'Recover arm controls':working?'View telescope controls':'Open telescope controls');
  controlLink.href=observe?'/observe':'/imaging?source=hardware#control';controlLink.className='button compact';
@@ -365,6 +399,7 @@ export function paintConsole(profile,data,busy,seconds,dispatch,active=true,read
   ['Alt / Az',available(m.altitude)&&available(m.azimuth)?`${m.altitude.value.toFixed(1)}° / ${m.azimuth.value.toFixed(1)}°`:'Unavailable',source(m.altitude)],
   ['Coordinate frame',value(m.equatorialsystem,v=>['Unknown / custom','Topocentric (of date)','J2000','J2050','B1950 (FK4)'][v]),source(m.equatorialsystem)]
  ]);
+ paintPassiveMount(group('telescope')?.passive_mount);
  const connections=[m.connected,c.connected],ages=connections.filter(p=>available(p)).map(p=>p.age_seconds+elapsed);
  const last=connections.filter(p=>p?.last_success&&p.age_seconds!==null).sort((a,b)=>a.age_seconds-b.age_seconds)[0];
  text('eq-reading-age',updatesNotStarted&&!measured?'Observatory updates have not been started. Device readings are unavailable.':ages.length?`${Math.floor(Math.max(...ages))}s since connection readings · ${profile.alpaca.provenance==='synthetic_fixture'?'synthetic peer':'native device'} · camera sensor ≠ outdoor air`:last?`No current equipment readings. Last successful connection read ${Math.floor(last.age_seconds+elapsed)}s ago. Device state is not current.`:'No current equipment readings. Manufacturer specifications are not telemetry.');
@@ -566,7 +601,7 @@ function acquisitionDraft(device,key,busy,dispatch,acquisition){
  const updateExecution=()=>{
  const duration=Number(root.querySelector('[data-acquisition-field="duration_seconds"]').value);
  const changed=Object.entries(members).some(([field,member])=>{const input=root.querySelector(`[data-acquisition-field="${field}"]`);return input.value!==''&&supported(p[member])&&Number(input.value)!==p[member].value;});
- capture.disabled=busy||!device.owned||(supported(p.connected)&&p.connected.value===false)||!Number.isFinite(duration)||duration<=0||duration>1||changed;
+ capture.disabled=busy||!device.owned||extra(`camera:${device.number}/connected`)?.state==='connection_unknown'||(supported(p.connected)&&p.connected.value===false)||!Number.isFinite(duration)||duration<=0||duration>1||changed;
  capture.title=changed?'This qualification leaves gain, binning, ROI and readout unchanged. Check other proposals locally; their hardware changes are not qualified.':'One separately authorized exposure; no automatic retry.';
  };root.oninput=()=>{updateExecution();root.querySelector('.acquisition-result').textContent='Settings changed. Check the proposed settings again.';};updateExecution();
  root.querySelector('.acquisition-cancel').hidden=device.number!==acquisition?.camera||!acquisition?.running;

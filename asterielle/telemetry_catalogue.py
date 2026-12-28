@@ -14,6 +14,7 @@ LABELS = {
     'unsupported': 'Not supported', 'not_exposed': 'Not exposed by this interface',
     'not_verified': 'Not yet read or verified', 'unavailable': 'Temporarily unavailable',
     'connection_required': 'Connection required', 'disconnected': 'Disconnected',
+    'connection_unknown': 'Connection uncertain',
 }
 def catalogue(inspection):
     """One coherent projection; preserve errors and old samples for diagnostics only."""
@@ -39,6 +40,8 @@ def catalogue(inspection):
                       api_state=p.get('api_state',state),measurement_qualification=p.get('measurement_qualification'),
                       value_semantics=p.get('value_semantics'),qualification_note=p.get('qualification_note'),
                       reason=None)
+        if state == 'connection_unknown':
+            result['invalidated_at'] = p.get('invalidated_at')
         fields[key] = result
         return result
 

@@ -7,6 +7,7 @@ import re
 import subprocess
 
 from .storage import ROOT
+from .observing_time import zone_names
 
 MODULES = (
     ('browser-id', ('newBrowserId',)),
@@ -19,7 +20,8 @@ INPUT_LIMIT = 2 * 1024 * 1024
 
 
 def modules():
-    parts = []
+    parts = ['const observingZoneNames=new Set('+json.dumps(zone_names())+');',
+             'const hasSiteZone=zone=>observingZoneNames.has(zone);']
     for name, exports in MODULES:
         script = (ROOT/'web'/(name+'.js')).read_text()
         script = re.sub(r'^import .+;\s*$', '', script, flags=re.MULTILINE)

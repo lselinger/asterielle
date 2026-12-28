@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
+import {siteClock} from '/observing-time.js';
 /* Weather presentation only. Accepts a normalized model; never retrieves data. */
 const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
 const ns='http://www.w3.org/2000/svg';
@@ -18,7 +19,7 @@ const value=(m,key,digits=0)=>{const p=m.values[key];return p?`${p.value.toFixed
 export function weatherWidget(host,model,view={hour:0,details:false},onChange=()=>{}){
  const previousHours=host.querySelector('.wx-hours');if(previousHours)view.hourScroll=previousHours.scrollLeft;
  host.replaceChildren();host.classList.add('wx-widget');host.dataset.state=model.state;
- const stamp=at=>at?new Intl.DateTimeFormat('en',{timeZone:model.zone,hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(at)):'Unknown';
+ const stamp=at=>at?siteClock(model.zone, {hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(at)):'Unknown';
  const shell=el('div','wx-shell'),top=el('div','wx-top'),label=el('span','wx-label',model.demo?'DEMO · NOT CURRENT WEATHER':model.live?(model.state==='unavailable'?'WEATHER UNAVAILABLE':'PROVIDER FORECAST · NOT A SENSOR'):'IMPORTED SNAPSHOT · OFFLINE');
  const freshness=el('span','wx-freshness',model.state==='stale'?'STALE':model.state==='checking'?'LOADING':model.state==='unavailable'?'UNAVAILABLE':'MODEL FORECAST');top.append(label,freshness);
  const place=el('h3','wx-site',model.site);shell.append(top,place);

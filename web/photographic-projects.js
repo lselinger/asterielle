@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Lonny Selinger
 // SPDX-License-Identifier: GPL-3.0-or-later
 import {projectContinueReason} from '/observatory-preferences.js';
-import {formatDuration, newId, visitGoalSeconds} from '/planner-model.js';
+import {formatDuration, newId, visitGoalSeconds, withPlanWrite} from '/planner-model.js';
 
 const route = '/api/projects/v1';
 const bands = {lp:'LP', ircut:'IR/CUT'};
@@ -72,15 +72,17 @@ async function read(url, options) {
   if (!response.ok) {
     const error=await response.json().catch(()=>null);
     if(response.status===401)throw Error('Your session expired. Sign in again, then reopen the project to resume.');
-    throw Error(error?.error||'Project service returned HTTP '+response.status+'. Retry when it is available.');
+    throw Object.assign(Error(error?.error||'Project service returned HTTP '+response.status+'. Retry when it is available.'),
+      {code:error?.code});
   }
   return response.json();
 }
 export function getProject(params={}) {
   return read(route+'?'+new URLSearchParams(params));
 }
-export async function projectWrite(action,value,request=identifier()) {
+export async function projectWrite(action,value,request=identifier(),admit) {
   const settings = await read('/api/settings/v1');
+  admit?.(settings);
   return read(route,{...(/^(history|coverage)-/.test(action)?{signal:AbortSignal.timeout(120000)}:{}),method:'POST',headers:{'Content-Type':'application/json',
     'X-OpenSeestar-CSRF':settings.csrf_token},body:JSON.stringify({action,request,value})});
 }
@@ -101,16 +103,16 @@ function dialog(title) {
   modal.showModal();
   return {modal,heading,body,status,close};
 }
-function processing(ui, action) {
+function processing(ui, action, disabled=()=>false) {
   return async event=>{
-    if (ui.modal.getAttribute('aria-busy')==='true') return;
+    if (disabled()||ui.modal.getAttribute('aria-busy')==='true') return;
     const trigger=event.currentTarget;
     trigger.disabled=true;
     ui.modal.setAttribute('aria-busy','true');
     ui.status.textContent='Working…';
     try { await action();ui.status.textContent=''; }
     catch (error) { ui.status.textContent=error.message; }
-    finally { trigger.disabled=false;ui.modal.removeAttribute('aria-busy'); }
+    finally { trigger.disabled=disabled();ui.modal.removeAttribute('aria-busy'); }
   };
 }
 
@@ -549,6 +551,14 @@ function showBalance(ui, project, show, hooks) {
     if(field&&field.composition_id===project.composition&&field.field_id!==project.root)
       buttons.append(button('Adopt the open revision',()=>goalEditor(ui,field,project,'adopt',hooks.getReference,project.mode,show)));
   }
+  if(!historical&&!project.archived){
+    buttons.append(button('Project outlook',processing(ui,async()=>{
+      const {showProjectOutlook}=await import('/project-outlook.js');
+      await showProjectOutlook(ui,project,()=>getProject({id:project.id}),()=>show(project.id).catch(error=>{
+        ui.status.textContent=error.message;
+      }));
+    })));
+  }
   buttons.append(pinned);
   if(project.mode==='physical'){
     buttons.append(link('Show coverage','/framing',projectFraming(project,{show:'coverage'})));
@@ -673,6 +683,37 @@ export async function reviewProjectVisits(projectId, hooks) {
     const inputs=[];
     const nominalReview=new Map();
     const wished=hooks.wish?.rows;
+    const outlook=hooks.wish?.context ? hooks.wish : null;
+    const boundActions=[];
+    const notice=node('p',undefined,'project-outlook-review-status');
+    notice.hidden=true;notice.setAttribute('role','status');
+    let obsolete=false;
+    function retire(error){
+      obsolete=true;
+      for(const row of inputs)row.opportunity.textContent=' · Prior visibility cleared';
+      for(const action of boundActions)action.disabled=true;
+      notice.textContent=error.message;
+      notice.hidden=false;
+    }
+    function checkReview(settings){
+      if(obsolete)throw Object.assign(Error(notice.textContent),{code:'outlook_changed'});
+      outlook?.verifyCurrent(settings);
+    }
+    function reviewButton(title,action){
+      const control=button(title,processing(ui,async()=>{
+        try {await action();}
+        catch(error){if(error.code==='outlook_changed')retire(error);throw error;}
+      },()=>obsolete));
+      boundActions.push(control);
+      return control;
+    }
+    function reviewWrite(action,value,request,recheck){
+      if(!outlook)return projectWrite(action,value,request);
+      return projectWrite(action,{...value,outlook:outlook.binding},request,settings=>{
+        checkReview(settings);
+        recheck?.();
+      });
+    }
     for(const goal of project.goals.filter(g=>g.remaining&&(!wished||wished.has(g.id)))){
       const matching=plan.items.filter(item=>lookup[item.id]?.project===project.id&&
         lookup[item.id].goal===goal.id&&lookup[item.id].confirmed&&item.target_id===goal.field&&
@@ -685,8 +726,8 @@ export async function reviewProjectVisits(projectId, hooks) {
       pick.type='checkbox';
       pick.setAttribute('aria-label','Select '+label);
       const maximum=Math.max(1,Math.min(wished?.get(goal.id)??720,Math.floor(goal.remaining/60)));
-      const minutes=number(wished?maximum:Math.min(maximum,30),maximum,label+' minutes tonight');
-      if(wished)pick.checked=true;
+      const minutes=number(wished&&!hooks.wish?.context?maximum:Math.min(maximum,30),maximum,label+' minutes tonight');
+      if(wished)pick.checked=!outlook||!matching.length;
       const excess=node('input');
       excess.type='checkbox';
       const cell=node('div');
@@ -717,8 +758,10 @@ export async function reviewProjectVisits(projectId, hooks) {
     }
     ui.body.replaceChildren(node('p',`${plan.name} · ${project.mode==='simulator'?'Holodeck simulation':'Physical project'} · Composition R${project.number}`),
       node('p','Review unfinished objectives and choose what to add. New visits start unscheduled. Existing requests remain in this browser’s plan.'),
-      grid.table);
-    if(wished)ui.body.append(node('p','Reviewed WISH objectives. Confirm the visit requests and project association here before SMART allocation.'));
+      grid.table,notice);
+    if(wished)ui.body.append(node('p',hooks.wish.context?
+      'Selected in Project outlook. Review the exposure request and project association before scheduling.':
+      'Reviewed WISH objectives. Confirm the visit requests and project association here before SMART allocation.'));
     if(!validMode)ui.body.append(node('p',project.archived?'Restore this project to continue.':'Switch observing mode to match this project.'));
     const matchingVisits=batch=>batch.visits.map(expected=>{
       const actual=hooks.plan()?.items.find(item=>item.id===expected.id);
@@ -726,8 +769,16 @@ export async function reviewProjectVisits(projectId, hooks) {
       return actual;
     });
     const confirm=async batch=>{
-      await projectWrite('confirm',{batch:batch.batch,plan:plan.id,visits:matchingVisits(batch),...revision});
+      const commit=async()=>{
+        if(outlook)await outlook.verify();
+        await reviewWrite('confirm',{batch:batch.batch,plan:plan.id,visits:matchingVisits(batch),...revision},
+          undefined,()=>matchingVisits(batch));
+      };
+      // Plan site and night writes use this same browser lock. The server
+      // checks its own site and survey under its configuration lock.
+      if(outlook)await withPlanWrite(commit);else await commit();
       await hooks.refreshLinks();
+      hooks.wish?.finish?.();
       ui.modal.close();
       hooks.focus(batch.visits[0].id);
     };
@@ -739,24 +790,25 @@ export async function reviewProjectVisits(projectId, hooks) {
     for(const batch of pending){
       const present=batch.visits.filter(v=>plan.items.some(i=>i.id===v.id)).length;
       const message=node('p','Pending project handoff · '+batch.visits.length+' visits. ');
-      if(present===batch.visits.length)message.append(button('Confirm saved project link',processing(ui,()=>confirm(batch))));
+      if(batch.outlook&&!outlook)message.append('Return to the original Project outlook review to confirm this link. Any saved visits remain here.');
+      else if(present===batch.visits.length)message.append(reviewButton('Confirm saved project link',()=>confirm(batch)));
       else if(!present) {
         const excess=node('input');excess.type='checkbox';
         message.append(batch.visits.map(v=>v.duration_minutes+' min '+bands[v.capture.filter]).join(' · '),' ',
           labelled('Allow a whole minute when less remains',excess),
-          button('Review and resume unsaved handoff',processing(ui,async()=>{
+          reviewButton('Review and resume unsaved handoff',async()=>{
             if(!validMode)throw Error('The project and current observing mode must match.');
             await hooks.wish?.verify();
-            const resumed=await projectWrite('resume',{batch:batch.batch,plan:plan.id,...revision,mode:project.mode,excess:excess.checked});
+            const resumed=await reviewWrite('resume',{batch:batch.batch,plan:plan.id,...revision,mode:project.mode,excess:excess.checked});
             await saveBatch(resumed);
-          })));
+          }));
       }
       else message.append('Some visits changed or were removed. The original handoff remains unconfirmed.');
       ui.body.append(message);
     }
     const actions=node('div',undefined,'project-actions');
     let attempt, fingerprint;
-    const submit=button('Add selected unscheduled visits',processing(ui,async()=>{
+    const submit=reviewButton('Add selected unscheduled visits',async()=>{
       if(!validMode||hooks.mode()!==project.mode)throw Error('The project and current observing mode must match.');
       const rows=inputs.filter(row=>row.pick.checked);
       if(!rows.length)throw Error('Select at least one objective.');
@@ -772,18 +824,24 @@ export async function reviewProjectVisits(projectId, hooks) {
       await hooks.wish?.verify();
       // The server rechecks pending nominal assumptions before returning an
       // earlier prepare result. Keep the request ID, even after a failed save.
-      const batch=await projectWrite('prepare',{project:project.id,plan:plan.id,rows:selected,mode:project.mode,...revision,
+      const batch=await reviewWrite('prepare',{project:project.id,plan:plan.id,rows:selected,mode:project.mode,...revision,
         ...(nominalReview.size?{nominal_review:nominal}:{})},attempt);
       await saveBatch(batch);
-    }));
+    });
     submit.disabled=!validMode||!inputs.length;
     actions.append(submit);
-    if(inputs.length)actions.append(button('Check this night’s visibility',processing(ui,async()=>{
+    if(inputs.length)actions.append(reviewButton('Check this night’s visibility',async()=>{
+      checkReview();
+      if(outlook)await outlook.verify();
       for(const row of inputs)row.opportunity.textContent=' · Calculating…';
       let result;
-      try {result=await hooks.visibility([...new Set(inputs.map(r=>r.goal.field))]);}
+      try {
+        result=await hooks.visibility([...new Set(inputs.map(r=>r.goal.field))]);
+        if(outlook)await outlook.verify();
+        checkReview();
+      }
       catch(error){
-        for(const row of inputs)row.opportunity.textContent=' · Visibility unavailable';
+        if(!obsolete)for(const row of inputs)row.opportunity.textContent=' · Visibility unavailable';
         throw error;
       }
       for(const row of inputs){
@@ -792,9 +850,26 @@ export async function reviewProjectVisits(projectId, hooks) {
         row.opportunity.textContent=Number.isFinite(seconds)?' · '+formatDuration(seconds)+' calculated opportunity':
           ' · Visibility unavailable';
       }
-    })));
+    }));
     const open=link('Open project in Picture Perfect','/framing',{field:project.root,project:project.id});
     actions.append(open);
     ui.body.append(actions);
+    if(outlook){
+      // The planner already consumes Settings, surveys and shared storage.
+      // Retire the dialog's own rendering when those inputs change.
+      const check=()=>{
+        if(obsolete)return;
+        try {checkReview();}
+        catch(error){retire(error);}
+      };
+      const settingsEvent='asterielle:visibility-status';
+      document.addEventListener(settingsEvent,check);
+      window.addEventListener('storage',check);
+      ui.modal.addEventListener('close',()=>{
+        document.removeEventListener(settingsEvent,check);
+        window.removeEventListener('storage',check);
+      },{once:true});
+      check();
+    }
   }catch(error){ui.status.textContent=error.message;}
 }
