@@ -1,6 +1,6 @@
 # Independent observing on the S30 Pro
 
-This guide describes experimental Alpha.6. See [offline pointing support](offline-pointing.md) for index setup and [Projects](user-guide/projects.md#physical-integration-in-manual-planning) for the rules on nominal and device-verified progress.
+This guide describes experimental Alpha.7. See [offline pointing support](offline-pointing.md) for index setup and [Projects](user-guide/projects.md#physical-integration-in-manual-planning) for the rules on nominal and device-verified progress.
 
 ## First connection
 

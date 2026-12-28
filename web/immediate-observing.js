@@ -615,7 +615,10 @@ function paint() {
     $('session-settings').textContent=(hasSettings?$('session-settings').textContent:'Filter')+status;
     $('session-settings').hidden=false;
   }
-  $('error').textContent = (recordedSession ? '' : connectionError) || networkError || s.error || '';
+  const equipmentError = s.error === 'camera_connection_ambiguous'
+    ? 'Camera connection unconfirmed. Check live equipment readings and any other controller before using Recover Control.'
+    : s.error;
+  $('error').textContent = (recordedSession ? '' : connectionError) || networkError || equipmentError || '';
   $('error').hidden = !$('error').textContent;
   const historical = !s.source || Boolean(connectionError) || ['stopped','failed'].includes(s.phase);
   $('evidence').textContent = historical ? '' : [s.acquisition_evidence, s.capture_evidence,

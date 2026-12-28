@@ -30,3 +30,16 @@ For private local qualification, `--pointing-indexes /absolute/path/to/indexes` 
 Sign Asterielle commits and annotated release tags with the maintainer's dedicated SSH signing identity. Configure the repository with Git's SSH signature format and the pinned public signing key. Use an allowed-signers file that binds the public key to the maintainer identity and Git namespace. Keep signing material outside the tree and release archives. Verify the key offered by the active SSH agent with `ssh-add -l` and use the reviewed signing identity for each separate checkout.
 
 Create commits with `git commit -S` and check them with `git verify-commit <revision>`. Assemble archives from the final signed revision. Create the release tag with `git tag -s <tag> <approved-revision> -F <message-file>`. Use `git verify-tag <tag>` and `git rev-parse '<tag>^{commit}'` before publication. Verify the published branch, tag object and peeled revision again after publication.
+
+## Required native connection check
+
+Keep each candidate in a new private directory. Use the reviewed commit’s checkout, Python 3.12 or newer and Bubblewrap with unprivileged namespaces. A native public build checks the finished archive before writing its checksum. A cross-build leaves this check pending. For each pending architecture, copy the exact archive and the same qualification script to a native host and run the first command below. Bring its JSON receipt back alongside the unchanged archive. Run the second command once on the combined set.
+
+```sh
+python3 scripts/qualify_portable.py run "$PACKAGES" "$FULL_COMMIT" "$VERSION"
+python3 scripts/qualify_portable.py pair "$PACKAGES" "$FULL_COMMIT" "$VERSION"
+```
+
+The check extracts the archive into temporary storage and launches the shipping server in a loopback-only namespace with a disposable profile. An independent HTTP peer must receive and verify the connection forms in order. It interrupts tracking readbacks, restores them and drops one release reply. The server must distinguish health from connection state, recover by reading, verify release without repeating the setter, and open and close the camera independently.
+
+A release needs a successful pair check. It prints the two qualified archive digests only after matching both receipts to the commit, version, check script and file bytes. Retain native logs and verify signed provenance and source correspondence separately. The receipts are test records. Release signatures remain a separate step. A simulator run, replay, cross-build or successful preflight alone leaves production dispatch unverified.

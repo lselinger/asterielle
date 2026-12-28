@@ -4,15 +4,16 @@
 
 Reuses the qualified false/ACK/true owner path after explicitly authorized release
 of residual Camera 1, Camera 0 and Telescope 0 links. Never creates a lease itself.
-No motion, acquisition, authentication, discovery scan or retry is implemented.
+No motion, shutter command, authentication, discovery scan or retry is implemented.
 """
 from contextlib import contextmanager
 from copy import deepcopy
 from threading import Event,current_thread
 import time
 from urllib.parse import urlencode
+from uuid import uuid4
 from asterielle.alpaca import HTTPTransport, AlpacaEndpoint, AlpacaError, S30_ALPACA_DRIVERS, _envelope, _property
-from asterielle.alpaca_connection import ack, read_interface_envelope, utc
+from asterielle.alpaca_connection import ack, observe_interface, read_interface_envelope, utc
 from asterielle.alpaca_setup import identity
 from .mount_recovery import S30_AUX_INTERFACES, stationary_span
 
@@ -127,6 +128,11 @@ class ConnectionRecovery:
                 self.mount_idle_stowed()
             elif any(connected[(kind,n)] for kind,n,_ in self.owners if kind=='camera'):
                 raise RecoveryStop('disconnected_mount_with_open_camera')
+            # A reconnect can erase the only completed image. Preserve readable
+            # obligations on confirmed cameras before releasing any interface.
+            for kind, number, owner in self.owners:
+                if kind == 'camera' and connected[kind, number]:
+                    self.preserve_unread_buffer(number, owner, records)
             for kind,number,owner in self.owners:
                 if not connected[(kind,number)]:continue
                 # Recheck actual idle state and all connections immediately before
@@ -297,6 +303,99 @@ class ConnectionRecovery:
         row['value'] = _property(data['Value'], value_type)
         return row['value']
 
+    def preserve_unread_buffer(self, number, owner, records):
+        from .acquisition import preserve, require_space
+        from .camera_buffer import BufferState, CameraBuffer
+        from .first_light import FIELD_IMAGE_TRANSFER_SECONDS
+
+        service = self.service
+        ledger = CameraBuffer(service.directory, self.record, number)
+        if not ledger.needs_preservation():
+            return
+        pending = ledger.read()
+        require_space(service.directory, 1)
+        # Critical evidence ages from the first read. Expiration blocks only
+        # the dispatch. An already completed, valid response can be retained.
+        expires = time.monotonic() + 2
+        device = ('camera', number)
+        camera_record = records[owner]
+        if (self.get(*device, 'connected', 'bool') is not True
+                or self.get(*device, 'camerastate', 'nonnegative_int') != 0
+                or self.get(*device, 'imageready', 'bool') is not True):
+            raise RecoveryStop('The previous camera image could not be verified for retrieval. The camera was left connected.')
+
+        def check_context():
+            left = self.remaining()
+            self.check_records(records)
+            if records[owner] != camera_record:
+                raise RecoveryStop('connection_record_changed_during_recovery')
+            if ledger.read() != pending:
+                raise RecoveryStop('camera_buffer_record_changed_during_recovery')
+            return left
+
+        def dispatch_deadline():
+            left = check_context()
+            if time.monotonic() >= expires:
+                raise RecoveryStop('Previous camera image verification expired before retrieval.')
+            return min(expires, time.monotonic() + left)
+
+        @contextmanager
+        def admit():
+            with service.lock:
+                dispatch_deadline()
+                yield dispatch_deadline
+
+        # The normal observation fence is installed for the GET itself.
+        # Check durable confirmation with that fence absent, before and after.
+        if not owner.confirmed_record(camera_record):
+            raise RecoveryStop('open_connection_without_confirmed_local_record')
+        timeout = min(FIELD_IMAGE_TRANSFER_SECONDS, check_context())
+        self.requests += 1
+        transaction = 100 + self.requests
+        path = f'/api/v1/camera/{number}/imagearray'
+        row = dict(method='GET', path=path, at=utc(), purpose='preserve_unread_buffer')
+        self.rows.append(row)
+        image = service._acquisition.image_factory(self.endpoint, number, cancel=self.stop)
+        def download(seconds):
+            return image.get_image(self.endpoint, path, seconds, client_id=4261,
+                                   transaction=transaction, write_guard=admit)
+
+        budget = service._session.budget if self.coordinated else None
+        try:
+            pixels = observe_interface((service, self.record), *device,
+                lambda: budget.call(image, 'GET', self.endpoint, path, timeout, download)
+                if budget is not None else download(timeout), snapshot=camera_record,
+                observations=records)
+        except RecoveryStop:
+            raise
+        except (OSError, ValueError) as error:
+            raise RecoveryStop('The previous camera image could not be downloaded. The camera was left connected.') from error
+        row['transfer_completed'] = True
+        identifier = uuid4().hex
+        # Driver identity and reliable ownership are not exposure attribution.
+        # Keep the raster even if the connection changes during or after receipt.
+        metadata = dict(source='synthetic_fixture' if image.fixture_only else 'native_alpaca',
+                        model=self.record['alpaca']['model'], received_at=utc(),
+                        captured_at=None, requested_exposure_seconds=None,
+                        actual_exposure_seconds=None, attribution='unverified')
+        try:
+            original = preserve(service.directory, pixels, identifier, camera=number,
+                                capture_metadata=metadata)
+        except (OSError, ValueError) as error:
+            raise RecoveryStop('The previous camera image could not be saved. The camera was left connected.') from error
+        row['capture_id'] = identifier
+        row['raster_sha256'] = original['sha256']
+        if image.closed is not True:
+            raise RecoveryStop('The previous image was saved. The retrieval socket could not be verified closed.')
+        def confirm_storage_context():
+            check_context()
+            if not owner.confirmed_record(camera_record):
+                raise RecoveryStop('connection_record_changed_during_recovery')
+
+        confirm_storage_context()
+        ledger.remember(original['sha256'])
+        ledger.write(BufferState(False, identifier, original['sha256']), expected=pending, validate=confirm_storage_context)
+
     def release(self,kind,number,records):
         remaining=self.remaining();self.requests+=1
         self.rows.append(dict(method='PUT',path=f'/api/v1/{kind}/{number}/connected',requested=False,at=utc()))
@@ -311,10 +410,12 @@ class ConnectionRecovery:
                 self.check_records(records)
                 if not owner.confirmed_record(records[owner]):
                     raise RecoveryStop('open_connection_without_confirmed_local_record')
+                owner.require_release_custody(self.record)
                 records[owner] = owner.retire_record(records[owner])
 
                 def validate():
                     self.check_records(records)
+                    owner.require_release_custody(self.record)
                     return time.monotonic() + self.remaining()
 
                 validate()

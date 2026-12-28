@@ -723,7 +723,7 @@ class ImmediateObserving:
             if action == 'field_preview_start':
                 return self.start_field_snapshot(value['seconds'], value['clear_of_sun'],
                                                  continuous=True, camera=value['camera'])
-            if self.state['source']=='alpaca' and action not in ('connect','disconnect','target'):
+            if self.state['source']=='alpaca' and action not in ('connect','disconnect','target','recover'):
                 raise PermissionError('The independent camera images its current field. Guided pointing needs a qualified mount connection.')
             if action in ('mount_mode','polar_align'):
                 if not self.adapter or self.state['phase'] not in ('ready','stopped'):
@@ -755,7 +755,16 @@ class ImmediateObserving:
                 from .alpaca_observing import AlpacaCamera
                 if value.get('source', 'alpaca') != 'alpaca':
                     raise ValueError('Choose an Alpaca telescope for recovery.')
-                self.adapter = AlpacaCamera(self, key)
+                if self.adapter is not None:
+                    # Retain the existing adapter and any unresolved motion or
+                    # acquisition state. Recovery never changes a live session.
+                    if (not isinstance(self.adapter, AlpacaCamera) or self.adapter.key != key
+                            or self.state['phase'] not in ('failed', 'action_required')
+                            or self.adapter.tracked or self.telescope._session.owned(self.adapter.record)
+                            or self.telescope._motion.unsafe() or self.telescope.retired_operation_pending()):
+                        raise PermissionError('Resolve the current equipment operation before recovering control.')
+                else:
+                    self.adapter = AlpacaCamera(self, key)
                 self.hardware_reserved.set()
                 self.publish(source='alpaca', phase='recovering', error=None, status=None,
                              tracking=None, hardware_prepared=False, acquired_target=None)

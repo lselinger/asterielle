@@ -52,7 +52,18 @@ def reconcile_connection(group,member,stamp,value,error):
   if (not observed or observed['value'] is True and stamp>=observed['received_at']) and (not loss or stamp>=loss):
    group.update(connection_lost=True,connection_lost_at=stamp)
 
+def interrupted_reading(group):
+ from .alpaca_telemetry import STOP_ERRORS
+ # A driver can still answer Connected while its instrument is silent.
+ # Keep that flag separate from essential, independently polled state.
+ required={'telescope':('slewing','tracking','altitude','azimuth'), 'camera':('camerastate',)}
+ return any(group['properties'].get(name,{}).get('outcome') in STOP_ERRORS
+            for name in required.get(group['device_type'],()))
+
 class EquipmentInspector:
+ def interrupted(self,key,kind,number):
+  return any(g['device_type']==kind and g['number']==number and interrupted_reading(g)
+             for g in self.snapshots.get(key,{}).get('groups',()))
  def __init__(self,service):self.service=service;self.snapshots={};self.generation=0;self.slow_due={};self.backoff={};self.optional_cursor={};self.identities={}
  def forget(self,key):
   self.snapshots.pop(key,None);self.slow_due.pop(key,None)
@@ -129,6 +140,9 @@ class EquipmentInspector:
      p.update(value=None,state='connection_required')
    g['status']='checking' if snapshot['state']=='running' and not g['properties'] else 'responding' if g['device_connected'] is True else 'disconnected' if g['device_connected'] is False else 'unavailable'
    g['availability']='connection_required' if g['device_connected'] is False else 'responding' if g['device_connected'] is True else 'stale' if connection.get('state')=='stale' else 'unavailable' if connection.get('network_attempted') else 'advertised'
+   g['telemetry_interrupted']=g['device_connected'] is True and interrupted_reading(g)
+   if g['telemetry_interrupted']:
+    g.update(status='unavailable',availability='unavailable')
    g['read_only_observation']=g['device_connected'] is True
    passive=g.get('passive_mount')
    if passive:

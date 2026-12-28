@@ -140,9 +140,9 @@ class AlpacaCamera:
         finally:
             self.service.lock.release()
 
-    def link_state(self, *, mount=False, wait_for_lock=False):
+    def link_state(self, *, mount=False, verifying_connection=False):
         service = self.service
-        if not service.lock.acquire(blocking=wait_for_lock):
+        if not service.lock.acquire(blocking=verifying_connection):
             return 'checking'
         try:
             owner = service._live if mount else service._equipment.owner('camera', 0)
@@ -150,6 +150,10 @@ class AlpacaCamera:
                 return 'disconnected'
             if not owner.owns(self.record) or service._session.safety:
                 return 'recovery'
+            # The dashboard also needs working instrument readbacks. A
+            # connection admission itself checks the lease, then reads state.
+            if not verifying_connection and service._inspector.interrupted(self.key, owner.kind, owner.number):
+                return 'stale'
             stamp = owner.links[self.key].get('observed_at')
             if stamp and 0 <= (datetime.now(timezone.utc)-datetime.fromisoformat(stamp)).total_seconds() < 30:
                 return 'verified'
@@ -208,7 +212,7 @@ class AlpacaCamera:
             if self.unsafe() or not owned:
                 raise RuntimeError('Control is unavailable. Disconnect the controlling observatory, then reconnect here.')
         self._action('session_read_state')
-        if self.link_state(wait_for_lock=True) != 'verified':
+        if self.link_state(verifying_connection=True) != 'verified':
             raise RuntimeError('Camera connection could not be verified. Check Equipment.')
         self.observe_mount()
         if self.observing.state['phase'] == 'action_required' and self.managing_mount:
@@ -249,7 +253,7 @@ class AlpacaCamera:
         finally:
             with self.service.lock:
                 self.managing_mount = self.service._live.owns(self.record)
-        if self.link_state(wait_for_lock=True) != 'verified':
+        if self.link_state(verifying_connection=True) != 'verified':
             raise RuntimeError('Camera control could not be verified. If another observatory is connected, disconnect it there and try again.')
         self.observe_mount()
         self.observing.publish(evidence='Onboard Alpaca equipment', tracking=None)
@@ -752,7 +756,7 @@ class AlpacaCamera:
         inventory = record.get('alpaca', {}).get('interfaces', ())
         if not any((item['device_type'], item['number']) == ('camera', 0) for item in inventory):
             return ''
-        message = ' · prior camera image remains unresolved'
+        message = 'An image still needs saving. Check communication and storage, then retry Disconnect in Observe.'
         try:
             if not needs_camera_preservation(service, record, 0):
                 return ''
@@ -760,7 +764,7 @@ class AlpacaCamera:
             with service.lock:
                 camera = service._equipment.owner('camera', 0)
                 if not camera.owns(record) or session.busy() or service._hardware_lease is not None:
-                    return message
+                    raise RuntimeError(message)
                 mount = service._live
                 lease = mount._leases.get(self.key) if mount.owns(record) else None
                 selection = dict.fromkeys(FIELDS)
@@ -772,10 +776,11 @@ class AlpacaCamera:
                 worker = session.thread
             worker.join()
             report = service._acquisition.report or {}
-            return (' · previous image preserved' if report.get('state') == 'previous_buffer_preserved'
-                    else message)
-        except (CaptureError, AlpacaError, OSError, PermissionError, ValueError):
-            return message
+            if report.get('state') != 'previous_buffer_preserved':
+                raise RuntimeError(message)
+            return ' · previous image preserved'
+        except (CaptureError, AlpacaError, OSError, PermissionError, ValueError) as error:
+            raise RuntimeError(message) from error
 
     def disconnect(self):
         with self.service.lock:

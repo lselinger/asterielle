@@ -647,6 +647,18 @@ class LiveDashboard:
             os.fsync(fd)
         finally:os.close(fd)
 
+    def require_release_custody(self, record):
+        """A release can discard the only copy, even on an idle camera."""
+        if self.kind != 'camera':
+            return
+        from .acquisition import needs_camera_preservation
+        try:
+            pending = needs_camera_preservation(self.service, record, self.number)
+        except (OSError, ValueError) as error:
+            raise AlpacaError('Cannot verify saved camera evidence. Check local storage before disconnecting.') from error
+        if pending:
+            raise AlpacaError('An image still needs saving. Check communication and storage, then retry Disconnect in Observe.')
+
     def action(self, value, *, independent_camera=False, field_accessory=None, recovery_record=None):
         if set(value) != {'action', 'id'} or value['action'] not in (
                 'live_connect', 'live_disconnect', 'live_reconcile', 'live_refresh', 'live_stop'):
@@ -705,6 +717,9 @@ class LiveDashboard:
                 raise PermissionError('Another interface has uncertain ownership or another telescope is active')
             if action == 'live_disconnect' and not self.owns(record):
                 raise PermissionError('No confirmed local ownership; use read-only Check connection')
+            if action == 'live_disconnect':
+                # A normal hold keeps the lease usable for another save attempt.
+                self.require_release_custody(record)
             if action == 'live_refresh' and link['phase']=='unknown' and not self.equipment:
                 raise PermissionError('Resolve uncertain connection state first')
             self.service._begin_hardware()
@@ -733,6 +748,7 @@ class LiveDashboard:
             epoch = self.service._epoch
         transport = None;requests = 0;mutated = False;finish_sentinel=True
         guard = releasing = None
+        keep_mount_record = False
         observations = {}
         def query(member='connected', setting=None, *, sentinel=False, expected=None):
             nonlocal requests, releasing
@@ -777,6 +793,7 @@ class LiveDashboard:
                             if mount is not None and not self.service._live.keeps_lease(record, mount):
                                 raise AlpacaError('mount_owner_lease_expired_or_context_lost')
                             if lease is not None:
+                                self.require_release_custody(record)
                                 # The durable proof is consumed before release. The
                                 # pinned lease still sets the deadline of this write.
                                 releasing = marker = self.retire_record(marker)
@@ -786,6 +803,8 @@ class LiveDashboard:
                                         or lease is not None and self._leases.get(key) is not lease
                                         or mount is not None and not self.service._live.keeps_lease(record, mount)):
                                     raise AlpacaError('connection_authority_changed_before_dispatch')
+                                if lease is not None:
+                                    self.require_release_custody(record)
                                 return authority_deadline(lease, mount)
 
                             validate()
@@ -892,10 +911,24 @@ class LiveDashboard:
                 self._mark(key, provenance='pending_connect')
                 pending = self.marker_data(with_identity=True)
                 link['intent']='uncertain';mutated=True
-                try:query(setting=True)
-                except Exception:
-                    try:query()
-                    except Exception:pass
+                # A missing Camera 0 reply stops control. It need not erase a
+                # separately confirmed mount's history. Pin that generation
+                # across the setter and the two independent checks below.
+                mount = self.service._live
+                prior_mount = (mount._leases.get(key) if independent_camera
+                               and self.kind == 'camera' and self.number == 0
+                               and sentinel is True and mount.owns(record) else None)
+                try:
+                    query(setting=True)
+                except Exception as failure:
+                    try:
+                        if (query() is False and prior_mount is not None
+                                and isinstance(failure, OSError)
+                                and query(sentinel=True, expected=observations[mount]) is True
+                                and self.marker_data(with_identity=True) == pending):
+                            keep_mount_record = mount.keeps_lease(record, prior_mount)
+                    except Exception:
+                        pass  # Preserve the original error and quarantine both links.
                     raise
                 if query() is not True:raise AlpacaError('connect_readback_failed')
                 _, confirmed = self._update_marker(pending, dict(pending[0], provenance='confirmed'))
@@ -961,7 +994,8 @@ class LiveDashboard:
                 if not self.marker.exists():self._mark(key)
                 # Camera 1 ambiguity does not establish a mount side effect.
                 # Its own guard survives; only an observed core change quarantines core state.
-                if not (independent_camera and self.number==1):self._quarantine_mount(key)
+                if not (independent_camera and self.number==1):
+                    self._quarantine_mount(key, keep_record=keep_mount_record)
             elif self.equipment and reason not in ('unowned_telescope_connection','already_connected_no_takeover','unsupported_interface_version'):
                 # A failed mount sentinel cannot leave a reusable local mount lease.
                 if link['history'] and link['history'][-1]['member']=='telescope0.connected':
@@ -986,12 +1020,15 @@ class LiveDashboard:
                 self.links[key]=link
                 self.job.update(state='complete', finished_at=utc(), requests=requests, error=link['error'])
 
-    def _quarantine_mount(self, key):
+    def _quarantine_mount(self, key, *, keep_record=False):
         with self.service.lock:
             self.service._live._leases.pop(key,None)
             mount = self.service._live.links.setdefault(key,self.empty())
             mount.update(phase='unknown',intent='uncertain',connected=None,error='equipment_connection_side_effect')
-            self.service._live._record_uncertainty(key)
+            # Never grant live authority here. A surviving record can only
+            # be reconciled through the supervised idle recovery checks.
+            if not keep_record:
+                self.service._live._record_uncertainty(key)
 
     def _observe_mount(self, record, connected, source, observations):
         """Retain a sentinel as an observation; never adopt another backend's link."""

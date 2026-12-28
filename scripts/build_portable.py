@@ -16,6 +16,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 import zipfile
@@ -376,6 +377,18 @@ def build(args):
         prefix = args.public_version or f'private-{revision[:12]}'
         archive = args.output / f'asterielle-{prefix}-linux-{args.arch}.tar.gz'
         write_archive(stage, archive, timestamp)
+        if args.public_version:
+            # A cross-build cannot qualify delivery through the target OS.
+            # A release requires both native receipts, checked together.
+            if platform.machine() == args.arch:
+                gate = ROOT / 'scripts/qualify_portable.py'
+                if gate.read_bytes() != source_file(revision, 'scripts/qualify_portable.py'):
+                    raise ValueError('Use the transport check from the signed release revision')
+                subprocess.run([sys.executable, '-I', gate, 'run', args.output,
+                                revision, args.public_version], check=True)
+            else:
+                print(f'PENDING native {args.arch} transport qualification', flush=True)
+            print('Before release run scripts/qualify_portable.py pair with both native receipts.', flush=True)
         with archive.with_suffix('.gz.sha256').open('x') as sums:
             sums.write(f'{sha(archive)}  {archive.name}\n')
         extracted = sum(path.stat().st_size for path in stage.rglob('*')

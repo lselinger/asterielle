@@ -71,8 +71,12 @@ class OperationBudget:
             try:_validate_path(base+('?Id='+query['Id'][0] if 'Id' in query else ''));allowed=True
             except (ValueError,KeyError,IndexError):allowed=False
         transfer_limit = 5
-        if (self.action == 'session_field_camera' and method == 'GET'
-                and base == f'/api/v1/camera/{self.preview_camera}/imagearray'):
+        recovery_image = (self.action == 'session_recover_idle' and method == 'GET'
+                          and base in ('/api/v1/camera/0/imagearray', '/api/v1/camera/1/imagearray'))
+        if recovery_image:
+            allowed = True
+        if recovery_image or (self.action == 'session_field_camera' and method == 'GET'
+                              and base == f'/api/v1/camera/{self.preview_camera}/imagearray'):
             from .first_light import FIELD_IMAGE_TRANSFER_SECONDS
             transfer_limit = FIELD_IMAGE_TRANSFER_SECONDS
         with self.lock:
@@ -99,6 +103,10 @@ class SessionTransport:
     def received(self):return self.raw.received
     @property
     def closed(self):return self.raw.closed
+    @property
+    def progress(self):
+        # Each wire exchange replaces the raw progress object.
+        return self.raw.progress
     def call(self,method,endpoint,path,timeout,invoke):
         session=getattr(self.service,'_session',None);budget=session.budget if session else None
         started=time.monotonic()
@@ -117,16 +125,18 @@ class SessionTransport:
         if contacted:self.service._contacts.record(endpoint,started,True,self.fixture_only)
         return result
     def get(self,endpoint,path,timeout):return self.call('GET',endpoint,path,timeout,lambda t:self.raw.get(endpoint,path,t))
-    def set_connected(self,endpoint,value,transaction,timeout):
-        return self.call('PUT',endpoint,'/api/v1/telescope/0/connected',timeout,lambda t:self.raw.set_connected(endpoint,value,transaction,t))
-    def set_interface_connected(self,endpoint,kind,number,value,transaction,timeout):
+    def set_connected(self,endpoint,value,transaction,timeout,**dispatch):
+        # Keep admission, cancellation and the first-write callback on the
+        # socket transport, inside the budgeted call. Fixtures omit these.
+        return self.call('PUT',endpoint,'/api/v1/telescope/0/connected',timeout,lambda t:self.raw.set_connected(endpoint,value,transaction,t,**dispatch))
+    def set_interface_connected(self,endpoint,kind,number,value,transaction,timeout,**dispatch):
         session=self.service._session
         if session.budget and session.budget.action in ('session_arm_open','session_arm_close') and value is not False:raise AlpacaError('arm_preparation_disconnect_only')
         if (kind=='camera' and number==1 and value is True and session.budget
                 and session.budget.action=='session_wide_camera_connect'
                 and not session.wide_core_observation_current(session.profile_id)):
             raise AlpacaError('wide_camera_core_observation_expired')
-        return self.call('PUT',endpoint,f'/api/v1/{kind}/{number}/connected',timeout,lambda t:self.raw.set_interface_connected(endpoint,kind,number,value,transaction,t))
+        return self.call('PUT',endpoint,f'/api/v1/{kind}/{number}/connected',timeout,lambda t:self.raw.set_interface_connected(endpoint,kind,number,value,transaction,t,**dispatch))
 
 
 class ObservatorySession:
@@ -219,6 +229,9 @@ class ObservatorySession:
         observe=getattr(self.service,'immediate_observing',None)
         control_blocked=bool(record and observe and getattr(getattr(observe,'adapter',None),'key',None)==key
                              and observe.state['phase']=='action_required')
+        if telemetry and any(g.get('telemetry_interrupted') and (g['device_type'],g['number']) in owns
+                             for g in telemetry['groups']):
+            control_blocked = True
         control_state = ('attention' if control_blocked or status == 'connected' and core_owned != 2 else status)
         result=dict(control_blocked=control_blocked,control_state=control_state,profile_id=self.profile_id,active=running,state=status,automatic=self.automatic,
             observation_session=self.observation and self.profile_id==key,
@@ -479,6 +492,9 @@ class ObservatorySession:
         # No setter or marker takeover is needed to inspect driver-permitted GET properties.
         self._observe(record,mode='summary')
         core=[g for g in self.service._inspector.view(record)['groups'] if (g['device_type'],g['number']) in (('telescope',0),('camera',0))]
+        if any(g.get('telemetry_interrupted') for g in core):
+            self._stage(record,'partial','Live readings interrupted. Check instrument state before resuming.')
+            return
         responding=sum(g['device_connected'] is True for g in core)
         phase='partial' if responding==1 else 'unavailable' if not responding else 'observing' if not self.owned(record) else 'connected'
         self._stage(record,phase,'Available equipment is responding.' if responding else 'Equipment readings are unavailable. Check power and the network connection.')

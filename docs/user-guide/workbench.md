@@ -1,6 +1,6 @@
 # Your personal Workbench
 
-[Knowledge Base](../index.md) · Alpha.6 guide
+[Knowledge Base](../index.md) · Alpha.7 guide
 
 ## What and why
 

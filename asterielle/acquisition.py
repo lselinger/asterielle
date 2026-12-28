@@ -859,7 +859,8 @@ class Acquisition:
                             require_space(self.service.directory, 1)
                         old_original = preserve(self.service.directory, old, old_id,
                             capture_metadata=dict(source=report['source'],model='Seestar S30 Pro',received_at=received,
-                                 captured_at=None,requested_exposure_seconds=None,gain=None),camera=target.number)
+                                 captured_at=None,requested_exposure_seconds=None,gain=None,
+                                 attribution='unverified'),camera=target.number)
                     except (CaptureError, OSError):
                         if buffer is not None:
                             received_raster = old

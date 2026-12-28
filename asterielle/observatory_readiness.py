@@ -11,7 +11,7 @@ def readiness(session):
             return p.get('state')=='available' and p.get('age_seconds') is not None and p['age_seconds']<30
         connected=f'{kind}:0' in owned
         observed=(connected or session.get('observation_session',False)) and fresh('connected') and props['connected']['value'] is True
-        responding=observed and (fresh('camerastate') and props['camerastate']['value']==0 if kind=='camera' else fresh('slewing') and props['slewing']['value'] is False)
+        responding=observed and not group.get('telemetry_interrupted') and (fresh('camerastate') and props['camerastate']['value']==0 if kind=='camera' else fresh('slewing') and props['slewing']['value'] is False)
         closed=fresh('connected') and props['connected']['value'] is False
         status='responding' if responding else 'connection_required' if closed else 'connected_readings_unavailable' if observed or connected else 'stale' if props.get('connected',{}).get('state')=='stale' else 'unavailable' if props.get('connected',{}).get('network_attempted') else 'not_checked'
         return dict(owned=connected,connection_verified=observed,responding=bool(responding),device_connected=False if closed else True if observed else None,

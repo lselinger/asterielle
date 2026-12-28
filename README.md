@@ -4,9 +4,9 @@
 
 Asterielle is a local, open-source observatory for Seestar smart telescopes. Explore the sky, compose a photograph, plan an observing session and follow it from a computer or phone. It runs on Linux and opens in your browser.
 
-[Get started](docs/getting-started/first-night.md) · [Knowledge Base](docs/index.md) · [Asterielle in Pictures](docs/gallery.md) · [Downloads](https://github.com/lselinger/asterielle/releases) · [Alpha.6 notes](docs/reference/alpha-6-release.md)
+[Get started](docs/getting-started/first-night.md) · [Knowledge Base](docs/index.md) · [Asterielle in Pictures](docs/gallery.md) · [Downloads](https://github.com/lselinger/asterielle/releases) · [Alpha.7 notes](docs/reference/alpha-7-release.md)
 
-> **Alpha.6 is an experimental prerelease.** Stay with the equipment during operation and review the [supported equipment and field limits](docs/user-guide/equipment.md) before observing. Supervised First Light demonstrated real acquisition; repeatable field qualification remains in progress. See the [Alpha.6 notes](docs/reference/alpha-6-release.md).
+> **Alpha.7 is an experimental prerelease.** Stay with the equipment during operation and review the [supported equipment and field limits](docs/user-guide/equipment.md) before observing. A Telephoto connection stall on firmware 10.26 remains under investigation. Prior First Light used an earlier setup. See the [Alpha.7 notes](docs/reference/alpha-7-release.md).
 
 ## From a wish to an observing programme
 
@@ -91,7 +91,7 @@ Download the Linux x86-64 or Linux ARM64 archive for your machine, verify its ch
 - [Private network access](docs/lan-access.md)
 - [Upgrade and rollback](docs/open-skies.md#back-up-and-restore-the-planner-workspace)
 
-The supported telescope path uses the owner-enabled onboard Alpaca service. Supervised field commissioning demonstrated optically verified Alt/Az acquisition, tracked imaging and stow on a Seestar S30 Pro with an earlier experimental build. Repeatable ordinary observing, independent EQ acquisition, supervised physical programmes and unattended operation remain unqualified. A previous driver did not supply the device timing required for verified project credit; check the driver installed at the telescope. Review the [Alpha.6 release notes](docs/reference/alpha-6-release.md), [equipment guide](docs/user-guide/equipment.md) and [outdoor preparation guide](docs/field-guides/prepare-observe.md).
+The supported telescope path uses the owner-enabled onboard Alpaca service. Supervised field commissioning demonstrated optically verified Alt/Az acquisition, tracked imaging and stow on a Seestar S30 Pro with an earlier experimental build. Repeatable ordinary observing, independent EQ acquisition, supervised physical programmes and unattended operation remain unqualified. A previous driver did not supply the device timing required for verified project credit; check the driver installed at the telescope. Review the [Alpha.7 release notes](docs/reference/alpha-7-release.md), [equipment guide](docs/user-guide/equipment.md) and [outdoor preparation guide](docs/field-guides/prepare-observe.md).
 
 ## Learn and contribute
 

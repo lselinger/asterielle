@@ -1,6 +1,6 @@
 # Quick Start
 
-Asterielle Alpha.6 is an experimental prerelease for supervised use on Linux x86-64 and 64-bit ARM. Previous supervised First Light produced genuine images and verified stow on the Seestar S30 Pro; repeatable field acceptance is still in progress. Read the [Alpha.6 release notes](docs/reference/alpha-6-release.md) and [equipment guide](docs/user-guide/equipment.md) before moving equipment.
+Asterielle Alpha.7 is an experimental prerelease for supervised use on Linux x86-64 and 64-bit ARM. A Telephoto connection stall on S30 Pro firmware 10.26 remains under investigation. Try Holodeck first. Read the [Alpha.7 release notes](docs/reference/alpha-7-release.md) and [equipment guide](docs/user-guide/equipment.md) before moving equipment.
 
 ## Start Asterielle
 
@@ -75,4 +75,4 @@ Search **Explore Sky** to discover an offline target, then choose **Add to Plan*
 
 See [LICENSE](LICENSE) and [notices and attribution](NOTICE.md).
 
-See the [Alpha.6 release notes](docs/reference/alpha-6-release.md) for features and qualification limits.
+See the [Alpha.7 release notes](docs/reference/alpha-7-release.md) for features and qualification limits.

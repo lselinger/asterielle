@@ -2,7 +2,7 @@
 
 [Outdoor field qualification](index.md)
 
-Use this playbook with experimental Alpha.6 or a separately reviewed candidate. The evidence log identifies the exact build. Physical acquisition has been demonstrated with experimental revisions in one supervised setup. Keep independent setup repeatability and the ordinary observing workflow open.
+Use this playbook with experimental Alpha.7 or a separately reviewed candidate. The evidence log identifies the exact build. Physical acquisition has been demonstrated with experimental revisions in one supervised setup. Keep independent setup repeatability and the ordinary observing workflow open.
 
 Use this playbook to qualify a reviewed candidate on an actual observing night. Start with one dependable target and add a second, a project panel or a survey while conditions permit. Save the first useful astronomical data before running optional interruption tests.
 

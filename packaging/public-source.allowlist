@@ -73,6 +73,9 @@ docs/clean-slate.md
 packaging/*
 requirements/*
 scripts/build_portable.py
+scripts/qualify_portable.py
+tests/test_session_dispatch.py
+tests/test_communication_recovery.py
 scripts/smart-runtime.c
 packaging/smart-runtime.json
 scripts/build-alpha-opencv.sh

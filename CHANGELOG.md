@@ -1,5 +1,7 @@
 # Changelog
 
+- [v0.1.0-alpha.7](docs/reference/alpha-7-release.md) corrects live connection requests and protects readable exposures during camera recovery and release.
+
 - [v0.1.0-alpha.6](docs/reference/alpha-6-release.md) includes guarded observing recovery, retained-photograph finalization, connection readback, site-local planning and direct Sky Dome manipulation.
 
 - [v0.1.0-alpha.5 · Photographic Intelligence](docs/reference/alpha-5-release.md) adds photographic finishing and stabilization.

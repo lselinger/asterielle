@@ -1,12 +1,12 @@
 # Equipment and connection state
 
-[Knowledge Base](../index.md) · [Alpha.6 release notes](../reference/alpha-6-release.md)
+[Knowledge Base](../index.md) · [Alpha.7 release notes](../reference/alpha-7-release.md)
 
 ## Supported equipment
 
 Asterielle's supervised telescope path uses the owner-enabled onboard Seestar Alpaca service on an S30 Pro in upright Alt/Az. Enable the service in the manufacturer's app, close other controllers, check the site and mount mode, and remain with the instrument. [Connect and observe](../independent-observing.md) · [First Light field playbook](../field-guides/first-light.md).
 
-The project's reported baseline for the next physical qualification is Seestar application **3.6.0-Beta1**, S30 Pro firmware **10.26**, and native Telephoto and Wide Angle hot-pixel correction completed on December 28, 2026. The installed Alpaca driver version awaits an actual readback. Earlier results retain their original version attribution; do not assume that they establish behaviour on this baseline.
+The project's reported baseline for the next physical qualification is Seestar application **3.6.0-Beta1**, S30 Pro firmware **10.26**, and native Telephoto and Wide Angle hot-pixel correction completed on December 28, 2026. The telescope, both cameras, both focusers and filter wheel reported driver **1.3.4**. The switch reported **0.4**. After a Telephoto connection timeout, some instrument reads stalled while management still answered. Camera operation on this baseline remains unverified. Earlier field results retain their original version attribution.
 
 ## Inspect what the equipment reports
 
