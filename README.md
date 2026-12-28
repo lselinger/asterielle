@@ -6,7 +6,7 @@ Asterielle is a local, open-source observatory for Seestar smart telescopes. Exp
 
 [Get started](docs/getting-started/first-night.md) · [Knowledge Base](docs/index.md) · [Asterielle in Pictures](docs/gallery.md) · [Downloads](https://github.com/lselinger/asterielle/releases) · [Alpha.6 notes](docs/reference/alpha-6-release.md)
 
-> This tree describes experimental Alpha.6. Supervised field acceptance remains in progress. See the [Alpha.6 notes](docs/reference/alpha-6-release.md) and [published releases](https://github.com/lselinger/asterielle/releases).
+> **Alpha.6 is an experimental prerelease.** Stay with the equipment during operation and review the [supported equipment and field limits](docs/user-guide/equipment.md) before observing. Supervised First Light demonstrated real acquisition; repeatable field qualification remains in progress. See the [Alpha.6 notes](docs/reference/alpha-6-release.md).
 
 ## From a wish to an observing programme
 
@@ -38,6 +38,10 @@ Expand the region into a mosaic to review calculated panels and overlap. Add sel
 
 *Holodeck planning demonstration. The proposal resolves one scheduling issue and allocates 6 h 35 min of observing time across five targets. Allocated wall time is separate from accepted photographic integration. [Still comparison](docs/images/convergence-smart-comparison.webp) · [Mission Control guide](docs/user-guide/mission-control.md).*
 
+## See your observing site
+
+In Mission Control, Clear Horizon combines your reviewed clear and obstructed sky measurements with target paths and observing windows. Open the Sky Dome to rotate and tilt the view with a mouse, touch or keyboard; **Overhead** restores the view. Project Outlook compares opportunities for a selected site and night and asks for a fresh review when the context changes. These are planning views, not permission to move equipment. [Sky Dome and Clear Horizon](docs/reference/clear-horizon.md) · [Project Outlook](docs/user-guide/projects.md#project-outlook).
+
 ## Discover, observe and follow along
 
 Explore Sky searches **133,447 actionable astronomical identities** offline by common name, designation and alias. **145 targets** have credited reference photographs. Inspect a target, explore its surrounding sky or add it to a plan.
@@ -54,7 +58,11 @@ In Workbench, arrange instruments around your observing session. Tonight's Plan 
 
 ## Your photographs
 
-Finish a completed integration in Picture Frame using reversible presentation controls, including star reduction, comparison and native-resolution JPEG export. Originals and linear scientific products remain available.
+Finish a completed integration in Picture Frame using reversible presentation controls, including star reduction, comparison and native-resolution JPEG export. If acquisition was interrupted, **Refine retained exposures** can create a separate integration from eligible saved originals without another capture. Isolated persistent detector defects can be corrected in detector coordinates before demosaicing when the data support it. Original FITS and scientific products remain available.
+
+![Asterielle finishing a recovered Iris integration](docs/images/showcase/alpha6-iris-recovery.png)
+
+*Genuine Asterielle screenshot from an offline recovery exercise using 23 First Light Iris exposures requested at 10 seconds each. The interruption was reproduced in a disposable profile; no new telescope exposure was made for this illustration. [Recovery and photographic provenance](docs/user-guide/workbench.md#recover-retained-exposures).*
 
 ![Andromeda Galaxy integrated and finished in Asterielle](docs/images/showcase/alpha4-andromeda.jpg)
 
@@ -70,7 +78,7 @@ Holodeck provides simulated equipment and observing conditions for practicing wo
 
 ![Observe replaying archived Andromeda exposures](docs/images/showcase/develop-andromeda-replay.png)
 
-*An unreleased development build replaying genuine archived Andromeda exposures through Recorded Sky. Asterielle integrates the recorded data without a telescope connection. See the [image provenance](docs/images/showcase/README.md#alpha5-imagery-review) for capture and processing context.*
+*A development build replaying genuine archived Andromeda exposures through Recorded Sky. Asterielle integrates the recorded data without a telescope connection. See the [image provenance](docs/images/showcase/README.md#alpha5-imagery-review) for capture and processing context.*
 
 [See the five cinematic environments and more application views](docs/gallery.md).
 
@@ -83,7 +91,7 @@ Download the Linux x86-64 or Linux ARM64 archive for your machine, verify its ch
 - [Private network access](docs/lan-access.md)
 - [Upgrade and rollback](docs/open-skies.md#back-up-and-restore-the-planner-workspace)
 
-The supported telescope path uses the owner-enabled onboard Alpaca service. Supervised field commissioning demonstrated optically verified Alt/Az acquisition, tracked imaging and stow on a Seestar S30 Pro using experimental builds derived from Alpha.5. The published Alpha.5 build and a repeatable ordinary-observer workflow have separate qualification records. Independent EQ acquisition, supervised physical programmes and unattended operation remain unqualified. Driver 1.3.4 did not supply the device timing required for verified project credit. Read the [Alpha.5 release notes](docs/reference/alpha-5-release.md) and [outdoor preparation guide](docs/field-guides/prepare-observe.md).
+The supported telescope path uses the owner-enabled onboard Alpaca service. Supervised field commissioning demonstrated optically verified Alt/Az acquisition, tracked imaging and stow on a Seestar S30 Pro with an earlier experimental build. Repeatable ordinary observing, independent EQ acquisition, supervised physical programmes and unattended operation remain unqualified. A previous driver did not supply the device timing required for verified project credit; check the driver installed at the telescope. Review the [Alpha.6 release notes](docs/reference/alpha-6-release.md), [equipment guide](docs/user-guide/equipment.md) and [outdoor preparation guide](docs/field-guides/prepare-observe.md).
 
 ## Learn and contribute
 
@@ -91,7 +99,7 @@ See the [qualification roadmap](docs/roadmap.md) and [contributor guide](CONTRIB
 
 The [Knowledge Base](docs/index.md) is the authoritative collection of observer guides, photographic workflows and field preparation. It is available with the source documentation for offline reading. The [GitHub Wiki](https://github.com/lselinger/asterielle/wiki) is a controlled derivative of the versioned guides and may describe an earlier release.
 
-Asterielle began under the working name OpenSeestar and is independent of the telescope manufacturer. Created and maintained by **Lonny Selinger**. Asterielle is pronounced approximately “uh-STAIR-ee-ul.”
+Asterielle began under the working name OpenSeestar and is independent of the telescope manufacturer. Created and maintained by **Lonny Selinger**, with AI-assisted engineering and human-led decisions and review. Photographic processing follows the [Photographic Integrity Charter](docs/user-guide/workbench.md#photographic-integrity-charter). Asterielle is pronounced approximately “uh-STAIR-ee-ul.”
 
 [Build from source](docs/portable-release-build.md) · [Project story](docs/our-story.md) · [Changelog](CHANGELOG.md) · [Support Asterielle](https://buymeacoffee.com/asterielle)
 

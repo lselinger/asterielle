@@ -1,6 +1,6 @@
 # Independent observing on the S30 Pro
 
-This guide describes experimental Alpha.5. See [offline pointing support](offline-pointing.md) for index setup and [Projects](user-guide/projects.md#physical-integration-in-manual-planning) for the rules on nominal and device-verified progress.
+This guide describes experimental Alpha.6. See [offline pointing support](offline-pointing.md) for index setup and [Projects](user-guide/projects.md#physical-integration-in-manual-planning) for the rules on nominal and device-verified progress.
 
 ## First connection
 
@@ -29,7 +29,7 @@ In Alpha.5, **Check heater** reads the qualified S30 Pro dew switch, then **Turn
 
 An explicit choice survives changing targets and reloading Observe. Workbench manual filter choices update the same saved preference, and **Add to plan** carries the selected band. An authorized MAGIC programme uses its reviewed filter and rejects conflicting manual requests.
 
-**Disconnect** releases a stationary owned camera where offered. **Stow & disconnect** requires attendance, clearance, idle equipment and a known Alt/Az encoder signature. From a qualified away-from-home pose the backend releases the camera, obtains a separate mount lease, dispatches one Park, and checks the home switch and altitude twice. A stationary home reading avoids redundant motion. Stationary Home, Park and release were exercised indoors with S30 Pro onboard Alpaca 1.3.1-1 and 1.3.4. These results cover the equipment lifecycle. Tracked sky imaging remains a separate qualification. Wait for the readback and verify physical closure yourself before powering down. **Refresh equipment** refreshes the timestamped readings where available. Current-field capture requires an owned telephoto camera and a stationary mount with tracking off. An active or unresolved peer interface can prevent capture. Target imaging verifies mount and camera ownership and tracking for every tracked exposure.
+**Disconnect** releases a stationary owned camera where offered. **Stow & disconnect** requires attendance, clearance, idle equipment and a known Alt/Az encoder signature. From a qualified away-from-home pose the backend checks current authority and fresh stationary altitude and azimuth evidence before a Park command. It checks the resulting home and equipment readbacks and releases verified owned interfaces when safe. A stationary home reading avoids redundant motion. Indoor Home, Park and release were exercised with S30 Pro onboard Alpaca 1.3.1-1 and 1.3.4; supervised First Light later demonstrated tracked sky imaging and physical stow on its recorded baseline. Repeatable observing and release remain separate field qualifications. Wait for the readback and verify physical closure yourself before powering down. **Refresh equipment** refreshes the timestamped readings where available. Current-field capture requires an owned telephoto camera and a stationary mount with tracking off. An active or unresolved peer interface can prevent capture. Target imaging verifies mount and camera ownership and tracking for every tracked exposure.
 
 The [ASCOM camera interface](https://ascom-standards.org/library/html/T_ASCOM_Common_DeviceInterfaces_ICameraV3.htm) defines `LastExposureDuration` as measured shutter time and `LastExposureStartTime` as a UTC FITS timestamp. The S30 Pro onboard Alpaca driver 1.3.4 returned error 1024 for both. Asterielle preserves the raster, requested duration (`REQEXPT`) and host command and receipt times (`CMDSTART` and `DATE-REC`). Those host times can rule out inconsistent device timing. They include readout and transfer and cannot measure the shutter.
 
@@ -51,7 +51,7 @@ The local solver searches within two degrees of the hint at the S30 Pro telephot
 
 Check the reported mount mode and driver version before connecting for control. Guarded GoTo, optical recovery and the arm workflows in this guide apply to upright Alt/Az. In EQ, preserve the manufacturer's setup and check the application's availability messages. Independent EQ pointing still requires supervised qualification.
 
-For a cold or handed-off mount, check Home, altitude, Park, Tracking and Slewing separately from interface connections. Home can assert before the arm finishes folding. When the driver leaves battery and supply state unavailable, check the manufacturer's app after a safe handoff. The [First Light incident checklist](field-guides/first-light.md#if-pointing-or-park-disagrees-with-the-instrument) covers the readbacks and the native support-log receipt.
+For a cold or handed-off mount, check Home, altitude, azimuth, Park, Tracking and Slewing separately from interface connections. Home can assert before the arm finishes folding. When the driver leaves battery and supply state unavailable, check the manufacturer's app after a safe handoff. The [First Light incident checklist](field-guides/first-light.md#if-pointing-or-park-disagrees-with-the-instrument) covers the readbacks and the native support-log receipt.
 
 ### Inspecting a frame journal
 

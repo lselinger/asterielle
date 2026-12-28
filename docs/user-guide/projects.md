@@ -1,6 +1,6 @@
 # Photographic Projects
 
-[Knowledge Base](../index.md) · Alpha.5 workflow with Alpha.4 differences identified below
+[Knowledge Base](../index.md) · Alpha.6 guide
 
 ## What and why
 
@@ -24,11 +24,11 @@ Separate panel and filter goals make a multi-night intention easier to resume. H
 
 ### Project outlook
 
-**Unreleased development build.** Open an active project and choose **Project outlook**. Select a site, a pinned field or mosaic panel objective, and the first evening in the site's time zone. Check seven consecutive nights or one night per week for seven weeks. The view uses the saved site window and applicable planning limits when available. The defaults are local noon to noon, 30° minimum altitude and all directions.
+Open an active project and choose **Project outlook**. Select a site, a pinned field or mosaic panel objective, and the first evening in the site's time zone. Check seven consecutive nights or one night per week for seven weeks. The view uses the saved site window and applicable planning limits when available. The defaults are local noon to noon, 30° minimum altitude and all directions.
 
-The site list identifies the configured default from Settings and saved alternatives by source and coordinates. Choose a saved alternative deliberately to use its pinned location. A configured-site plan follows Settings. Changing its location invalidates prior windows and incompatible obstruction measurements. Review the new site and dates before continuing.
+Planning calculations and displayed local clocks use the packaged IANA 2026f time-zone rules. The site list identifies the configured default from Settings and saved alternatives by source and coordinates. Choose a saved alternative deliberately to use its pinned location. A configured-site plan follows Settings. Changing its location invalidates prior windows and incompatible obstruction measurements. Review the new site and dates before continuing.
 
-When an open review no longer matches its site or night, Outlook clears its visibility result and asks you to review the night again. Any saved visits remain in the plan. If a confirmation was interrupted, restore the original review inputs and reopen that review to confirm the saved link.
+When an open review no longer matches its site or night, Outlook clears its visibility result and asks you to review the night again. Any saved visits remain in the plan with their saved UTC interval and original site context. This also applies if another browser changes the configured site. If a confirmation was interrupted, restore the original review inputs and reopen that review to confirm the saved link.
 
 The outlook compares usable time under astronomical darkness with obstruction and uncertainty. Expand **Intervals and reasons** for the exact site-local boundaries and UTC offsets. Clearance can change when a survey expires or no longer applies to the site. The field centre is the reference for the calculation. A complete camera frame can encounter different obstructions. Review weather separately before observing.
 

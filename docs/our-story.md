@@ -17,6 +17,6 @@ From a desktop workstation to a Raspberry Pi, the philosophy remains simple:
 
 Asterielle is built around genuine astronomical data, transparent processing and respect for the photons we collect.
 
-Created and maintained by Lonny Selinger.
+Created and maintained by Lonny Selinger, with AI-assisted engineering and human-led decisions and review. The [Photographic Integrity Charter](user-guide/workbench.md#photographic-integrity-charter) governs the processing of astronomical images.
 
 Clear skies, and welcome to Asterielle.

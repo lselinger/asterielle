@@ -21,7 +21,9 @@ PAGES = [
  'docs/reference/wish.md','docs/reference/night-choreographer.md','docs/reference/magic.md',
  'docs/reference/weather-intelligence.md','docs/reference/clear-horizon.md',
  'docs/reference/filesystem-lifecycle.md','docs/field-guides/first-light.md',
- 'docs/alpha-4-release.md']
+ 'docs/alpha-4-release.md','docs/reference/alpha-5-release.md',
+ 'docs/reference/alpha-6-release.md','docs/user-guide/equipment.md',
+ 'docs/independent-observing.md','docs/offline-pointing.md','docs/roadmap.md']
 NAMES = {p: ('Home' if p == 'docs/index.md' else p[5:-3].replace('/','--')) + '.md' for p in PAGES}
 LINK = re.compile(r'(!?\[[^\]]*\]\()([^\s)]+)(\))')
 

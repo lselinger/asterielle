@@ -57,3 +57,10 @@ These assets are exact copies of retained photographic and browser outputs. The 
 | `develop-andromeda-replay.png` | Authenticated Chromium capture during a six-frame, 120-second Recorded Sky replay using a packaged development build. | `056439d156ba97d59f4935e5191d1cf9a405aedd4d9b3d602443c6e7ef0e6814` |
 
 The two JSON files alongside the photographs record their finishing parameters and integrated FITS hashes. Natural is a photographic presentation, not a calibrated spectral measurement. The 57-minute Wizard selection differs from both the protected 40-minute reference and the separately processed native Seestar image. This gallery makes no matched native-processing comparison.
+
+## Alpha.6 Iris recovery
+
+`alpha6-iris-recovery.png` is a byte-for-byte retained authenticated Asterielle browser screenshot from an offline packaged recovery exercise. It shows the Photon finishing interface after recovering an integration from 23 genuine Christmas First Light Iris exposures, each requested at 10 seconds. The interrupted session was reproduced in a disposable profile; no telescope was connected and no additional exposure was taken for the screenshot. Its displayed processing date is the replay date, not the original sky-acquisition date. The original FITS and original photograph remain separate and unchanged. This example establishes neither measured shutter duration nor superiority to native telescope processing.
+
+- Size: 1,323,437 bytes; dimensions: 1440 × 1000.
+- SHA-256: `bf432dd5a020bac49c1ac7f8698b0927f2db6dfbc449e8d53d496ad0859c1d3e`.

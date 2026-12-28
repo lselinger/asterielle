@@ -1,6 +1,6 @@
 # Mission Control
 
-[Knowledge Base](../index.md) · Alpha.4 guide
+[Knowledge Base](../index.md) · Alpha.6 guide
 
 ## What and why
 
@@ -22,6 +22,12 @@ For a configured real site, open **Weather outlook** before choosing SMART. Read
 Use **Make a WISH** or **Plan controls → WISH** to compare photographic intentions before deciding which visits to plan. WISH can follow existing project objectives or keep a simple standalone target across nights. [Set up wishes and compare opportunities](../reference/wish.md).
 
 Use **Plan controls → Night Choreographer** to coordinate multiple wishes across evenings and review transitions, unavailable time and changes before transferring a scheduled night here. [Review a coordinated programme](../reference/night-choreographer.md).
+
+## Review the site and Sky Dome
+
+Open **Site & skyline** to review the selected site's Clear Horizon measurements. Edit clear and obstructed bands and leave unmeasured directions unknown. Open **Sky Dome** to inspect the survey and calculated target trajectory. Drag with a mouse or one finger to rotate and tilt. With the dome focused, use the arrow keys or press **Home** to reset; **Overhead** and the explicit view controls remain available. The view does not move the telescope. [Clear Horizon and Sky Dome](../reference/clear-horizon.md).
+
+[Project Outlook](projects.md#project-outlook) compares a selected project's opportunities across nights for the chosen site. A changed site or night calls for a new review; saved visits retain their site and UTC interval. The packaged IANA 2026f rules provide both the observing-window calculations and displayed site-local times.
 
 ## What this makes possible
 

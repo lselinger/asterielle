@@ -2,7 +2,7 @@
 
 [Outdoor field qualification](index.md)
 
-**Purpose.** Establish a safe, traceable real-sky session. This is an outstanding qualification activity, not a claim of completed Alpha.4 outdoor acceptance.
+**Purpose.** Establish a safe, traceable real-sky session. Previous supervised First Light demonstrated acquisition and stow; repeatable ordinary observing and the other field gates remain outstanding.
 
 **Before dark**
 

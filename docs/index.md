@@ -26,6 +26,7 @@ Start with a first virtual night, then follow the paths that suit your own obser
 ## Your observatory
 
 - [Your personal Workbench and Photon Finish](user-guide/workbench.md)
+- [Equipment, connection state and supported operation](user-guide/equipment.md)
 - [Terrestrial and Wide Angle controls](user-guide.md#terrestrial-viewing)
 - [Run a reviewed observing programme with MAGIC](reference/magic.md)
 - [Observatory administration](user-guide/administration.md)
@@ -40,4 +41,4 @@ Start with a first virtual night, then follow the paths that suit your own obser
 
 The guide text and images can be read offline with the repository or source archive. External resources and optional sky surveys need a connection. The [documentation lifecycle](reference/documentation-process.md) defines review and controlled Wiki publication.
 
-Outdoor astronomical qualification remains outstanding. Holodeck is simulated. Recorded Sky replays archived exposures. Physical acquisition and project credit require their own evidence. [Published Alpha.4 release notes](alpha-4-release.md) describe the released build. The development guides for [offline pointing](offline-pointing.md), [Projects](user-guide/projects.md), [Night Choreographer](reference/night-choreographer.md) and [Photon Finish](user-guide/workbench.md) identify subsequent changes.
+An earlier supervised First Light demonstrated physical acquisition and stow. Repeatable field qualification remains outstanding. Holodeck is simulated; Recorded Sky replays archived exposures. Physical project credit requires its own evidence. Start with the [Alpha.6 release notes](reference/alpha-6-release.md), [offline pointing](offline-pointing.md), [Projects](user-guide/projects.md) and [Photon Finish](user-guide/workbench.md).

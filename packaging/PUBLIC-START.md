@@ -1,6 +1,6 @@
 # Quick Start
 
-Asterielle runs locally on Linux. See [Alpha.3 release notes](docs/alpha-3-release.md). Alpha.1.2.2 indoor qualification covered the Seestar S30 Pro in Alt/Az on firmware 9.75 (2975) and onboard Alpaca driver 1.3.4. Read the [Alpha.1.2 limits](docs/alpha-1.2.md) before moving equipment.
+Asterielle Alpha.6 is an experimental prerelease for supervised use on Linux x86-64 and 64-bit ARM. Previous supervised First Light produced genuine images and verified stow on the Seestar S30 Pro; repeatable field acceptance is still in progress. Read the [Alpha.6 release notes](docs/reference/alpha-6-release.md) and [equipment guide](docs/user-guide/equipment.md) before moving equipment.
 
 ## Start Asterielle
 
@@ -51,7 +51,7 @@ Open **Equipment** to check the mount, tracking and storage. Add **Live Camera**
 7. **Point or start imaging.** Use **Point at target** when the independent target panel offers it and you want GoTo only. Choose **Image Now** to point and start acquisition. Open **Capture settings** when you need to review exposure and focus options. Leave the equipment safe and stationary if a control is unavailable or the app reports uncertain status. For manufacturer-prepared EQ, retain the telescope's existing mode and alignment. Independent EQ imaging remains unqualified and guided polar alignment is outside this Alpha.
 8. **Follow the session.** Watch **Session** in Observe for status, progress and previews. With configured secure access, **Pocket Observatory** shares session status on your phone. Find it in **Navigate** in Workbench. **Connect Phone** is in the same menu. For a hardware-free walkthrough with registered exposures, choose **Recorded Sky**, select a dataset and use **Start Replay**.
 9. **Stop and put away.** Choose **Stop Imaging** in **Session** while capturing and wait for completion or idle. For a connected telescope use **Stow & disconnect**, wait for the equipment readback, then personally verify that the arm is closed and the motion path is clear before powering down or carrying it. **Stop Replay** affects only a Recorded Sky session. During preparation the action can appear as **Stop**.
-10. **Open and export your results.** Use **Navigate → Sessions & Images**, select the observation and choose a product. Use **Export** for the formats that are available. **Scientific FITS** retains scientific pixel data; JPEG and PNG are presentation exports.
+10. **Open and export your results.** Use **Navigate → Sessions & Images**, select the observation and choose a product. Use **Export** for the formats that are available. **Scientific FITS** retains scientific pixel data; JPEG and PNG are presentation exports. If a session was interrupted, choose **Refine retained exposures** when offered to create a separate integration from the accepted originals, then use **Finish photograph** and **Export finished JPEG**. [Recovery and finishing](docs/user-guide/workbench.md#recover-retained-exposures).
 
 ## Troubleshooting
 
@@ -59,7 +59,7 @@ Open **Equipment** to check the mount, tracking and storage. Add **Live Camera**
 - **No telescope found.** Check power and the shared network, close other controllers, and confirm the onboard service is enabled. A guest network can isolate devices.
 - **Pointing or imaging is unavailable.** Check saved location, mount mode, target visibility, physical clearance and the ongoing operation. Stop if movement or ownership is unclear.
 - **Another observatory is already connected.** Disconnect it there first. Asterielle leaves an active controller in charge. If a link was interrupted, follow the offered **Recover Control** or **Check mount position** action after the telescope has stopped.
-- **A capture was interrupted.** Open the session before restarting it. Asterielle checks the camera and storage, preserves completed exposures and reports any remaining uncertainty.
+- **A capture was interrupted.** Open the session before restarting it. Inspect the camera and retained files, follow the displayed recovery guidance and preserve uncertain results. Eligible accepted exposures can be finalized separately without taking another exposure. [When things go wrong](docs/troubleshooting/recovery.md).
 - **Package does not start.** Verify the architecture and extract the entire archive. Asterielle requires glibc 2.34 or newer and a current browser. The portable bundle supplies its own runtime.
 - **Client cannot open HTTPS.** Compare the public CA fingerprint, verify the selected address and follow [Private network access](docs/lan-access.md). Treat certificate and address warnings as reasons to fix trust or renew the certificate.
 

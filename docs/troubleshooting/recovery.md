@@ -1,6 +1,6 @@
 # When things go wrong
 
-[Knowledge Base](../index.md) · Alpha.3 candidate guide
+[Knowledge Base](../index.md) · Alpha.6 guide
 
 ## What and why
 
@@ -17,6 +17,14 @@ Keep the current draft, observing evidence and equipment state visible while you
 ![The browser connection was unavailable when Save was attempted in a disposable demonstration. The notice says the outcome could not be confirmed and the draft is still present.](../images/knowledge-base/save-uncertain.png)
 
 *The browser connection was unavailable when Save was attempted in a disposable demonstration. The notice says the outcome could not be confirmed and the draft is still present.*
+
+## Equipment and saved photographs
+
+**Connection uncertain** means a current connection could not be established from the available readbacks. Earlier timestamped readings may still help you understand the sequence, but do not establish current state. Open **Equipment → Technical equipment details → Inspect equipment** or the offered read-only connection check. Wait for current evidence; check the physical equipment and clearance before proceeding. If another application owns a connection, release it through that application. Asterielle does not assume a connected interface belongs to it. [Equipment guide](../user-guide/equipment.md).
+
+A lost acknowledgement does not prove that the command failed. Check the current mount, camera and stored result before deciding on another operation. If a camera transfer is unresolved, follow the recovery hold and avoid repeating an exposure whose outcome is unknown.
+
+For an interrupted session, preserve all original FITS and session files. When **Refine retained exposures** is offered in **Sessions & Images**, it creates a separate integration from eligible accepted exposures without a new capture. If recovery is unavailable, check storage and the displayed explanation. [Recover retained exposures](../user-guide/workbench.md#recover-retained-exposures).
 
 ## What this makes possible
 
