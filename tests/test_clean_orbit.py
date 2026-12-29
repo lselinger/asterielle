@@ -21,6 +21,7 @@ from asterielle.imaging_sessions import SessionEngine
 from asterielle.immediate_observing import ImmediateObserving
 from asterielle.observatory_storage import (FinalizationSpaceError, ObservatoryStorage, camera_finalization_budget,
                                              integration_budget, require_capacity)
+from asterielle.server import ObservatoryHTTPServer
 from asterielle.settings import Conflict, SettingsStore
 from scripts.build_portable import prune_runtime_files, verify_runtime_links
 
@@ -255,6 +256,31 @@ with patch('asterielle.settings.os.replace', side_effect=interrupted):
         recorded_sky.save_integration(stack, retry, 'M31', None, source='recorded')
         self.assertEqual((retry / 'integrated.fits').read_bytes(), b'staged science')
         self.assertEqual(original.read_bytes(), b'original')
+
+    def test_request_slot_cleanup_does_not_swallow_shutdown(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from unittest.mock import sentinel
+
+        with ObservatoryHTTPServer(('127.0.0.1', 0), BaseHTTPRequestHandler, bind_and_activate=False) as server:
+            for worker_finished in (False, True):
+                with self.subTest(worker_finished=worker_finished):
+                    def interrupted_start(*_):
+                        if worker_finished:
+                            server.release_request()
+                        raise KeyboardInterrupt()
+
+                    with patch.object(ThreadingHTTPServer, 'process_request', side_effect=interrupted_start):
+                        with self.assertRaises(KeyboardInterrupt):
+                            server.process_request(sentinel.socket, sentinel.address)
+                    if not worker_finished:
+                        self.assertEqual(server.management_pending, 1)
+                        server.release_request()
+                    self.assertEqual(server.management_pending, 0)
+
+            with patch.object(ThreadingHTTPServer, 'process_request', side_effect=RuntimeError('cannot start thread')):
+                with self.assertRaisesRegex(RuntimeError, 'cannot start thread'):
+                    server.process_request(sentinel.socket, sentinel.address)
+            self.assertEqual(server.management_pending, 0)
 
     def test_portable_removes_unused_links_in_either_walk_order(self):
         for target_first in (False, True):
