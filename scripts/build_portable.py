@@ -151,12 +151,14 @@ def stage_public_opencv(revision, stage, site, module, sources, machine):
                 required_glibc=spec['required_glibc'][machine])
 
 
-def prune_unused_utility_links(runtime):
-    # The corresponding standalone developer tools are removed above the
-    # portable runtime boundary. Python entry points and library links remain.
-    for name, target in (('pydoc3', 'pydoc3.14'), ('python3-config', 'python3.14-config')):
-        path = runtime / 'bin' / name
-        if path.is_symlink() and os.readlink(path) == target and not path.exists():
+def prune_runtime_files(runtime):
+    """Drop build files and unused CLI tools regardless of symlink order."""
+    executable_dir = runtime / 'bin'
+    for path in runtime.rglob('*'):
+        build_file = path.suffix in ('.a', '.pyc', '.pyo')
+        unused_tool = path.parent == executable_dir and (
+            not path.name.startswith('python') or path.name.endswith('-config'))
+        if (build_file or unused_tool) and (path.is_symlink() or path.is_file()):
             path.unlink()
 
 
@@ -212,13 +214,7 @@ def stage_runtime(revision, stage, inputs, wheelhouse, pins, scratch, runner, op
                  *site.glob('pip*'), *runtime.glob('lib/python3.14/config-*')]:
         if path.is_dir() and not path.is_symlink():
             shutil.rmtree(path)
-    for path in runtime.rglob('*'):
-        if path.is_file() and (path.suffix in ('.a', '.pyc', '.pyo') or
-                               path.parent == runtime / 'bin' and not path.name.startswith('python')):
-            path.unlink()
-        elif path.is_file() and path.parent == runtime / 'bin' and path.name.endswith('-config'):
-            path.unlink()
-    prune_unused_utility_links(runtime)
+    prune_runtime_files(runtime)
     verify_runtime_links(runtime)
     # Remove compiler output paths in unused build sysconfig metadata. Keep the
     # runtime configuration API but replace these known build-only locations.

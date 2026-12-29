@@ -22,7 +22,7 @@ from asterielle.immediate_observing import ImmediateObserving
 from asterielle.observatory_storage import (FinalizationSpaceError, ObservatoryStorage, camera_finalization_budget,
                                              integration_budget, require_capacity)
 from asterielle.settings import Conflict, SettingsStore
-from scripts.build_portable import prune_unused_utility_links, verify_runtime_links
+from scripts.build_portable import prune_runtime_files, verify_runtime_links
 
 
 class LifecycleTests(TestCase):
@@ -256,18 +256,27 @@ with patch('asterielle.settings.os.replace', side_effect=interrupted):
         self.assertEqual((retry / 'integrated.fits').read_bytes(), b'staged science')
         self.assertEqual(original.read_bytes(), b'original')
 
-    def test_portable_prunes_only_unneeded_links(self):
-        folder = self.root / 'bin'
-        folder.mkdir()
-        (folder / 'python3.14').touch()
-        for path, target in [('pydoc3', 'pydoc3.14'), ('python3-config', 'python3.14-config'), ('python3', 'python3.14')]:
-            (folder / path).symlink_to(target)
-        prune_unused_utility_links(self.root)
-        verify_runtime_links(self.root)
-        self.assertEqual({p.name for p in folder.iterdir()}, {'python3', 'python3.14'})
-        (folder / 'other').symlink_to('absent')
-        with self.assertRaises(FileNotFoundError):
-            verify_runtime_links(self.root)
+    def test_portable_removes_unused_links_in_either_walk_order(self):
+        for target_first in (False, True):
+            with self.subTest(target_first=target_first):
+                runtime = self.root / str(target_first)
+                folder = runtime / 'bin'
+                folder.mkdir(parents=True)
+                for name in ('python3.14', 'idle3.14', 'python3.14-config'):
+                    (folder / name).touch()
+                for name, target in (('idle3', 'idle3.14'), ('pydoc3', 'pydoc3.14'),
+                                     ('python3-config', 'python3.14-config'),
+                                     ('python3', 'python3.14')):
+                    (folder / name).symlink_to(target)
+                order = sorted(folder.iterdir(), reverse=target_first)
+                with patch.object(Path, 'rglob', return_value=iter(order)):
+                    prune_runtime_files(runtime)
+                verify_runtime_links(runtime)
+                self.assertEqual({p.name for p in folder.iterdir()}, {'python3', 'python3.14'})
+                (folder / 'python-dangling').symlink_to('absent')
+                prune_runtime_files(runtime)
+                with self.assertRaises(FileNotFoundError):
+                    verify_runtime_links(runtime)
 
 
 class ProcessingLifecycleTests(TestCase):
