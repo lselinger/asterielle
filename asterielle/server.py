@@ -1608,7 +1608,9 @@ class ObservatoryHTTPServer(ThreadingHTTPServer):
             self.management_pending+=1
         try:
             super().process_request(request,address)
-        except BaseException:
+        except Exception:
+            # During shutdown, a request thread may have started before the
+            # listener receives KeyboardInterrupt. Let the worker release its slot.
             self.release_request()
             raise
 
